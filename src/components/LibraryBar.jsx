@@ -4,24 +4,24 @@ import { Icon } from './Icons.jsx';
 
 const DISCOVER_TITLES = new Set(['每日推荐', '推荐新歌', '为你推荐的歌单', '推荐歌单', '发现音乐']);
 
-export const RecommendationNav = memo(function RecommendationNav({ openFm, openRecent, recommend, ws, isFmPlaying }) {
+export const RecommendationNav = memo(function RecommendationNav({ openFm, openRecent, recommend, ws, isFmPlaying, discoverKind, canFm, canRecent }) {
   const isDiscoverActive =
     ws?.trackOrigin === 'recommendation' ||
     (ws?.trackOrigin !== 'recent' && ws?.trackOrigin !== 'playlist' && DISCOVER_TITLES.has(ws?.title));
 
   return (
-    <nav className="nr-side-quick" aria-label="网易推荐">
-      <button
+    <nav className="nr-side-quick" aria-label="电台与发现">
+      {discoverKind && <button
         type="button"
         className={'playlist nr-quick-btn' + (isDiscoverActive ? ' is-active' : '')}
-        onClick={() => recommend('daily')}
+        onClick={() => recommend(discoverKind)}
       >
         <span className="nr-quick-ico" aria-hidden="true">
           <Icon name="compass" className="nr-icon is-sm" />
         </span>
         <span className="nr-pl-name">发现音乐</span>
-      </button>
-      <button
+      </button>}
+      {canFm && <button
         type="button"
         className={'playlist nr-quick-btn' + (isFmPlaying ? ' is-active' : '')}
         onClick={openFm}
@@ -30,8 +30,8 @@ export const RecommendationNav = memo(function RecommendationNav({ openFm, openR
           <Icon name="radio" className="nr-icon is-sm" />
         </span>
         <span className="nr-pl-name">私人 FM</span>
-      </button>
-      <button
+      </button>}
+      {canRecent && <button
         type="button"
         className={'playlist nr-quick-btn' + (ws?.trackOrigin === 'recent' ? ' is-active' : '')}
         onClick={openRecent}
@@ -40,7 +40,7 @@ export const RecommendationNav = memo(function RecommendationNav({ openFm, openR
           <Icon name="history" className="nr-icon is-sm" />
         </span>
         <span className="nr-pl-name">本地最近播放</span>
-      </button>
+      </button>}
     </nav>
   );
 });
@@ -55,7 +55,7 @@ export const LibraryBar = memo(function LibraryBar({
   openFm,
   openRecent,
   recommend,
-  qqRecommendationCapabilities = null,
+  recommendationCapabilities = null,
   lists,
   openList,
   listStatus,
@@ -93,10 +93,12 @@ export const LibraryBar = memo(function LibraryBar({
     setCreatingCustom(false);
   };
 
-  const qqDefaultDiscoverKind = qqRecommendationCapabilities?.newsong ? 'newsong' : 'playlists';
-  const qqDiscoverActive =
-    ws?.trackOrigin === 'recommendation' ||
-    (ws?.trackOrigin !== 'playlist' && (ws?.title === '推荐新歌' || ws?.title === '推荐歌单'));
+  const discoverKind = !profile || identityUnknown ? null
+    : recommendationCapabilities?.daily ? 'daily'
+      : recommendationCapabilities?.newsong ? 'newsong'
+        : recommendationCapabilities?.playlists ? 'playlists' : null;
+  const canFm = recommendationCapabilities?.fm && !identityUnknown;
+  const canRecent = activeProvider === 'netease' && profile && !identityUnknown;
 
   return (
     <aside className="library-bar" data-expanded={sideExpanded}>
@@ -196,7 +198,7 @@ export const LibraryBar = memo(function LibraryBar({
           </>
         ) : (
           <>
-            {activeProvider === 'netease' && profile && !identityUnknown && (
+            {(discoverKind || canFm || canRecent) && (
               <div className="nr-side-section">
                 <span className="nr-side-kicker">电台与发现</span>
                 <RecommendationNav
@@ -205,32 +207,12 @@ export const LibraryBar = memo(function LibraryBar({
                   recommend={recommend}
                   ws={ws}
                   isFmPlaying={isFmPlaying}
+                  discoverKind={discoverKind}
+                  canFm={canFm}
+                  canRecent={canRecent}
                 />
               </div>
             )}
-
-            {activeProvider === 'qqmusic' &&
-              profile &&
-              !identityUnknown &&
-              platformFlavor.qqmusic !== 'mock' &&
-              (qqRecommendationCapabilities?.newsong ||
-                qqRecommendationCapabilities?.playlists) && (
-                <div className="nr-side-section">
-                  <span className="nr-side-kicker">发现与推荐</span>
-                  <nav className="nr-side-quick" aria-label="QQ 推荐">
-                    <button
-                      type="button"
-                      className={'playlist nr-quick-btn' + (qqDiscoverActive ? ' is-active' : '')}
-                      onClick={() => recommend(qqDefaultDiscoverKind)}
-                    >
-                      <span className="nr-quick-ico" aria-hidden="true">
-                        <Icon name="compass" className="nr-icon is-sm" />
-                      </span>
-                      <span className="nr-pl-name">发现音乐</span>
-                    </button>
-                  </nav>
-                </div>
-              )}
 
             <div className="nr-side-section nr-side-playlists">
               <span className="library-label">

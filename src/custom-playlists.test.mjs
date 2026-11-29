@@ -7,6 +7,8 @@ import {
   renameCustomPlaylist,
   deleteCustomPlaylist,
   addTrackToCustomPlaylist,
+  addTracksToCustomPlaylist,
+  MAX_CUSTOM_PLAYLIST_TRACKS,
   removeTrackFromCustomPlaylist,
   filterCustomPlaylistTracks,
   summarizeCustomPlaylistSources,
@@ -30,6 +32,44 @@ function makeMemoryStorage() {
     setItem: (k, v) => map.set(k, String(v)),
   };
 }
+
+const batchTrack = id => ({ provider: 'netease', id, name: `歌曲 ${id}` });
+
+test('批量加入按来源与规范化后的 ID 去重，并统计已存在和批次内重复', () => {
+  const { playlists, created } = createCustomPlaylist([], '收藏');
+  const first = addTracksToCustomPlaylist(playlists, created.id, [
+    batchTrack(1), batchTrack('01'), { provider: 'qqmusic', id: '1', name: 'QQ 单曲' },
+  ]);
+  assert.equal(first.addedCount, 2);
+  assert.equal(first.skippedCount, 1);
+  assert.equal(first.limitReached, false);
+  assert.deepEqual(first.playlists[0].tracks.map(customTrackKey), ['netease:1', 'qqmusic:1']);
+  assert.deepEqual(playlists[0].tracks, []);
+
+  const second = addTracksToCustomPlaylist(first.playlists, created.id, [batchTrack(1), batchTrack(2), batchTrack(2)]);
+  assert.equal(second.addedCount, 1);
+  assert.equal(second.skippedCount, 2);
+  assert.deepEqual(second.playlists[0].tracks.map(customTrackKey), ['netease:2', 'netease:1', 'qqmusic:1']);
+});
+
+test('批量加入只占用剩余空位，并区分容量截断与重复跳过', () => {
+  const { playlists, created } = createCustomPlaylist([], '容量');
+  const max = MAX_CUSTOM_PLAYLIST_TRACKS;
+  const { playlists: almostFull } = addTracksToCustomPlaylist(
+    playlists, created.id, Array.from({ length: max - 1 }, (_, i) => batchTrack(i + 1))
+  );
+  const full = addTracksToCustomPlaylist(almostFull, created.id, [
+    batchTrack(1), batchTrack(max), batchTrack(max + 1), batchTrack(max + 1),
+  ]);
+  assert.equal(full.addedCount, 1);
+  assert.equal(full.skippedCount, 2);
+  assert.equal(full.limitReached, true);
+  assert.equal(full.playlists[0].tracks.length, max);
+  assert.equal(full.playlists[0].tracks[0].id, max);
+  assert.deepEqual(addTracksToCustomPlaylist(full.playlists, created.id, [batchTrack(1)]), {
+    playlists: full.playlists, addedCount: 0, skippedCount: 1, limitReached: false,
+  });
+});
 
 test('sanitizeCustomTrack 保留三源合法曲目并剔除敏感与临时直链字段', () => {
   const ne = sanitizeCustomTrack({

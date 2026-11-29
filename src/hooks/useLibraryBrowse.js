@@ -1,3 +1,4 @@
+import { makeFmState } from '../playback-state.js';
 import { useEffect, useRef, useState } from 'react';
 import { invoke } from '@tauri-apps/api/core';
 import { cleanTrack, coverForStorage } from '../playback-state.js';
@@ -17,14 +18,12 @@ import {
  * 封装曲库浏览交互：搜索与搜索历史、本地最近播放、歌单详情、推荐、私人 FM、音质档位、红心喜欢与歌单增删曲目。
  */
 export function useLibraryBrowse({
-  netease,
   getProvider,
   capabilities,
   activeRef,
   workRef,
   update,
   songRef,
-  pendingPlay,
   audio,
   listening,
   playback,
@@ -34,8 +33,9 @@ export function useLibraryBrowse({
   recommendation,
   recommendationPending,
   fm,
-  fmAutoStartRef,
   saved,
+  qqSaved,
+  recommendationCapabilities,
   scheduleSave,
   tagged,
   errorText,
@@ -56,6 +56,9 @@ export function useLibraryBrowse({
   setPickerError,
   setActiveCustomPlaylistId,
   play,
+  advanceQueue,
+  cancelQueueAdvance,
+  cancelPlaylistFill,
 }) {
   // 本地搜索历史（按平台隔离）
   const [searchHistory, setSearchHistory] = useState(() => ({
@@ -72,8 +75,7 @@ export function useLibraryBrowse({
   const [likedIds, setLikedIds] = useState(() => new Set());
   const [likedBusyIds, setLikedBusyIds] = useState(() => new Set());
   const [fmTrashBusy, setFmTrashBusy] = useState(false);
-  const [fmError, setFmError] = useState('');
-  const [fmStageFocus, setFmStageFocus] = useState(false);
+  const [fmStageProvider, setFmStageProvider] = useState(null);
   const [removingTrackKey, setRemovingTrackKey] = useState(null);
 
   const recent = useRef({ last: null, chain: Promise.resolve() });
@@ -116,8 +118,6 @@ export function useLibraryBrowse({
   };
 
   const resetNeteaseBrowseState = () => {
-    setFmError('');
-    setFmStageFocus(false);
     setLikedIds(new Set());
     setLikedBusyIds(new Set());
     setFmTrashBusy(false);
@@ -389,6 +389,7 @@ export function useLibraryBrowse({
     setActiveCustomPlaylistId(null);
     recommendationPending.current = false;
     const id = activeRef.current;
+    cancelPlaylistFill(id, list.id);
     const w = workRef.current[id];
     if (w.identityUnknown) {
       update(id, { message: '请先刷新账号，确认当前身份' });
@@ -432,7 +433,7 @@ export function useLibraryBrowse({
         qqHasMore: d.hasMore,
         playlistMeta:
           id === 'netease'
-            ? { ...(d.playlist || {}), total: d.total }
+            ? { ...(d.playlist || {}), total: d.total, hasMore: d.hasMore }
             : { coverImgUrl: list.coverImgUrl, total: d.total },
         message:
           id === 'qqmusic'
@@ -516,136 +517,106 @@ export function useLibraryBrowse({
     }
   };
 
-  const loadFm = async () => {
-    const state = fm.current;
-    const w = workRef.current.netease;
-    if (!w.profile?.userId || w.identityUnknown || state.accountId !== w.profile.userId) return;
+  const fmSaved = id => id === 'qqmusic' ? qqSaved.current : saved.current;
+
+  const loadFm = async id => {
+    const state = fm.current[id];
+    const w = workRef.current[id];
+    if (!state || !w.profile?.userId || w.identityUnknown || state.accountId !== w.profile.userId) return;
     if (state.pending) return state.pending;
-    const generation = state.generation;
     state.error = '';
-    setFmError('');
+    update(id, { fmError: '' });
     const promise = (async () => {
       try {
-        const d = await netease.getPrivateFm();
-        if (fm.current !== state || generation !== state.generation) return;
+        const provider = await getProvider(id);
+        if (fm.current[id] !== state) return;
+        const d = await provider.getPrivateFm({ firstPlay: state.firstPlay });
+        if (fm.current[id] !== state) return;
         if (!Array.isArray(d.items)) throw Error('私人 FM 数据不完整');
-        const next = tagged(d.items, 'netease', state.accountId).filter(x => {
-          if (state.seen.has(x.id)) return false;
-          state.seen.add(x.id);
+        state.firstPlay = false;
+        const next = tagged(d.items, id, state.accountId).filter(track => {
+          const key = String(track.id);
+          if (state.seen.has(key)) return false;
+          state.seen.add(key);
           return true;
         });
+        if (!next.length) {
+          state.error = '暂无新歌曲，请稍后重试';
+          update(id, { fmError: state.error });
+          return;
+        }
         state.tracks.push(...next);
-        if (state.tracks.length) {
-          saved.current.fm = {
-            tracks: [...state.tracks],
-            index: Math.min(saved.current.fm?.index ?? 0, state.tracks.length - 1),
-            source: 'fm',
-            type: 'fm',
-            provider: 'netease',
-            accountId: state.accountId,
-          };
-          scheduleSave();
-        }
-        if (!next.length) state.error = '暂无新歌曲，请稍后重试';
-        setFmError(state.error);
-        const current = workRef.current.netease;
-        const q = current.queue;
-        if (q?.type === 'fm' && q.accountId === state.accountId) {
-          update('netease', { queue: { ...q, tracks: [...state.tracks] } });
-        }
-        const autoTarget = fmAutoStartRef.current;
-        if (
-          autoTarget &&
-          autoTarget.accountId === state.accountId &&
-          autoTarget.generation === generation &&
-          state.tracks.length
-        ) {
-          fmAutoStartRef.current = null;
-          const curSong = songRef.current;
-          const curQueue = workRef.current.netease.queue;
-          const alreadyPlayingFm =
-            curSong?.provider === 'netease' &&
-            curQueue?.type === 'fm' &&
-            String(curSong.accountId) === String(state.accountId);
-          if (!alreadyPlayingFm && !pendingPlay.current) {
-            const idx = Math.min(saved.current.fm?.index ?? 0, state.tracks.length - 1);
-            const fmQueue = {
-              type: 'fm',
-              source: 'fm',
-              tracks: [...state.tracks],
-              index: idx,
-              provider: 'netease',
-              accountId: state.accountId,
-            };
-            void play(state.tracks[idx], fmQueue);
-          }
+        const currentQueue = workRef.current[id].queue;
+        const inFm = currentQueue?.type === 'fm' && currentQueue.accountId === state.accountId;
+        const previous = inFm ? currentQueue : fmSaved(id).fm;
+        const index = Math.min(previous?.index ?? 0, state.tracks.length - 1);
+        const drop = Math.min(index, Math.max(0, state.tracks.length - 2000));
+        if (drop) state.tracks.splice(0, drop);
+        const queue = {
+          ...previous, tracks: [...state.tracks], index: index - drop,
+          source: 'fm', type: 'fm', provider: id, accountId: state.accountId,
+        };
+        fmSaved(id).fm = queue;
+        if (inFm) update(id, { queue });
+        scheduleSave();
+
+        const waiting = state.waitingFor;
+        const autoStart = state.autoStart;
+        state.waitingFor = null;
+        state.autoStart = false;
+        if (waiting) {
+          waiting(queue);
+        } else if (autoStart && activeRef.current === id && !(inFm && songRef.current?.provider === id)) {
+          advanceQueue(queue, 1, false, queue.index);
         }
       } catch (e) {
-        if (fm.current === state) {
-          fmAutoStartRef.current = null;
+        if (fm.current[id] === state) {
           state.error = '私人 FM 加载失败：' + errorText(e);
-          setFmError(state.error);
+          update(id, { fmError: state.error });
         }
       } finally {
-        if (fm.current === state) state.pending = null;
+        if (fm.current[id] === state) state.pending = null;
       }
     })();
     state.pending = promise;
     return promise;
   };
 
-  const retryFm = () => {
-    const w = workRef.current.netease;
-    if (!w.profile?.userId || w.identityUnknown) return;
-    if (!fm.current.tracks.length) {
-      fmAutoStartRef.current = {
-        accountId: w.profile.userId,
-        generation: fm.current.generation,
-      };
-    }
-    if (!fm.current.pending) void loadFm();
+  const retryFm = id => {
+    const state = fm.current[id];
+    if (!state?.accountId) return;
+    if (!state.tracks.length && activeRef.current === id) state.autoStart = true;
+    void loadFm(id);
   };
 
   const openFm = () => {
-    const w = workRef.current.netease;
-    if (!w.profile?.userId || w.identityUnknown) return;
-    if (fm.current.accountId !== w.profile.userId) {
-      fm.current = {
-        accountId: w.profile.userId,
-        tracks: [],
-        seen: new Set(),
-        pending: null,
-        error: '',
-        generation: fm.current.generation + 1,
-      };
-      setFmError('');
+    const id = activeRef.current;
+    const w = workRef.current[id];
+    if (!recommendationCapabilities[id]?.fm) return;
+    if (!w.profile?.userId || w.identityUnknown) {
+      const platformName = id === 'qqmusic' ? 'QQ 音乐' : '网易云音乐';
+      update(id, { message: '请先登录 ' + platformName + '后再开启私人 FM' });
+      return;
     }
-    setFmStageFocus(true);
+    if (fm.current[id].suspended) return;
+    cancelPlaylistFill();
+    if (fm.current[id].accountId !== w.profile.userId) {
+      fm.current[id] = makeFmState(fm.current[id].generation + 1, w.profile.userId);
+      update(id, { fmError: '' });
+    }
+    setFmStageProvider(id);
     setView('stage');
-    const curSong = songRef.current;
-    const alreadyPlayingFm =
-      curSong?.provider === 'netease' &&
-      workRef.current.netease.queue?.type === 'fm' &&
-      String(curSong.accountId) === String(w.profile.userId);
-    if (alreadyPlayingFm) return;
-    if (fm.current.tracks.length) {
-      fmAutoStartRef.current = null;
-      const idx = Math.min(saved.current.fm?.index ?? 0, fm.current.tracks.length - 1);
-      const fmQueue = {
-        type: 'fm',
-        source: 'fm',
-        tracks: [...fm.current.tracks],
-        index: idx,
-        provider: 'netease',
-        accountId: w.profile.userId,
-      };
-      void play(fm.current.tracks[idx], fmQueue);
+    const state = fm.current[id];
+    const current = songRef.current;
+    if (current?.provider === id && w.queue?.type === 'fm' && current.accountId === state.accountId) return;
+    cancelQueueAdvance();
+    if (state.tracks.length) {
+      state.autoStart = false;
+      const queue = fmSaved(id).fm;
+      advanceQueue(queue, 1, false, queue.index);
     } else {
-      fmAutoStartRef.current = {
-        accountId: w.profile.userId,
-        generation: fm.current.generation,
-      };
-      if (!fm.current.pending) void loadFm();
+      state.autoStart = true;
+      void loadFm(id);
     }
   };
 
@@ -718,15 +689,15 @@ export function useLibraryBrowse({
     const queue = w.queue;
     if (!queue || queue.type !== 'fm') return;
     const generation = identity.current.netease.current();
-    const fmGen = fm.current.generation;
+    const fmGen = fm.current.netease.generation;
     const numericId = Number(current.id);
     setFmTrashBusy(true);
     try {
       const p = await getProvider('netease');
       await p.trashFmTrack(numericId);
-      if (!identity.current.netease.isCurrent(generation) || fm.current.generation !== fmGen) return;
-      const nextTracks = fm.current.tracks.filter(t => Number(t.id) !== numericId);
-      fm.current.tracks = nextTracks;
+      if (!identity.current.netease.isCurrent(generation) || fm.current.netease.generation !== fmGen) return;
+      const nextTracks = fm.current.netease.tracks.filter(t => Number(t.id) !== numericId);
+      fm.current.netease.tracks = nextTracks;
       const curIndex = queue.index ?? 0;
       const nextIdx = Math.min(curIndex, Math.max(0, nextTracks.length - 1));
       const nextQueue = nextTracks.length ? { ...queue, tracks: [...nextTracks], index: nextIdx } : null;
@@ -734,9 +705,9 @@ export function useLibraryBrowse({
       update('netease', {
         queue: nextQueue,
       });
-      if (nextTracks.length - nextIdx <= 2 && !fm.current.error) void loadFm();
+      if (nextTracks.length - nextIdx <= 2 && !fm.current.netease.error) void loadFm('netease');
       if (nextQueue && nextTracks[nextIdx]) {
-        await play(nextTracks[nextIdx], nextQueue);
+        advanceQueue(nextQueue, 1, false, nextIdx);
       } else {
         listening.current.settle();
         listening.current.clear();
@@ -764,6 +735,14 @@ export function useLibraryBrowse({
 
   const addTrackToPlaylist = async playlist => {
     if (!pickerTrack || !playlist || pickerBusyId != null) return;
+    const batch = Array.isArray(pickerTrack);
+    const tracks = batch ? pickerTrack : [pickerTrack];
+    if (!capabilities.netease.editPlaylistTracks || !tracks.every(track => track.provider === 'netease')) return;
+    const ids = [...new Set(tracks.map(track => Number(track.id)))];
+    if (!ids.length || ids.length > 200 || !ids.every(id => Number.isSafeInteger(id) && id > 0)) {
+      setPickerError('网易云每次只能加入 1 至 200 首有效歌曲');
+      return;
+    }
     const w = workRef.current.netease;
     if (w.identityUnknown || !w.profile?.userId) {
       setPickerError('请先登录网易云音乐');
@@ -774,7 +753,8 @@ export function useLibraryBrowse({
     setPickerError('');
     try {
       const p = await getProvider('netease');
-      await p.editPlaylistTracks('add', Number(playlist.id), Number(pickerTrack.id));
+      if (!identity.current.netease.isCurrent(generation)) return;
+      await p.editPlaylistTracks('add', Number(playlist.id), batch ? ids : ids[0]);
       if (!identity.current.netease.isCurrent(generation)) return;
       const curList = workRef.current.netease;
       const isViewingTarget =
@@ -783,20 +763,23 @@ export function useLibraryBrowse({
       update('netease', {
         lists: curList.lists.map(item =>
           String(item.id) === String(playlist.id) && Number.isFinite(Number(item.trackCount))
-            ? { ...item, trackCount: Number(item.trackCount) + 1 }
+            ? { ...item, trackCount: Number(item.trackCount) + ids.length }
             : item
         ),
         ...(isViewingTarget && curList.playlistMeta?.total != null
           ? {
               playlistMeta: {
                 ...curList.playlistMeta,
-                total: Number(curList.playlistMeta.total) + 1,
+                total: Number(curList.playlistMeta.total) + ids.length,
               },
             }
           : {}),
-        message: `已收藏到「${playlist.name}」`,
+        message: batch
+          ? `已加入 ${ids.length} 首到「${playlist.name}」`
+          : `已收藏到「${playlist.name}」`,
       });
-      setPickerTrack(null);
+      setPickerTrack(current => current === pickerTrack ? null : current);
+      return ids.length;
     } catch (err) {
       if (identity.current.netease.isCurrent(generation)) {
         setPickerError(errorText(err));
@@ -868,10 +851,8 @@ export function useLibraryBrowse({
     likedIds,
     likedBusyIds,
     fmTrashBusy,
-    fmError,
-    setFmError,
-    fmStageFocus,
-    setFmStageFocus,
+    fmStageProvider,
+    setFmStageProvider,
     removingTrackKey,
     confirmRecent,
     setConfirmRecent,

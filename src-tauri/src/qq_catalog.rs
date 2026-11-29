@@ -94,7 +94,7 @@ pub(crate) fn map_playlists(created: Value, collected: Value) -> Result<Value> {
     }
     Ok(json!({"playlist":out,"more":null}))
 }
-fn track(v: &Value) -> Result<Value> {
+pub(crate) fn map_track(v: &Value) -> Result<Value> {
     let inner = field(v, &["track_info", "songInfo", "songinfo", "song"])
         .filter(|x| x.is_object())
         .unwrap_or(v);
@@ -161,7 +161,7 @@ pub(crate) fn map_tracks(root: Value) -> Result<Value> {
     if values.len() > 100 {
         return Err(err("upstream", "QQ 歌曲列表过大"));
     }
-    let songs: Vec<Value> = values.iter().map(track).collect::<Result<_>>()?;
+    let songs: Vec<Value> = values.iter().map(map_track).collect::<Result<_>>()?;
     let total = field(data, &["total_song_num", "songlist_size", "totalNum"]).and_then(|v| {
         v.as_u64()
             .or_else(|| v.as_str().and_then(|s| s.parse().ok()))
@@ -233,7 +233,7 @@ impl Recommendation {
                 .collect(),
             Self::NewSongs => list
                 .iter()
-                .filter_map(|item| track(item).ok())
+                .filter_map(|item| map_track(item).ok())
                 .take(50)
                 .collect(),
         };

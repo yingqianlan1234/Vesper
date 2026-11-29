@@ -73,6 +73,10 @@ struct QqSnapshot {
     provider: String,
     account_id: String,
     queue: Option<QqQueue>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    fm_queue: Option<QqQueue>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    current_kind: Option<String>,
     position: f64,
     mode: String,
     volume: f64,
@@ -135,7 +139,10 @@ fn decode_qq(raw: &[u8]) -> std::result::Result<QqSnapshot, &'static str> {
         || s.account_id.is_empty()
         || s.account_id.len() > 32
         || !s.account_id.bytes().all(|b| b.is_ascii_digit())
-        || !matches!(s.mode.as_str(), "sequential" | "repeat-one" | "shuffle")
+        || !matches!(
+            s.mode.as_str(),
+            "sequential" | "list-loop" | "repeat-one" | "shuffle"
+        )
         || !s.volume.is_finite()
         || !(0.0..=1.0).contains(&s.volume)
         || !s.position.is_finite()
@@ -143,14 +150,19 @@ fn decode_qq(raw: &[u8]) -> std::result::Result<QqSnapshot, &'static str> {
     {
         return Err("invalid");
     }
-    if let Some(q) = &s.queue {
+    for (q, fm) in [(&s.queue, false), (&s.fm_queue, true)] {
+        let Some(q) = q else { continue };
         if q.tracks.is_empty()
             || q.tracks.len() > 2000
             || q.index >= q.tracks.len()
-            || !matches!(
-                q.source.as_str(),
-                "playlist" | "search" | "recommendation" | "unknown"
-            )
+            || !(if fm {
+                q.source == "fm"
+            } else {
+                matches!(
+                    q.source.as_str(),
+                    "playlist" | "search" | "recommendation" | "unknown"
+                )
+            })
         {
             return Err("invalid");
         }
@@ -173,7 +185,13 @@ fn decode_qq(raw: &[u8]) -> std::result::Result<QqSnapshot, &'static str> {
                 return Err("invalid");
             }
         }
-    } else if s.position != 0.0 {
+    }
+    let current = match s.current_kind.as_deref() {
+        None | Some("normal") => &s.queue,
+        Some("fm") if s.fm_queue.is_some() => &s.fm_queue,
+        _ => return Err("invalid"),
+    };
+    if current.is_none() && s.position != 0.0 {
         return Err("invalid");
     }
     Ok(s)
@@ -531,6 +549,40 @@ mod tests {
     }
     fn sample_qq() -> Value {
         json!({"version":1,"provider":"qqmusic","accountId":"123","queue":{"tracks":[{"id":"MID1","name":"合成","artists":[],"album":"","duration":1000,"mediaMid":"FILE1"}],"index":0,"source":"playlist"},"position":1.5,"mode":"sequential","volume":0.5,"muted":false})
+    }
+    #[test]
+    fn qq_fm_snapshot_roundtrips_and_validates_both_queues() {
+        let mut state = sample_qq();
+        let old = decode_qq(state.to_string().as_bytes()).unwrap();
+        assert!(old.fm_queue.is_none());
+        assert_eq!(serde_json::to_value(old).unwrap(), state);
+
+        state["fmQueue"] = state["queue"].clone();
+        state["fmQueue"]["source"] = json!("fm");
+        state["currentKind"] = json!("fm");
+        let decoded = decode_qq(state.to_string().as_bytes()).unwrap();
+        assert_eq!(serde_json::to_value(decoded).unwrap(), state);
+
+        for (queue, source) in [("queue", "fm"), ("fmQueue", "playlist")] {
+            let mut invalid = state.clone();
+            invalid[queue]["source"] = json!(source);
+            assert_eq!(
+                decode_qq(invalid.to_string().as_bytes()).unwrap_err(),
+                "invalid"
+            );
+        }
+        let mut missing = state.clone();
+        missing["fmQueue"] = Value::Null;
+        assert!(decode_qq(missing.to_string().as_bytes()).is_err());
+        state["fmQueue"]["tracks"][0]["coverUrl"] = json!("https://example.invalid/unsafe.jpg");
+        assert!(decode_qq(state.to_string().as_bytes()).is_err());
+    }
+    #[test]
+    fn qq_snapshot_roundtrips_list_loop() {
+        let mut state = sample_qq();
+        state["mode"] = json!("list-loop");
+        let decoded = decode_qq(state.to_string().as_bytes()).unwrap();
+        assert_eq!(serde_json::to_value(decoded).unwrap(), state);
     }
     #[test]
     fn qq_snapshot_rejects_urls_and_foreign_schema() {

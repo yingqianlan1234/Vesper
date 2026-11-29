@@ -953,6 +953,8 @@ fn main() {
             qq_catalog::qq_recommended_playlists,
             #[cfg(any(windows, target_os = "macos"))]
             qq_catalog::qq_recommended_new_songs,
+            qq_web_auth::qq_daily_songs,
+            qq_web_auth::qq_private_fm,
             netease_recent::netease_recent_get,
             netease_recent::netease_recent_add,
             netease_recent::netease_recent_clear,

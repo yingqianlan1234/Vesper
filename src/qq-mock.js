@@ -11,4 +11,4 @@ export const qq=Object.freeze({capabilities:capabilities.qqmusic,recommendationC
  search:async (q,options={})=>{if(options.fail)throw Error('模拟搜索失败');const found=songs.filter(s=>`${s.name} ${s.artists[0].name}`.includes(q));return {result:{songs:found,songCount:found.length}}},
  getPlaylists:async()=>{if(!signedIn)throw Object.assign(new Error('请先登录模拟账号'),{code:'auth'});return {playlist:[{id:1,name:'模拟歌单'}],more:false}},
  getPlaylistTracks:async id=>{if(!signedIn)throw Error('请先登录模拟账号');if(id!==1)throw Error('模拟歌单不存在');return {songs,hasMore:false,total:songs.length}},
- getLyrics:no('QQ 模拟歌词'),resolvePlayback:no('QQ 模拟播放'),getRecommendations:no('推荐'),reportListening:no('收听上报')});
+ getLyrics:no('QQ 模拟歌词'),resolvePlayback:no('QQ 模拟播放'),getRecommendations:no('推荐'),getPrivateFm:no('QQ 模拟私人 FM'),reportListening:no('收听上报')});

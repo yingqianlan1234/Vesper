@@ -64,7 +64,7 @@ export const desktop = Object.freeze({
 export const platformFlavor=Object.freeze({netease:'netease',qqmusic:'community'});
 export const recommendationCapabilities=Object.freeze({
  netease:Object.freeze({daily:true,resources:true,playlists:true,fm:true,newsong:true}),
- qqmusic:Object.freeze({daily:false,resources:false,playlists:true,fm:false,newsong:true})
+ qqmusic:Object.freeze({daily:true,resources:false,playlists:true,fm:true,newsong:true})
 });
 const recommendationCommands=Object.freeze({daily:'netease_daily_songs',resources:'netease_recommended_resources',playlists:'netease_personalized_playlists',newsong:'netease_recommended_new_songs',fm:'netease_private_fm'});
 export const netease = Object.freeze({
@@ -79,7 +79,8 @@ export const netease = Object.freeze({
  likeTrack:(id,like)=>invoke('netease_like',{id,like}),
  getLikedSongIds:()=>invoke('netease_likelist'),
  trashFmTrack:id=>invoke('netease_fm_trash',{id}),
- editPlaylistTracks:(op,pid,trackId)=>invoke('netease_playlist_tracks_op',{op,pid,trackId}),
+ editPlaylistTracks:(op,pid,trackId)=>invoke('netease_playlist_tracks_op',
+  Array.isArray(trackId)?{op,pid,trackIds:trackId}:{op,pid,trackId}),
  getRecommendations:async kind=>{if(!Object.hasOwn(recommendationCommands,kind))throw unsupported('该推荐类型');return invoke(recommendationCommands[kind]);},reportListening:no('收听上报'),
  getPrivateFm:()=>invoke('netease_private_fm'),
  qrStart:()=>invoke('netease_qr_start'),qrCheck:()=>invoke('netease_qr_check'),qrCancel:()=>invoke('netease_qr_cancel')

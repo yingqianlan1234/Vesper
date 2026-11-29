@@ -21,6 +21,7 @@ export const RadioStage = memo(function RadioStage({
   lyricSlot,
   togglePlayback,
   play,
+  skipTrack,
   trackQuality,
   neteaseSignedIn,
   canLike,
@@ -31,6 +32,7 @@ export const RadioStage = memo(function RadioStage({
   fmTrashBusy,
   fmError,
   fmStageFocus = false,
+  waitingFmProvider,
   onRetryFm,
   onToggleLike,
   onOpenPlaylistPicker,
@@ -299,6 +301,7 @@ export const RadioStage = memo(function RadioStage({
   );
 
   const albumName = song ? album(song).name : '';
+  const sourceProvider = song?.provider || waitingFmProvider;
   const showNeteaseActions = neteaseSignedIn && song?.provider === 'netease';
   const qualityText =
     (song?.provider === 'netease' || song?.provider === 'qqmusic') && trackQuality?.level
@@ -335,7 +338,7 @@ export const RadioStage = memo(function RadioStage({
                 type="button"
                 className="nr-wave-card is-prev-1"
                 aria-label={`上一首：${prev1.name}`}
-                onClick={() => play(prev1, { ...playingQueue, index: curIdx - 1 })}
+                onClick={() => skipTrack(-1)}
               >
                 <span key={`${prev1.provider || ''}:${prev1.id}`} className="nr-wave-card-inner" data-dir={dir}>
                   <SongArtwork song={prev1} size={320} className="nr-wave-img" />
@@ -347,7 +350,7 @@ export const RadioStage = memo(function RadioStage({
                 type="button"
                 className="nr-wave-card is-next-1"
                 aria-label={`下一首：${next1.name}`}
-                onClick={() => play(next1, { ...playingQueue, index: curIdx + 1 })}
+                onClick={() => skipTrack(1)}
               >
                 <span key={`${next1.provider || ''}:${next1.id}`} className="nr-wave-card-inner" data-dir={dir}>
                   <SongArtwork song={next1} size={320} className="nr-wave-img" />
@@ -369,43 +372,36 @@ export const RadioStage = memo(function RadioStage({
                 size="lg"
               />
             </div>
-
-            <div className="nr-wave-caption">
-              <span className="lw-stage-source">
-                {song ? (
-                  <>
-                    <SourceTag provider={song.provider} browsing={activeProvider} />
-                    {playingQueue?.type === 'fm' && <span className="nr-fm-chip">私人 FM</span>}
-                    {qualityText && (
-                      <span
-                        className="nr-quality-chip"
-                        title={bitrateText ? `${qualityText} · ${bitrateText}` : qualityText}
-                      >
-                        {qualityText}
-                      </span>
-                    )}
-                    {trackQuality?.isTrial && song?.provider === 'netease' && (
-                      <span className="nr-trial-chip" title="当前播放为试听片段">
-                        试听
-                      </span>
-                    )}
-                  </>
-                ) : (
-                  '尚未播放'
-                )}
-              </span>
-              {tracks.length > 0 && curIdx >= 0 && (
-                <span className="nr-wave-pos">
-                  {String(curIdx + 1).padStart(2, '0')} / {String(tracks.length).padStart(2, '0')}
+          </div>
+          <div className="nr-wave-caption">
+            <span className="lw-stage-source">
+              {sourceProvider ? <SourceTag provider={sourceProvider} browsing={activeProvider} /> : '尚未播放'}
+              {(playingQueue?.type === 'fm' || waitingFmProvider) && <span className="nr-fm-chip">私人 FM</span>}
+              {qualityText && (
+                <span
+                  className="nr-quality-chip"
+                  title={bitrateText ? `${qualityText} · ${bitrateText}` : qualityText}
+                >
+                  {qualityText}
                 </span>
               )}
-            </div>
+              {trackQuality?.isTrial && song?.provider === 'netease' && (
+                <span className="nr-trial-chip" title="当前播放为试听片段">
+                  试听
+                </span>
+              )}
+            </span>
+            {tracks.length > 0 && curIdx >= 0 && (
+              <span className="nr-wave-pos">
+                {String(curIdx + 1).padStart(2, '0')} / {String(tracks.length).padStart(2, '0')}
+              </span>
+            )}
           </div>
 
           <div className="lw-stage-info nr-stage-info">
             <div key={songKey} className="nr-stage-heading" data-dir={dir}>
               <div className="nr-stage-title-row">
-                <h1>{song?.name || '从一首歌开始'}</h1>
+                <h1>{song?.name || (waitingFmProvider ? '私人 FM' : '从一首歌开始')}</h1>
                 {song && ((showNeteaseActions && (canLike || canTrashFm)) || canCollect) && (
                   <div className="nr-stage-actions">
                     {showNeteaseActions && canLike && (
@@ -450,7 +446,9 @@ export const RadioStage = memo(function RadioStage({
               <p>
                 {song
                   ? [artist(song), albumName].filter(Boolean).join(' · ')
-                  : '选择一首歌，拨通今晚的电台'}
+                  : waitingFmProvider
+                    ? fmError ? '' : '正在准备私人 FM…'
+                    : '选择一首歌，拨通今晚的电台'}
               </p>
             </div>
 

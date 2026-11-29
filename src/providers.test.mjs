@@ -79,7 +79,8 @@ test('网易 P1 使用固定 IPC 命令和 camelCase 参数，保留旧播放调
   ['likeTrack',[1,false],'netease_like',{id:1,like:false}],
   ['getLikedSongIds',[],'netease_likelist',{}],
   ['trashFmTrack',[1],'netease_fm_trash',{id:1}],
-  ['editPlaylistTracks',['del',2,1],'netease_playlist_tracks_op',{op:'del',pid:2,trackId:1}]
+  ['editPlaylistTracks',['del',2,1],'netease_playlist_tracks_op',{op:'del',pid:2,trackId:1}],
+  ['editPlaylistTracks',['add',2,[1,3]],'netease_playlist_tracks_op',{op:'add',pid:2,trackIds:[1,3]}]
  ]){
   await provider[method](...params);
   assert.deepEqual(calls.at(-1),{command,args});
@@ -155,10 +156,10 @@ test('Release 构建配置使用静态前端且未配置 Node 后台服务（静
 test('生产 IPC 只注册受限网页登录原型，不注册旧二维码登录',async()=>{
  const rust=await readFile('src-tauri/src/main.rs','utf8');
  const handlers=rust.match(/tauri::generate_handler!\[(.*?)\]\)/s)?.[1];
- assert(handlers);assert(!handlers.includes('qq_login::'));assert(handlers.includes('qq_search'));assert(handlers.includes('qq_web_auth::qq_web_login_open'));assert(handlers.includes('qq_recommended_playlists'));assert(handlers.includes('qq_recommended_new_songs'));
+ assert(handlers);assert(!handlers.includes('qq_login::'));assert(handlers.includes('qq_search'));assert(handlers.includes('qq_web_auth::qq_web_login_open'));assert(handlers.includes('qq_recommended_playlists'));assert(handlers.includes('qq_recommended_new_songs'));assert(handlers.includes('qq_web_auth::qq_daily_songs'));assert(handlers.includes('qq_web_auth::qq_private_fm'));
 });
 
-test('QQ 社区仅匿名搜索并映射固定 IPC 参数',async()=>{
+test('QQ 社区适配器映射固定 IPC 参数',async()=>{
  const qq=await getProvider('qqmusic');
  await qq.search('默认页');assert.deepEqual(calls.at(-1),{command:'qq_search',args:{query:'默认页',page:1,pageSize:5}});
  await qq.search('合成查询',{page:2,pageSize:5});
@@ -167,8 +168,11 @@ test('QQ 社区仅匿名搜索并映射固定 IPC 参数',async()=>{
  await qq.getPlaylists({page:2});assert.deepEqual(calls.at(-1),{command:'qq_web_playlists',args:{page:2}});await qq.getPlaylistTracks('123',{page:3});assert.deepEqual(calls.at(-1),{command:'qq_web_playlist_tracks',args:{id:'123',page:3}});await qq.getLyrics('MID1');assert.deepEqual(calls.at(-1),{command:'qq_web_lyric',args:{mid:'MID1'}});await qq.resolvePlayback('MID1','MEDIA1');assert.deepEqual(calls.at(-1),{command:'qq_web_resolve',args:{mid:'MID1',mediaMid:'MEDIA1'}});await qq.resolvePlayback('MID1','MEDIA1',{level:'lossless'});assert.deepEqual(calls.at(-1),{command:'qq_web_resolve',args:{mid:'MID1',mediaMid:'MEDIA1',level:'lossless'}});
  await qq.getRecommendations('playlists');assert.deepEqual(calls.at(-1),{command:'qq_recommended_playlists',args:{}});
  await qq.getRecommendations('newsong');assert.deepEqual(calls.at(-1),{command:'qq_recommended_new_songs',args:{}});
+ await qq.getRecommendations('daily');assert.deepEqual(calls.at(-1),{command:'qq_daily_songs',args:{}});
+ await qq.getPrivateFm();assert.deepEqual(calls.at(-1),{command:'qq_private_fm',args:{firstPlay:true}});
+ await qq.getPrivateFm({firstPlay:false});assert.deepEqual(calls.at(-1),{command:'qq_private_fm',args:{firstPlay:false}});
  const before=calls.length;
- for(const kind of ['daily','resources','fm','unknown','constructor',undefined])await assert.rejects(qq.getRecommendations(kind),e=>e.code==='unsupported');
+ for(const kind of ['resources','fm','unknown','constructor',undefined])await assert.rejects(qq.getRecommendations(kind),e=>e.code==='unsupported');
  assert.equal(calls.length,before);
  await assert.rejects(qq.reportListening(),e=>e.code==='unsupported');
 });
@@ -182,7 +186,8 @@ test('QQ Mock 与社区适配器分别声明真实能力',async()=>{
  for(const name of ['getLyrics','resolvePlayback','getRecommendations']){assert.equal(mock.capabilities[name],false);assert.equal(community.capabilities[name],true);await assert.rejects(mock[name](),e=>e.code==='unsupported');}
  assert.equal(mock.capabilities.reportListening,false);assert.equal(community.capabilities.reportListening,false);await assert.rejects(mock.reportListening(),e=>e.code==='unsupported');await assert.rejects(community.reportListening(),e=>e.code==='unsupported');
  assert.deepEqual(mock.recommendationCapabilities,{daily:false,resources:false,playlists:false,fm:false,newsong:false});
- assert.deepEqual(community.recommendationCapabilities,{daily:false,resources:false,playlists:true,fm:false,newsong:true});
+ await assert.rejects(mock.getPrivateFm(),e=>e.code==='unsupported');
+ assert.deepEqual(community.recommendationCapabilities,{daily:true,resources:false,playlists:true,fm:true,newsong:true});
 });
 
 test('桌面功能能力位、事件名与 P2-A IPC 命令参数映射正确',async()=>{

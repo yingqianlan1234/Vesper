@@ -2,6 +2,7 @@ import React, { memo, useSyncExternalStore } from 'react';
 import { artist, album, time, lyricalLines } from '../utils/format.js';
 import { PlaylistCover, SongArtwork, SourceTag, InlineNotice } from './Artwork.jsx';
 import { Icon } from './Icons.jsx';
+import { customTrackKey } from '../custom-playlists.js';
 
 const noopSubscribe = () => () => {};
 const fallbackLyricSnapshot = () => -1;
@@ -117,6 +118,8 @@ export const SearchCategoryResults = memo(function SearchCategoryResults({ searc
 
 export const SongList = memo(function SongList({
   songs,
+  batchKeys,
+  onSelectBatchTrack,
   ws,
   activeProvider,
   song,
@@ -141,6 +144,7 @@ export const SongList = memo(function SongList({
   onRemoveFromCustom,
 }) {
   const visibleSongs = songs;
+  const batchMode = Boolean(batchKeys);
   const showNeteaseActions =
     activeProvider === 'netease' && neteaseSignedIn && (canLike || canCollect || canRemoveFromPlaylist);
   return (
@@ -164,32 +168,46 @@ export const SongList = memo(function SongList({
         const likeBusy = s.provider === 'netease' && likedBusyIds?.has(numericId);
         const removeKey = ws?.qqPlaylist ? `${ws.qqPlaylist.id}:${s.id}` : '';
         const isRemoving = !!removingTrackKey && removingTrackKey === removeKey;
+        const isBatchSelected = batchKeys?.has(customTrackKey(s));
         const hasNeteaseRowBtn = showNeteaseActions && s.provider === 'netease';
         const hasCustomRowBtn = canCollectCustom || canRemoveCustom;
-        const hasRowActions = hasNeteaseRowBtn || hasCustomRowBtn;
+        const hasRowActions = !batchMode && (hasNeteaseRowBtn || hasCustomRowBtn);
         const clickPlaysDirectly = showSourceTag || s.provider !== 'netease';
         return (
           <div
             className={
               'nr-song-row-wrap' +
-              (isPlayingRow ? ' is-selected' : isPickedRow ? ' is-picked' : '') +
+              (batchMode
+                ? isBatchSelected ? ' is-batch-selected' : ''
+                : isPlayingRow ? ' is-selected' : isPickedRow ? ' is-picked' : '') +
               (hasRowActions ? ' has-actions' : '')
             }
             key={`${s.provider || activeProvider}-${s.id}-${i}`}
           >
             <button
               type="button"
-              className={'row song ' + (isPlayingRow ? 'selected' : isPickedRow ? 'picked' : '')}
-              aria-current={isPlayingRow ? 'true' : undefined}
-              onClick={() =>
-                clickPlaysDirectly
+              className={'row song ' + (batchMode ? '' : isPlayingRow ? 'selected' : isPickedRow ? 'picked' : '')}
+              role={batchMode ? 'checkbox' : undefined}
+              aria-checked={isBatchSelected}
+              aria-label={batchMode ? s.name : undefined}
+              aria-current={!batchMode && isPlayingRow ? 'true' : undefined}
+              onClick={e => {
+                if (batchMode) {
+                  if (e.detail <= 1) onSelectBatchTrack(i, e.shiftKey);
+                  return;
+                }
+                return clickPlaysDirectly
                   ? play(s)
-                  : setSelectedTrack({ provider: s.provider, id: s.id, accountId: s.accountId })
-              }
+                  : setSelectedTrack({ provider: s.provider, id: s.id, accountId: s.accountId });
+              }}
               onDoubleClick={() => {
-                if (!clickPlaysDirectly) play(s);
+                if (!batchMode && !clickPlaysDirectly) play(s);
               }}
               onKeyDown={e => {
+                if (batchMode) {
+                  if (e.code === 'Space') e.stopPropagation();
+                  return;
+                }
                 if (!clickPlaysDirectly && e.key === 'Enter') {
                   e.preventDefault();
                   play(s);
@@ -197,7 +215,9 @@ export const SongList = memo(function SongList({
               }}
             >
               <span className="number">
-                {isPlayingRow ? (
+                {batchMode ? (
+                  <span className="nr-batch-checkbox" aria-hidden="true" />
+                ) : isPlayingRow ? (
                   buffering ? (
                     '…'
                   ) : (

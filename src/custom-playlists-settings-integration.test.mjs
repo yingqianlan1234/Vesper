@@ -111,6 +111,19 @@ window.__TAURI_INTERNALS__ = {
           total: 1,
           hasMore: false,
         };
+      case 'netease_search':
+        return {
+          result: {
+            songs: [
+              { id: 501, name: '夜车' },
+              { id: 502, name: '夜航' },
+              { id: 503, name: '夜曲' },
+            ],
+            songCount: 3,
+          },
+        };
+      case 'netease_playlist_tracks_op':
+        return { code: 200 };
       case 'netease_url':
         return { data: [{ code: 200, url: `https://example.invalid/ne-${args.id}.mp3`, level: 'standard', br: 128000 }] };
       case 'netease_lyric':
@@ -238,6 +251,7 @@ try {
   await new Promise(r => setTimeout(r, 0));
   searchInput.closest('form').dispatchEvent(new Event('submit', { bubbles: true, cancelable: true }));
   await wait(() => document.querySelector('[aria-label="收藏 海浪 到歌单"]'), 'QQ 搜索出结果');
+  assert(buttonByText('批量选择'), 'QQ 歌曲列表有批量入口');
   document.querySelector('[aria-label="收藏 海浪 到歌单"]').click();
   const customItem1 = await wait(
     () => [...document.querySelectorAll('.nr-custom-picker-item')].find(x => x.textContent.includes('深夜混音')),
@@ -249,6 +263,7 @@ try {
   // 3. 切到本地曲库并加入一首本地歌曲到「深夜混音」
   buttonByText('本地').click();
   await wait(() => document.querySelector('[aria-label="收藏 凌晨录音 到歌单"]'), '本地曲库加载');
+  assert(buttonByText('批量选择'), '本地曲库有批量入口');
   document.querySelector('[aria-label="收藏 凌晨录音 到歌单"]').click();
   const customItem2 = await wait(
     () => [...document.querySelectorAll('.nr-custom-picker-item')].find(x => x.textContent.includes('深夜混音')),
@@ -426,7 +441,102 @@ try {
   await wait(() => audio.src.includes('loc-1.flac'), '关闭自动进舞台后再次点播');
   assert.equal(document.querySelector('.app').dataset.view, 'library', '关闭自动进舞台开关后点播停留在曲库');
 
-  console.log(`通过：${macos ? 'macOS' : 'Windows'} 顶栏、三源自动连播、独立设置页和主题切换`);
+  const startBatch = async () => {
+    (await wait(() => buttonByText('批量选择'), '显示批量入口')).click();
+    await wait(() => buttonByText('加入歌单 (0)')?.disabled, '零首时禁用加入');
+  };
+  const escape = () => document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
+  const checkedSongs = () => [...document.querySelectorAll('.row.song[aria-checked="true"]')]
+    .map(row => row.getAttribute('aria-label'));
+  const selectSong = (name, shiftKey = false) => {
+    document.querySelector(`.row.song[role="checkbox"][aria-label="${name}"]`)
+      .dispatchEvent(new MouseEvent('click', { bubbles: true, shiftKey }));
+  };
+  const openBatchPicker = async count => {
+    (await wait(() => buttonByText(`加入歌单 (${count})`), '批量加入按钮显示数量')).click();
+    return wait(() => {
+      const dialog = document.querySelector('.nr-picker-dialog');
+      return dialog?.textContent.includes(`已选 ${count} 首歌曲`) && dialog;
+    }, '打开批量收藏弹窗');
+  };
+  const waitBatchComplete = () => wait(() =>
+    !document.querySelector('.nr-picker-dialog, .nr-batch-toolbar'), '提交后关闭弹窗并退出多选');
+  const neteaseEdits = () => calls.filter(c => c.cmd === 'netease_playlist_tracks_op');
+
+  await startBatch();
+  buttonByText('全选当前页').click();
+  let picker = await openBatchPicker(3);
+  assert(!picker.textContent.includes('网易云自建歌单'), '跨源选择只显示本机歌单');
+  setInputValue(picker.querySelector('input'), '跨源批量备份');
+  buttonByText('新建并加入').click();
+  await waitBatchComplete();
+  assert.equal(neteaseEdits().length, 0);
+  await wait(() => persistedPlaylists.playlists.find(p => p.name === '跨源批量备份')?.tracks.length === 3,
+    '新建批量歌单已经落盘');
+
+  buttonByText('网易云').click();
+  const neSearch = await wait(() => document.querySelector('input[aria-label="搜索歌曲、歌手"]'), '网易云搜索框');
+  setInputValue(neSearch, '夜');
+  await new Promise(r => setTimeout(r, 0));
+  neSearch.closest('form').dispatchEvent(new Event('submit', { bubbles: true, cancelable: true }));
+  await wait(() => document.querySelector('[aria-label="收藏 夜曲 到歌单"]'), '加载三首网易云搜索结果');
+  await startBatch();
+  const srcBeforeSelecting = audio.src;
+  selectSong('夜车');
+  await wait(() => checkedSongs().length === 1, '单击选中一首');
+  assert.deepEqual(checkedSongs(), ['夜车']);
+  selectSong('夜曲', true);
+  await wait(() => checkedSongs().length === 3, 'Shift 选择闭区间');
+  assert.deepEqual(checkedSongs(), ['夜车', '夜航', '夜曲']);
+  assert.equal(audio.src, srcBeforeSelecting, '多选行点击不能触发播放');
+  buttonByText('取消全选').click();
+  await wait(() => checkedSongs().length === 0, '全部取消');
+  buttonByText('全选当前页').click();
+  picker = await openBatchPicker(3);
+  assert(picker.textContent.includes('网易云自建歌单'));
+  [...picker.querySelectorAll('.nr-custom-picker-item')].find(item => item.textContent.includes('深夜混音')).click();
+  await waitBatchComplete();
+  await wait(() => document.body.textContent.includes('已加入 2 首 · 跳过重复 1 首'), '显示准确的重复统计');
+  await wait(() => persistedPlaylists.playlists.find(p => p.name === '深夜混音')?.tracks.length === 5,
+    '已有本机歌单的批量加入已经落盘');
+  assert.equal(neteaseEdits().length, 0);
+
+  await startBatch();
+  selectSong('夜航');
+  await wait(() => checkedSongs().length === 1, '选中网易云第一首');
+  selectSong('夜曲', true);
+  picker = await openBatchPicker(2);
+  escape();
+  await wait(() => !document.querySelector('.nr-picker-dialog'), '第一次 Escape 只关闭弹窗');
+  assert.deepEqual(checkedSongs(), ['夜航', '夜曲']);
+  picker = await openBatchPicker(2);
+  picker.querySelector('.nr-picker-item').click();
+  await waitBatchComplete();
+  assert.deepEqual(neteaseEdits(), [
+    { cmd: 'netease_playlist_tracks_op', args: { op: 'add', pid: 10, trackIds: [502, 503] } },
+  ]);
+  await wait(() => document.body.textContent.includes('已加入 2 首到「网易原单」'), '显示网易云批量加入结果');
+
+  await startBatch();
+  selectSong('夜车');
+  picker = await openBatchPicker(1);
+  assert.match(picker.querySelector('.nr-picker-item').textContent, /3 首/, '网易云歌单数量增加 2 首');
+  escape();
+  await wait(() => !document.querySelector('.nr-picker-dialog'), '关闭批量弹窗');
+  escape();
+  await wait(() => !document.querySelector('.nr-batch-toolbar'), '再按 Escape 退出多选');
+  await startBatch();
+  selectSong('夜车');
+  await wait(() => checkedSongs().length === 1, '切平台前存在选中项');
+  buttonByText('QQ 音乐').click();
+  await wait(() => !document.querySelector('.nr-batch-toolbar'), '切换平台退出多选');
+  buttonByText('网易云').click();
+  await startBatch();
+  assert.deepEqual(checkedSongs(), [], '切回平台时选中状态已清空');
+  buttonByText('完成').click();
+  await wait(() => !document.querySelector('.nr-batch-toolbar'), '完成按钮退出多选');
+
+  console.log(`通过：${macos ? 'macOS' : 'Windows'} 顶栏、三源自动连播、独立设置页、主题切换和批量加入歌单`);
 } finally {
   dom.window.close();
 }

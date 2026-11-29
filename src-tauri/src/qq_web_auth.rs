@@ -32,6 +32,7 @@ const PROFILE_URL: &str = "https://y.qq.com/n/ryqq_v2/profile";
 #[cfg(windows)]
 const COOKIE_URL: &str = "https://y.qq.com/";
 const API_URL: &str = "https://u.y.qq.com/cgi-bin/musicu.fcg";
+const DAILY_PLAYLIST_URL: &str = "https://c.y.qq.com/qzone/fcg-bin/fcg_ucc_getcdinfo_byids_cp.fcg";
 const MAX_BODY: usize = 1024 * 1024;
 
 #[derive(Default)]
@@ -1085,6 +1086,176 @@ async fn read_json(mut response: reqwest::Response) -> Result<Value> {
     }
     serde_json::from_slice(&body).map_err(|_| err("upstream", "QQ 响应格式异常"))
 }
+async fn recommendation_json(
+    state: &QqWebAuth,
+    generation: u64,
+    request: reqwest::RequestBuilder,
+) -> Result<Value> {
+    let result = match request.send().await {
+        Ok(response) => read_json(response).await,
+        Err(e) if e.is_timeout() => Err(err("timeout", "QQ 推荐请求超时")),
+        Err(_) => Err(err("network", "无法连接 QQ 推荐服务")),
+    };
+    require_generation(state, generation)?;
+    result
+}
+
+fn recommendation_request(
+    state: &QqWebAuth,
+    session: &WebSession,
+    module: &str,
+    method: &str,
+    param: Value,
+) -> reqwest::RequestBuilder {
+    let gtk = hash33(&session.key);
+    state.client
+        .post(API_URL)
+        .header("Referer", "https://y.qq.com/")
+        .header("Origin", "https://y.qq.com")
+        .header("Cookie", session.cookie_header())
+        .json(&json!({
+            "comm":{"ct":24,"cv":4747474,"platform":"yqq.json","uin":session.account,"authst":session.key,"g_tk":gtk,"g_tk_new_20200303":gtk,"format":"json"},
+            "req_0":{"module":module,"method":method,"param":param}
+        }))
+}
+
+fn daily_playlist_id(root: &Value) -> Result<u64> {
+    if root["code"].as_i64() != Some(0)
+        || root.pointer("/req_0/code").and_then(Value::as_i64) != Some(0)
+    {
+        return Err(err("upstream", "QQ 每日推荐返回失败"));
+    }
+    let positive_id = |value: &Value| {
+        value
+            .as_u64()
+            .or_else(|| {
+                let digits = value.as_str()?;
+                if !digits.bytes().all(|b| b.is_ascii_digit()) {
+                    return None;
+                }
+                digits.parse().ok()
+            })
+            .filter(|id| *id > 0)
+    };
+    let mut fallback = None;
+    for shelf in root
+        .pointer("/req_0/data/v_shelf")
+        .and_then(Value::as_array)
+        .into_iter()
+        .flatten()
+    {
+        for niche in shelf["v_niche"].as_array().into_iter().flatten() {
+            for card in niche["v_card"].as_array().into_iter().flatten() {
+                let is_daily = ["title", "sub_title", "subtitle"].iter().any(|key| {
+                    card[*key]
+                        .as_str()
+                        .is_some_and(|title| title.contains("每日"))
+                }) || (card["type"].as_u64() == Some(500)
+                    && card["subtype"].as_u64() == Some(510)
+                    && card["jumptype"].as_u64() == Some(10014));
+                if is_daily {
+                    if let Some(id) = positive_id(&card["id"]) {
+                        return Ok(id);
+                    }
+                }
+                fallback = fallback.or_else(|| positive_id(&card["dissid"]));
+            }
+        }
+    }
+    fallback.ok_or(err("empty", "QQ 暂无每日推荐歌单"))
+}
+
+fn recommendation_tracks(root: &Value, fm: bool) -> Result<Value> {
+    let (path, failed, missing, empty) = if fm {
+        (
+            "/req_0/data/track_list",
+            "QQ 私人 FM 返回失败",
+            "QQ 私人 FM 曲目数据缺失",
+            "QQ 私人 FM 暂无歌曲",
+        )
+    } else {
+        (
+            "/cdlist/0/songlist",
+            "QQ 每日推荐返回失败",
+            "QQ 每日推荐曲目数据缺失",
+            "QQ 每日推荐暂无歌曲",
+        )
+    };
+    if root["code"].as_i64() != Some(0)
+        || (fm && root.pointer("/req_0/code").and_then(Value::as_i64) != Some(0))
+    {
+        return Err(err("upstream", failed));
+    }
+    let tracks = root
+        .pointer(path)
+        .and_then(Value::as_array)
+        .ok_or(err("upstream", missing))?;
+    if tracks.is_empty() {
+        return Err(err("empty", empty));
+    }
+    let items = tracks
+        .iter()
+        .map(crate::qq_catalog::map_track)
+        .collect::<Result<Vec<_>>>()?;
+    Ok(json!({"items": items}))
+}
+
+#[tauri::command]
+pub async fn qq_daily_songs(caller: WebviewWindow, state: State<'_, QqWebAuth>) -> Result<Value> {
+    main_only(&caller)?;
+    let (generation, session) = account_snapshot(&state)?;
+    let feed = recommendation_request(
+        &state,
+        &session,
+        "music.recommend.RecommendFeed",
+        "get_recommend_feed",
+        json!({"direction":0,"page":1,"v_cache":[],"v_uniq":[],"s_num":0}),
+    );
+    let dissid = daily_playlist_id(&recommendation_json(&state, generation, feed).await?)?;
+    require_generation(&state, generation)?;
+    let request = state
+        .client
+        .get(DAILY_PLAYLIST_URL)
+        .header("Referer", "https://y.qq.com/")
+        .header("Cookie", session.cookie_header())
+        .query(&[
+            ("type", "1"),
+            ("json", "1"),
+            ("utf8", "1"),
+            ("onlysong", "0"),
+            ("new_format", "1"),
+            ("disstid", &dissid.to_string()),
+            ("format", "json"),
+            ("inCharset", "utf8"),
+            ("outCharset", "utf-8"),
+        ]);
+    recommendation_tracks(
+        &recommendation_json(&state, generation, request).await?,
+        false,
+    )
+}
+
+#[tauri::command]
+pub async fn qq_private_fm(
+    caller: WebviewWindow,
+    state: State<'_, QqWebAuth>,
+    first_play: Option<bool>,
+) -> Result<Value> {
+    main_only(&caller)?;
+    let (generation, session) = account_snapshot(&state)?;
+    let request = recommendation_request(
+        &state,
+        &session,
+        "pf.radiosvr",
+        "GetRadiosonglist",
+        json!({"id":99,"firstplay":u8::from(first_play.unwrap_or(true)),"num":10}),
+    );
+    recommendation_tracks(
+        &recommendation_json(&state, generation, request).await?,
+        true,
+    )
+}
+
 #[tauri::command]
 pub async fn qq_web_playlists(
     caller: WebviewWindow,
@@ -1766,6 +1937,74 @@ pub async fn qq_web_lyric(
 }
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn daily_feed_prefers_daily_cards_and_checks_positive_ids() {
+        let feed = |cards: Value| {
+            json!({"code":0,"req_0":{"code":0,
+            "data":{"v_shelf":[{"v_niche":[{"v_card":cards}]}]}}})
+        };
+        assert_eq!(
+            daily_playlist_id(&feed(json!([
+                {"dissid":"23"}, {"id":0,"title":"每日"}, {"id":"48","sub_title":"每日 30 首"}
+            ])))
+            .unwrap(),
+            48
+        );
+        assert_eq!(
+            daily_playlist_id(&feed(json!([
+                {"id":5,"title":"其他"}, {"id":49,"type":500,"subtype":510,"jumptype":10014}
+            ])))
+            .unwrap(),
+            49
+        );
+        assert_eq!(
+            daily_playlist_id(&feed(json!([{"dissid":"50"},{"dissid":51}]))).unwrap(),
+            50
+        );
+        let mut invalid = feed(json!([{"id":"+50","subtitle":"每日"},{"dissid":"0"}]));
+        assert_eq!(daily_playlist_id(&invalid).unwrap_err().kind, "empty");
+        invalid["req_0"]["code"] = json!(4);
+        assert_eq!(daily_playlist_id(&invalid).unwrap_err().kind, "upstream");
+    }
+
+    #[test]
+    fn daily_and_fm_map_modern_tracks_with_matching_error_categories() {
+        let song = json!({"mid":"SONG1","file":{"media_mid":"MEDIA1"},"name":"合成曲目",
+            "singer":[{"name":"合成歌手"}],"album":{"name":"合成专辑","mid":"ALBUM1"},
+            "interval":123,"pay":{"pay_play":1}});
+        let daily = |list: Value| json!({"code":0,"cdlist":[{"songlist":list}]});
+        let radio = |list: Value| json!({"code":0,"req_0":{"code":0,"data":{"track_list":list}}});
+        let expected = json!({"items":[{"id":"SONG1","mediaMid":"MEDIA1","name":"合成曲目",
+            "artists":[{"name":"合成歌手"}],"album":{"name":"合成专辑",
+            "picUrl":"https://y.gtimg.cn/music/photo_new/T002R300x300M000ALBUM1.jpg"},
+            "duration":123000,"vip":true}]});
+        for (fm, mut root) in [(false, daily(json!([song]))), (true, radio(json!([song])))] {
+            assert_eq!(recommendation_tracks(&root, fm).unwrap(), expected);
+            root["code"] = json!(1);
+            assert_eq!(
+                recommendation_tracks(&root, fm).unwrap_err().kind,
+                "upstream"
+            );
+        }
+        assert_eq!(
+            recommendation_tracks(&daily(json!([])), false)
+                .unwrap_err()
+                .kind,
+            "empty"
+        );
+        assert_eq!(
+            recommendation_tracks(&radio(json!([])), true)
+                .unwrap_err()
+                .kind,
+            "empty"
+        );
+        let mut failed = radio(json!([song]));
+        failed["req_0"]["code"] = json!(99);
+        assert_eq!(
+            recommendation_tracks(&failed, true).unwrap_err().kind,
+            "upstream"
+        );
+    }
     use super::*;
     #[test]
     fn playback_diagnostic_is_disabled_by_default_and_allowlisted() {

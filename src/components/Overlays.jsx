@@ -1110,8 +1110,11 @@ export const PlaylistPickerDialog = memo(function PlaylistPickerDialog({
 
   if (!track) return null;
 
-  const trackKey = customTrackKey(track);
-  const showNeteaseSection = track.provider === 'netease' && canNeteaseCollect;
+  const batch = Array.isArray(track);
+  const trackKey = batch ? '' : customTrackKey(track);
+  const showNeteaseSection = canNeteaseCollect &&
+    (batch ? track.length > 0 && track.every(item => item.provider === 'netease') : track.provider === 'netease');
+  const neteaseLimitReached = batch && track.length > 200;
 
   const handleCreateCustom = e => {
     e.preventDefault();
@@ -1134,7 +1137,7 @@ export const PlaylistPickerDialog = memo(function PlaylistPickerDialog({
         onClick={e => e.stopPropagation()}
       >
         <div className="queue-header">
-          <h2 id="picker-heading">收藏到歌单</h2>
+          <h2 id="picker-heading">{batch ? '批量加入歌单' : '收藏到歌单'}</h2>
           <button
             type="button"
             className="nr-close-btn"
@@ -1145,7 +1148,9 @@ export const PlaylistPickerDialog = memo(function PlaylistPickerDialog({
           </button>
         </div>
         <p className="nr-picker-track">
-          <SourceTag provider={track.provider} /> <b>{track.name}</b> · {artist(track) || '未知歌手'}
+          {batch
+            ? <b>已选 {track.length} 首歌曲</b>
+            : <><SourceTag provider={track.provider} /> <b>{track.name}</b> · {artist(track) || '未知歌手'}</>}
         </p>
         {(error || localError) && (
           <p className="nr-dialog-error" role="alert">
@@ -1171,7 +1176,7 @@ export const PlaylistPickerDialog = memo(function PlaylistPickerDialog({
                 if (localError) setLocalError('');
               }}
             />
-            <button type="submit" className="nr-soft-btn">
+            <button type="submit" className="nr-soft-btn" disabled={batch && busyId != null}>
               新建并加入
             </button>
           </form>
@@ -1209,8 +1214,8 @@ export const PlaylistPickerDialog = memo(function PlaylistPickerDialog({
         {showNeteaseSection && (
           <div className="nr-picker-section">
             <div className="nr-picker-sec-head">
-              <span>网易云线上歌单</span>
-              <small>同步至你的网易云账号</small>
+              <span>{batch ? '网易云自建歌单' : '网易云线上歌单'}</span>
+              <small>{neteaseLimitReached ? '网易云每次最多加入 200 首' : '同步至你的网易云账号'}</small>
             </div>
             {playlists.length ? (
               <div className="nr-picker-list is-compact">
@@ -1221,7 +1226,7 @@ export const PlaylistPickerDialog = memo(function PlaylistPickerDialog({
                       key={pl.id}
                       type="button"
                       className="nr-picker-item"
-                      disabled={busyId != null}
+                      disabled={busyId != null || neteaseLimitReached}
                       onClick={() => onSelect(pl)}
                     >
                       <PlaylistCover className="nr-picker-thumb" url={pl.coverImgUrl} />

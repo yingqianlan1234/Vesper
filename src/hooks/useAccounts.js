@@ -1,3 +1,4 @@
+import { makeFmState } from '../playback-state.js';
 import { useEffect, useRef, useState } from 'react';
 import { invoke } from '@tauri-apps/api/core';
 
@@ -17,7 +18,8 @@ export function useAccounts({
   browse,
   qrRequest,
   fm,
-  fmAutoStartRef,
+  qqSaved,
+  setFmStageProvider,
   recommendationPending,
   listening,
   saved,
@@ -25,6 +27,7 @@ export function useAccounts({
   errorText,
   clearProviderSavedState,
   stopProviderPlayback,
+  cancelPlaylistFill,
   restoreSaved,
   restoreQq,
   loadLikedIds,
@@ -60,19 +63,18 @@ export function useAccounts({
     }
   };
 
+  const resetFm = id => {
+    fm.current[id] = makeFmState(fm.current[id].generation + 1);
+    if (id === 'qqmusic') qqSaved.current.fm = null;
+    setFmStageProvider(current => current === id ? null : current);
+    update(id, { fmError: '' });
+  };
+
   const clearAccountContent = id => {
     clearProviderSavedState(id);
+    resetFm(id);
     if (id === 'netease') {
       recommendationPending.current = false;
-      fmAutoStartRef.current = null;
-      fm.current = {
-        accountId: null,
-        tracks: [],
-        seen: new Set(),
-        pending: null,
-        error: '',
-        generation: fm.current.generation + 1,
-      };
       resetNeteaseBrowseState();
       clearPicker();
     }
@@ -267,8 +269,15 @@ export function useAccounts({
 
   const logout = async () => {
     const id = activeRef.current;
+    cancelPlaylistFill(id);
     const token = account.current[id].next();
     browse.current[id].next();
+    const previousFm = id === 'qqmusic' ? fm.current.qqmusic : null;
+    const previousQueue = previousFm ? qqSaved.current.fm : null;
+    if (previousFm) {
+      resetFm(id);
+      fm.current.qqmusic.suspended = true;
+    }
     update(id, { accountBusy: true });
     try {
       const p = await getProvider(id);
@@ -288,7 +297,16 @@ export function useAccounts({
               : '本机已退出，远端状态未确认',
       });
     } catch (e) {
-      if (account.current[id].isCurrent(token)) update(id, { message: '退出失败：' + errorText(e) });
+      if (account.current[id].isCurrent(token)) {
+        if (previousFm) {
+          fm.current.qqmusic = {
+            ...previousFm, generation: fm.current.qqmusic.generation,
+            pending: null, autoStart: false, waitingFor: null,
+          };
+          qqSaved.current.fm = previousQueue;
+        }
+        update(id, { message: '退出失败：' + errorText(e), ...(previousFm ? { fmError: previousFm.error } : {}) });
+      }
     } finally {
       if (account.current[id].isCurrent(token)) update(id, { accountBusy: false });
     }
@@ -296,6 +314,7 @@ export function useAccounts({
 
   useEffect(() => {
     let active = true;
+    const fmStates = fm.current;
     (async () => {
       try {
         const last = await invoke('playback_state_load', { provider: 'last' });
@@ -316,6 +335,7 @@ export function useAccounts({
         account.current[id].next();
         identity.current[id].next();
         browse.current[id].next();
+        fmStates[id] = makeFmState(fmStates[id].generation + 1);
       }
       qrRequest.current.next();
       playback.current.next();

@@ -3,17 +3,37 @@ import { invoke } from '@tauri-apps/api/core';
 import { parseLrc, mergeTranslation, mergeRomaji } from '../lyrics.js';
 import { installMediaSession, updateMediaSession } from '../media-session.js';
 import {
+  makeFmState,
   makePlaybackState,
   restorePlaybackState,
   makeQqPlaybackState,
   restoreQqPlaybackState,
+  nextIndex,
   manualIndex,
+  PLAYBACK_MODES,
   queueMode,
+  recordShuffleTrack,
   reorderQueueTracks,
+  shuffleStep,
 } from '../playback-state.js';
 import { qqLocalHandle } from '../utils/format.js';
 import { hydrateCustomTrack } from '../custom-playlists.js';
 import { createLyricIndexStore } from '../lyric-store.js';
+
+const MAX_AUTO_PLAYLIST_TRACKS = 1000;
+const MAX_AUTO_PLAYLIST_SNAPSHOT_BYTES = 4 * 1024 * 1024 - 1024;
+const queueOrigin = Symbol('queueOrigin');
+const queueShuffle = Symbol('queueShuffle');
+const unavailable = Symbol('unavailable');
+
+const isUnavailableResource = error => {
+  const code = error?.code ?? error?.kind;
+  const message = String(error?.message || error || '');
+  if (['network', 'timeout', 'cancelled', 'auth'].includes(code) ||
+      /网络|超时|已取消|已过期|账号已变化|network|timeout|cancelled/i.test(message)) return false;
+  return ['upstream', 'permission', 104003, '104003'].includes(code) ||
+    /104003|未获取到播放资源|未获取到本地音频地址|未返回播放地址|无版权|无权益|版权限制|绿钻/.test(message);
+};
 
 /**
  * 封装唯一 <audio> 播放引擎、失败回滚、跨源队列管理、三源播放状态保存/恢复、
@@ -38,7 +58,6 @@ export function usePlayback({
   setLastDiagnostic,
   sampleListening,
   fm,
-  fmAutoStartRef,
   identity,
   errorText,
   playbackDepsRef,
@@ -57,7 +76,7 @@ export function usePlayback({
     chain: Promise.resolve(),
     resume: null,
   });
-  const qqSaved = useRef({ queue: null, position: 0, resume: null, cleared: false });
+  const qqSaved = useRef({ queue: null, fm: null, currentKind: null, position: 0, resume: null, cleared: false });
   const localSaved = useRef({ resume: null, position: 0, cleared: false, lastKey: '' });
   const providerSettings = useRef({ netease: null, qqmusic: null, local: null });
 
@@ -81,9 +100,21 @@ export function usePlayback({
   const songRef = useRef(null);
   const resumedLyric = useRef(null);
   const pendingPlay = useRef(null);
+  const queueAdvance = useRef(null);
+  const [skipNotice, setSkipNotice] = useState('');
   const rollbackRef = useRef(null);
   const playback = useRef(latestRequest());
+  const playlistFill = useRef(latestRequest());
+  const fillingPlaylist = useRef(null);
   const diagnosticTick = useRef(null);
+
+  const cancelPlaylistFill = (provider, playlistId) => {
+    const fill = fillingPlaylist.current;
+    if (!fill || (provider && fill.provider !== provider)) return;
+    if (playlistId != null && String(fill.playlistId) === String(playlistId)) return;
+    playlistFill.current.next();
+    fillingPlaylist.current = null;
+  };
 
   const changePlaybackRate = rate => {
     setPlaybackRate(rate);
@@ -166,21 +197,29 @@ export function usePlayback({
 
   const saveQq = () => {
     const user = workRef.current.qqmusic.profile?.userId;
-    if (!user || workRef.current.qqmusic.identityUnknown) return;
+    if (!user || workRef.current.qqmusic.identityUnknown || fm.current.qqmusic.suspended) return;
     const current = songRef.current;
     const q = workRef.current.qqmusic.queue;
     if (current?.provider === 'qqmusic' && q) {
       providerSettings.current.qqmusic = { ...settings.current };
-      qqSaved.current.cleared = false;
-      qqSaved.current.queue = q;
-      qqSaved.current.position = qqSaved.current.resume?.position ?? audio.current?.currentTime ?? 0;
+      if (q.type !== 'fm' || fm.current.qqmusic.accountId === q.accountId) {
+        qqSaved.current.cleared = false;
+        if (q.type === 'fm') qqSaved.current.fm = q;
+        else qqSaved.current.queue = q;
+        const kind = q.type === 'fm' ? 'fm' : 'normal';
+        const resume = qqSaved.current.resume;
+        qqSaved.current.currentKind = kind === 'fm' ? 'fm' : null;
+        qqSaved.current.position = resume?.kind === kind ? resume.position : (audio.current?.currentTime ?? 0);
+      }
     }
-    if (!qqSaved.current.queue && !qqSaved.current.cleared) return;
+    if (!qqSaved.current.queue && !qqSaved.current.fm && !qqSaved.current.cleared) return;
     let state;
     try {
       state = makeQqPlaybackState({
         accountId: user,
         queue: qqSaved.current.queue,
+        fmQueue: qqSaved.current.fm,
+        currentKind: qqSaved.current.currentKind,
         position: qqSaved.current.position,
         ...(providerSettings.current.qqmusic || settings.current),
       });
@@ -257,7 +296,7 @@ export function usePlayback({
         index: q.index,
         position: saved.current.resume?.position ?? a?.currentTime ?? 0,
       };
-      if (q.type === 'fm') saved.current.fm = { ...q, tracks: [...fm.current.tracks] };
+      if (q.type === 'fm') saved.current.fm = { ...q, tracks: [...fm.current.netease.tracks] };
       else saved.current.normal = q;
     }
     let state;
@@ -308,6 +347,74 @@ export function usePlayback({
       saved.current.timer = null;
       saveNow();
     }, 3000);
+  };
+
+  const completePlaylist = async (fill, provider) => {
+    const { origin, playlistId, startPage, accountId, generation, token, provider: id } = fill;
+    const ownedQueue = () => {
+      if (!playlistFill.current.isCurrent(token) || !identity.current[id].isCurrent(generation))
+        return null;
+      const workspace = workRef.current[id];
+      const queue = workspace.queue;
+      const current = songRef.current;
+      return !workspace.identityUnknown &&
+        (workspace.profile?.userId || null) === accountId &&
+        !mixedQueueRef.current &&
+        queue?.[queueOrigin] === origin &&
+        current?.provider === id &&
+        queue.tracks[queue.index]?.id === current.id
+        ? queue
+        : null;
+    };
+    const seen = new Set(origin.songs.map(track => String(track.id)));
+    const maxPage = id === 'qqmusic' ? 100 : 10000;
+    try {
+      for (let page = 1; page <= maxPage; page++) {
+        const before = ownedQueue();
+        if (!before || before.tracks.length >= MAX_AUTO_PLAYLIST_TRACKS) break;
+        if (page === startPage) {
+          if (fill.lastPage) break;
+          continue;
+        }
+        const result = await provider.getPlaylistTracks(playlistId, { page });
+        const queue = ownedQueue();
+        if (!queue || !Array.isArray(result?.songs) || !result.songs.length) break;
+        for (const track of queue.tracks) seen.add(String(track.id));
+        const tracks = [...queue.tracks];
+        for (const track of result.songs) {
+          if (tracks.length >= MAX_AUTO_PLAYLIST_TRACKS) break;
+          const key = String(track.id);
+          if (seen.has(key)) continue;
+          seen.add(key);
+          tracks.push({ ...track, provider: id, accountId });
+        }
+        if (tracks.length > queue.tracks.length) {
+          const next = { ...queue, tracks };
+          const state = id === 'qqmusic'
+            ? makeQqPlaybackState({ accountId, queue: next, ...settings.current })
+            : makePlaybackState({
+                accountId, normalQueue: next, fmQueue: saved.current.fm, ...settings.current,
+              });
+          // Leave room for current-position fields and native JSON serialization.
+          if (new TextEncoder().encode(JSON.stringify(state)).length > MAX_AUTO_PLAYLIST_SNAPSHOT_BYTES)
+            break;
+          const prior = rollbackRef.current;
+          if (prior?.stagedQueues[id] === queue) {
+            prior.stagedQueues[id] = next;
+            const previous = prior.queuesBefore[id];
+            if (previous?.[queueOrigin] === origin) prior.queuesBefore[id] = { ...previous, tracks };
+          }
+          update(id, { queue: next });
+          scheduleSave();
+        }
+        if (id === 'qqmusic' ? result.hasMore === false : result.hasMore !== true && !(result.total > page * 100))
+          break;
+      }
+    } catch {
+      // Keep the queue gathered so far when the catalog is unavailable.
+    } finally {
+      if (fillingPlaylist.current === fill) fillingPlaylist.current = null;
+    }
   };
 
   // 歌词加载：play() 与恢复流程共用；同时合并译文与罗马音
@@ -376,24 +483,14 @@ export function usePlayback({
         volume: state.volume,
         muted: state.muted,
       };
+      saved.current.normal = state.normalQueue
+        ? { ...state.normalQueue, provider: 'netease', accountId: user }
+        : null;
+      if (fm.current.netease.accountId !== user && state.fmQueue) {
+        saved.current.fm = { ...state.fmQueue, type: 'fm', provider: 'netease', accountId: user };
+        fm.current.netease = makeFmState(fm.current.netease.generation + 1, user, state.fmQueue.tracks);
+      }
       if (songRef.current || pendingPlay.current) {
-        saved.current.normal = state.normalQueue
-          ? { ...state.normalQueue, provider: 'netease', accountId: user }
-          : null;
-        saved.current.fm = state.fmQueue
-          ? { ...state.fmQueue, type: 'fm', provider: 'netease', accountId: user }
-          : null;
-        if (saved.current.fm) {
-          fm.current = {
-            accountId: user,
-            tracks: [...saved.current.fm.tracks],
-            seen: new Set(saved.current.fm.tracks.map(t => t.id)),
-            pending: null,
-            error: '',
-            generation: fm.current.generation + 1,
-          };
-          playbackDepsRef.current.setFmError?.('');
-        }
         saved.current.current = state.current ? { provider: 'netease', ...state.current } : null;
         const queue = state.current?.kind === 'fm' ? saved.current.fm : saved.current.normal;
         if (queue) update('netease', { queue });
@@ -405,23 +502,6 @@ export function usePlayback({
       setMuted(state.muted);
       audio.current.volume = state.volume;
       audio.current.muted = state.muted;
-      saved.current.normal = state.normalQueue
-        ? { ...state.normalQueue, provider: 'netease', accountId: user }
-        : null;
-      saved.current.fm = state.fmQueue
-        ? { ...state.fmQueue, type: 'fm', provider: 'netease', accountId: user }
-        : null;
-      if (saved.current.fm) {
-        fm.current = {
-          accountId: user,
-          tracks: [...saved.current.fm.tracks],
-          seen: new Set(saved.current.fm.tracks.map(t => t.id)),
-          pending: null,
-          error: '',
-          generation: fm.current.generation + 1,
-        };
-        playbackDepsRef.current.setFmError?.('');
-      }
       const c = state.current;
       const q = c?.kind === 'fm' ? saved.current.fm : saved.current.normal;
       if (!c || !q) return;
@@ -476,7 +556,7 @@ export function usePlayback({
       }
       const state = restoreQqPlaybackState(result.state, user);
       if (
-        !state?.queue ||
+        !state ||
         songRef.current?.provider === 'qqmusic' ||
         pendingPlay.current?.provider === 'qqmusic'
       )
@@ -487,10 +567,17 @@ export function usePlayback({
         muted: state.muted,
       };
       qqSaved.current.queue = state.queue;
+      if (fm.current.qqmusic.accountId !== user && state.fmQueue) {
+        qqSaved.current.fm = state.fmQueue;
+        fm.current.qqmusic = makeFmState(fm.current.qqmusic.generation + 1, user, state.fmQueue.tracks);
+      }
+      qqSaved.current.currentKind = state.currentKind;
       qqSaved.current.position = state.position;
-      update('qqmusic', { queue: state.queue });
+      const queue = state.currentKind === 'fm' ? qqSaved.current.fm : state.queue;
+      if (!queue) return;
+      update('qqmusic', { queue });
       if (songRef.current || pendingPlay.current) return;
-      const track = state.queue.tracks[state.queue.index];
+      const track = queue.tracks[queue.index];
       if (!track) return;
       settings.current = { mode: state.mode, volume: state.volume, muted: state.muted };
       setMode(state.mode);
@@ -498,11 +585,11 @@ export function usePlayback({
       setMuted(state.muted);
       audio.current.volume = state.volume;
       audio.current.muted = state.muted;
-      qqSaved.current.resume = { id: track.id, position: state.position };
+      qqSaved.current.resume = { id: track.id, position: state.position, kind: state.currentKind ?? 'normal' };
       songRef.current = track;
       setSong(track);
       setRestoredProgress({ position: state.position, duration: (track.duration || 0) / 1000 });
-      update('qqmusic', { queue: state.queue, message: '已恢复播放状态，点击播放继续' });
+      update('qqmusic', { queue, message: '已恢复播放状态，点击播放继续' });
     } catch {
       if (identity.current.qqmusic.isCurrent(generation)) {
         update('qqmusic', { storageStatus: '播放状态读取失败' });
@@ -511,6 +598,7 @@ export function usePlayback({
   };
 
   const clearProviderSavedState = id => {
+    if (queueAdvance.current?.providers.has(id)) cancelQueueAdvance();
     if (
       pendingPlay.current?.provider === id ||
       (rollbackRef.current &&
@@ -521,6 +609,8 @@ export function usePlayback({
     if (id === 'qqmusic') {
       providerSettings.current.qqmusic = null;
       qqSaved.current.queue = null;
+      qqSaved.current.fm = null;
+      qqSaved.current.currentKind = null;
       qqSaved.current.position = 0;
       qqSaved.current.resume = null;
       qqSaved.current.cleared = false;
@@ -542,6 +632,7 @@ export function usePlayback({
   };
 
   const stopProviderPlayback = id => {
+    cancelPlaylistFill(id);
     if (pendingPlay.current?.provider === id) {
       playback.current.next();
       pendingPlay.current = null;
@@ -559,7 +650,14 @@ export function usePlayback({
     }
   };
 
-  const play = async (s, queueSnapshot, { autoOpenStage = false } = {}) => {
+  const cancelQueueAdvance = () => {
+    queueAdvance.current = null;
+    for (const state of Object.values(fm.current)) state.waitingFor = null;
+    setSkipNotice('');
+  };
+
+  const play = async (s, queueSnapshot, { autoOpenStage = false, shuffleState, advance } = {}) => {
+    if (!advance) cancelQueueAdvance();
     const deps = playbackDepsRef.current;
     deps.stopSmoothFade?.({ restoreVolume: false });
     const id = s.provider;
@@ -599,8 +697,21 @@ export function usePlayback({
       else update(id, { message: msg });
       return;
     }
-    const snapshot =
-      queueSnapshot || {
+    const current = songRef.current;
+    const activeQueue = mixedQueueRef.current || (current && workRef.current[current.provider].queue);
+    const sameBrowsePage =
+      !queueSnapshot &&
+      activeQueue?.provider === id &&
+      activeQueue[queueOrigin]?.songs === w.songs;
+    const browseIndex = sameBrowsePage
+      ? activeQueue.tracks.findIndex(track => track.id === targetSong.id)
+      : -1;
+    const fromBrowse = !queueSnapshot && browseIndex < 0;
+    const playlistId = fromBrowse && w.trackOrigin === 'playlist' && id !== 'local'
+      ? w.qqPlaylist?.id
+      : null;
+    let snapshot =
+      queueSnapshot || (browseIndex >= 0 ? { ...activeQueue, index: browseIndex } : {
         source: w.trackOrigin || 'unknown',
         tracks: [...w.songs],
         index: w.songs.findIndex(
@@ -611,17 +722,47 @@ export function usePlayback({
         ),
         provider: id,
         accountId: targetSong.accountId,
+        [queueOrigin]: { songs: w.songs },
+      });
+    const origin = snapshot[queueOrigin];
+    const sameQueue = activeQueue && (
+      (origin && activeQueue[queueOrigin] === origin) ||
+      activeQueue.tracks === snapshot.tracks ||
+      (isMixed && activeQueue.type === 'custom' && activeQueue.playlistId === snapshot.playlistId)
+    );
+    if (!sameQueue) cancelPlaylistFill();
+    if (
+      playlistId != null &&
+      snapshot.index >= 0 &&
+      (id === 'qqmusic'
+        ? w.qqHasMore !== false || w.qqTrackPage > 1
+        : w.playlistMeta?.hasMore || w.playlistMeta?.total > w.songs.length || w.qqTrackPage > 1)
+    ) {
+      fillingPlaylist.current = {
+        origin,
+        playlistId,
+        startPage: w.qqTrackPage || 1,
+        lastPage: w.qqHasMore === false && (id === 'qqmusic' || w.qqTrackPage > 1),
+        accountId: targetSong.accountId,
+        generation: identity.current[id].current(),
+        token: playlistFill.current.next(),
+        provider: id,
       };
-    if (snapshot.type !== 'fm') {
-      fmAutoStartRef.current = null;
-      deps.setFmStageFocus?.(false);
     }
+    const fill = fillingPlaylist.current;
+    const waitingFill = fill?.origin === origin && !fill?.started ? fill : null;
+    for (const state of Object.values(fm.current)) {
+      state.autoStart = false;
+      state.waitingFor = null;
+    }
+    deps.setFmStageProvider?.(provider => snapshot.type === 'fm' && provider === id ? provider : null);
     const token = playback.current.next();
     const generation = identity.current[id].current();
     pendingPlay.current = { provider: id, generation };
     const valid = () => playback.current.isCurrent(token) && identity.current[id].isCurrent(generation);
     let prior = rollbackRef.current;
     let trialBanner = '';
+    let resolving = true;
     if (isMixed) deps.setCustomPlaylistNotice?.(`正在准备播放「${targetSong.name}」…`);
     else update(id, { message: '正在获取歌曲…' });
     try {
@@ -670,11 +811,12 @@ export function usePlayback({
           throw Error('当前系统不支持这首 Ogg 音频的编码');
         }
       } else {
-        info = url.data?.[0];
-        if (!info?.url || (info.code != null && info.code !== 200))
+        info = url?.data?.[0];
+        if (!info?.url || (info.code != null && info.code !== 200) || (url.code != null && url.code !== 200))
           throw Error('未获取到播放资源，请稍后重试');
         streamUrl = info.url;
       }
+      resolving = false;
       trialBanner = info?.freeTrialInfo ? '当前为试听片段' : '';
       const trial = info?.freeTrialInfo;
       const isTrial = !!(trial && Number(trial.end) > Number(trial.start));
@@ -710,6 +852,8 @@ export function usePlayback({
           current: saved.current.current,
           resume: saved.current.resume,
           qqQueue: qqSaved.current.queue,
+          qqCurrentKind: qqSaved.current.currentKind,
+          qqIdentity: identity.current.qqmusic.current(),
           qqPosition: qqSaved.current.position,
           qqResume: qqSaved.current.resume,
           qqCleared: qqSaved.current.cleared,
@@ -735,10 +879,12 @@ export function usePlayback({
         trackId: targetSong.id,
         source: snapshot.source || 'unknown',
       });
+      const qqResume = qqSaved.current.resume;
       const resume = isMixed
         ? 0
-        : id === 'qqmusic' && qqSaved.current.resume?.id === targetSong.id
-          ? qqSaved.current.resume.position
+        : id === 'qqmusic' && qqResume?.id === targetSong.id &&
+            qqResume.kind === (snapshot.type === 'fm' ? 'fm' : 'normal')
+          ? qqResume.position
           : id === 'local' && localSaved.current.resume?.id === targetSong.id
             ? localSaved.current.resume.position
             : saved.current.resume?.provider === id && saved.current.resume?.id === targetSong.id
@@ -773,6 +919,29 @@ export function usePlayback({
       }
       diagnosticTick.current = null;
       setRestoredProgress(null);
+      const liveQueue = isMixed ? mixedQueueRef.current : workRef.current[id].queue;
+      if (snapshot.type === 'fm' && fm.current[id]?.accountId === targetSong.accountId) {
+        const tracks = fm.current[id].tracks;
+        const index = tracks.findIndex(track => track.id === targetSong.id);
+        if (index >= 0) snapshot = { ...snapshot, tracks: [...tracks], index };
+      }
+      if (origin && liveQueue?.[queueOrigin] === origin) {
+        // A background page can arrive while the stream URL is resolving.
+        snapshot = { ...snapshot, tracks: liveQueue.tracks };
+      }
+      if (queueMode(settings.current.mode, snapshot) === 'shuffle') {
+        const fromIndex = current
+          ? snapshot.tracks.findIndex(track => track.provider === current.provider && track.id === current.id)
+          : -1;
+        snapshot = {
+          ...snapshot,
+          [queueShuffle]: shuffleState || recordShuffleTrack(
+            snapshot.tracks, fromIndex, snapshot.index, sameQueue ? activeQueue[queueShuffle] : undefined
+          ),
+        };
+      } else if (snapshot[queueShuffle]) {
+        snapshot = { ...snapshot, [queueShuffle]: undefined };
+      }
       if (isMixed) {
         const nextMixed = {
           ...snapshot,
@@ -797,9 +966,6 @@ export function usePlayback({
         } else if (id === 'local') {
           localSaved.current.position = resume;
           localSaved.current.cleared = false;
-        }
-        if (snapshot.type === 'fm' && snapshot.tracks.length - snapshot.index <= 2 && !fm.current.error) {
-          deps.loadFm?.();
         }
       }
       audio.current.src = streamUrl;
@@ -826,9 +992,17 @@ export function usePlayback({
       }
       deps.triggerSmoothFade?.(settings.current.volume);
       await audio.current.play();
-      if (!isMixed) scheduleSave(true);
       if (valid()) {
+        if (!isMixed) scheduleSave(true);
+        const fmRefillThreshold = id === 'qqmusic' ? 3 : 2;
+        if (snapshot.type === 'fm' && snapshot.tracks.length - snapshot.index <= fmRefillThreshold && !fm.current[id]?.error) {
+          void deps.loadFm?.(id);
+        }
         rollbackRef.current = null;
+        if (waitingFill && fillingPlaylist.current === waitingFill && !waitingFill.started) {
+          waitingFill.started = true;
+          void completePlaylist(waitingFill, p);
+        }
         if (isMixed) deps.setCustomPlaylistNotice?.(trialBanner);
         else update(id, { message: trialBanner });
         if (autoOpenStage && deps.audioPrefsRef?.current?.autoOpenStageOnPlay !== false) {
@@ -836,8 +1010,8 @@ export function usePlayback({
         }
       }
     } catch (e) {
-      deps.stopSmoothFade?.();
       if (valid()) {
+        deps.stopSmoothFade?.();
         if (isPlayInterruptedError(e)) {
           rollbackRef.current = null;
           setBuffering(false);
@@ -849,6 +1023,13 @@ export function usePlayback({
             update(id, { message: trialBanner });
           }
           return;
+        }
+        // Resource denial arrives before staging a new audio source. An inherited rollback still owns the audio.
+        const skip = advance && resolving && isUnavailableResource(e);
+        if (skip && !rollbackRef.current) {
+          if (isMixed) deps.setCustomPlaylistNotice?.('');
+          else update(id, { message: '' });
+          return unavailable;
         }
         prior = prior || rollbackRef.current;
         const canRestore =
@@ -899,10 +1080,13 @@ export function usePlayback({
           saved.current.fm = prior.fm;
           saved.current.current = prior.current;
           saved.current.resume = prior.resume;
-          qqSaved.current.queue = prior.qqQueue;
-          qqSaved.current.position = prior.qqPosition;
-          qqSaved.current.resume = prior.qqResume;
-          qqSaved.current.cleared = prior.qqCleared;
+          if (identity.current.qqmusic.isCurrent(prior.qqIdentity)) {
+            qqSaved.current.queue = prior.qqQueue;
+            qqSaved.current.currentKind = prior.qqCurrentKind;
+            qqSaved.current.position = prior.qqPosition;
+            qqSaved.current.resume = prior.qqResume;
+            qqSaved.current.cleared = prior.qqCleared;
+          }
           localSaved.current.resume = prior.localResume ?? null;
           localSaved.current.position = prior.localPosition ?? 0;
           localSaved.current.cleared = prior.localCleared ?? false;
@@ -958,11 +1142,97 @@ export function usePlayback({
           if (isMixed) deps.setCustomPlaylistNotice?.(failMsg);
           else update(id, { message: failMsg });
         }
+        if (skip) return unavailable;
       }
     } finally {
-      if (valid()) pendingPlay.current = null;
-      if (id === 'qqmusic' && valid()) void deps.refreshQqDiagnostic?.();
+      if (valid()) {
+        if (waitingFill && fillingPlaylist.current === waitingFill && !waitingFill.started)
+          cancelPlaylistFill();
+        pendingPlay.current = null;
+        if (id === 'qqmusic') void deps.refreshQqDiagnostic?.();
+      }
     }
+  };
+
+  const advanceQueue = (queue, delta, automatic = false, startIndex) => {
+    const mode = queueMode(settings.current.mode, queue);
+    const round = { providers: new Set(queue.tracks.map(track => track.provider)) };
+    const generations = [...round.providers].map(id => [id, identity.current[id].current()]);
+    const valid = () => queueAdvance.current === round &&
+      generations.every(([id, generation]) => identity.current[id].isCurrent(generation));
+    const failed = new Set();
+    const visited = new Set();
+    const key = track => track && `${track.provider}:${track.id}`;
+    const limit = Math.min(queue.tracks.length, 20);
+    const choose = (q, index) => mode === 'shuffle'
+      ? shuffleStep(q.tracks, index, q[queueShuffle], delta, automatic, Math.random, failed)
+      : { index: automatic && !failed.size && startIndex == null
+        ? nextIndex(mode, index, q.tracks.length)
+        : manualIndex(mode, index, q.tracks.length, delta) };
+    const first = startIndex == null ? choose(queue, queue.index) : { index: startIndex };
+    const finish = () => {
+      audio.current.pause();
+      setPlaying(false);
+      setSkipNotice('队列中暂无可播放的歌曲');
+      scheduleSave(true);
+    };
+    const canRefill = () => delta > 0 && queue.type === 'fm' &&
+      fm.current[queue.provider]?.accountId === queue.accountId;
+    if (!queue.tracks[first.index] && (!canRefill() || pendingPlay.current)) return false;
+    queueAdvance.current = round;
+    setSkipNotice('');
+    const run = async (q, choice, cursor) => {
+      while (valid()) {
+        const track = q.tracks[choice.index];
+        if (!track) {
+          if (canRefill()) {
+            const state = fm.current[q.provider];
+            const token = playback.current.current();
+            state.waitingFor = nextQueue => {
+              if (!valid() || !playback.current.isCurrent(token) || pendingPlay.current) return;
+              const offset = nextQueue.tracks.findIndex(item => key(item) === key(q.tracks[cursor]));
+              void run(nextQueue, { index: offset + 1 }, offset);
+            };
+            if (automatic) scheduleSave(true);
+            if (!state.error) void playbackDepsRef.current.loadFm?.(q.provider);
+          } else if (failed.size) finish();
+          return;
+        }
+        if (q.type !== 'fm' && visited.has(choice.index)) {
+          finish();
+          return;
+        }
+        visited.add(choice.index);
+        if (failed.has(key(track))) {
+          cursor = choice.index;
+          choice = choose(q, cursor);
+          continue;
+        }
+        const next = q.type === 'custom' ? hydrateCustomTrack(track, workRef.current) : track;
+        const attempt = play(next, { ...q, index: choice.index }, { shuffleState: choice.state, advance: true });
+        const token = playback.current.current();
+        const result = await attempt;
+        if (!valid() || !playback.current.isCurrent(token)) return;
+        if (result !== unavailable) {
+          if (failed.size) setSkipNotice(`已跳过 ${failed.size} 首无法播放的歌曲`);
+          return;
+        }
+        failed.add(key(track));
+        if (failed.size >= limit) {
+          finish();
+          return;
+        }
+        cursor = mode === 'shuffle' ? cursor : choice.index;
+        if (q.type === 'fm') {
+          const liveTracks = fm.current[q.provider].tracks;
+          cursor = liveTracks.findIndex(item => key(item) === key(track));
+          q = { ...q, tracks: liveTracks };
+        }
+        choice = choose(q, cursor);
+      }
+    };
+    void run(queue, first, queue.index);
+    return true;
   };
 
   const skipTrack = delta => {
@@ -974,11 +1244,7 @@ export function usePlayback({
       mq.tracks[mq.index]?.provider === current.provider &&
       mq.tracks[mq.index]?.id === current.id
     ) {
-      const idx = manualIndex(settings.current.mode, mq.index, mq.tracks.length, delta);
-      if (idx >= 0 && idx < mq.tracks.length) {
-        const nextTrack = hydrateCustomTrack(mq.tracks[idx], workRef.current);
-        void play(nextTrack, { ...mq, index: idx });
-      } else {
+      if (!advanceQueue(mq, delta)) {
         playbackDepsRef.current.setCustomPlaylistNotice?.(delta > 0 ? '暂无下一首' : '暂无上一首');
       }
       return;
@@ -990,13 +1256,7 @@ export function usePlayback({
       queue.tracks[queue.index]?.id !== current.id
     )
       return;
-    const index =
-      current.provider === 'qqmusic'
-        ? queue.index + delta
-        : manualIndex(queueMode(settings.current.mode, queue), queue.index, queue.tracks.length, delta);
-    if (index >= 0 && index < queue.tracks.length) {
-      play(queue.tracks[index], { ...queue, index });
-    } else {
+    if (!advanceQueue(queue, delta)) {
       update(current.provider, { message: delta > 0 ? '暂无下一首' : '暂无上一首' });
     }
   };
@@ -1055,11 +1315,7 @@ export function usePlayback({
   };
 
   const cycleMode = () => {
-    const all =
-      (songRef.current?.provider || activeProvider) === 'qqmusic'
-        ? ['sequential', 'repeat-one', 'shuffle']
-        : ['sequential', 'list-loop', 'repeat-one', 'shuffle'];
-    const value = all[(all.indexOf(settings.current.mode) + 1) % all.length];
+    const value = PLAYBACK_MODES[(PLAYBACK_MODES.indexOf(settings.current.mode) + 1) % PLAYBACK_MODES.length];
     settings.current.mode = value;
     setMode(value);
     scheduleSave(true);
@@ -1076,6 +1332,7 @@ export function usePlayback({
     rollbackRef.current = null;
     const current = songRef.current;
     const removesCurrent = current?.provider === id && (clear || removeIndex === q.index);
+    if (clear || removesCurrent) cancelPlaylistFill(id);
     if (pendingPlay.current?.provider === id) {
       playback.current.next();
       pendingPlay.current = null;
@@ -1113,6 +1370,7 @@ export function usePlayback({
     } else if (id === 'qqmusic') {
       qqSaved.current.queue = next;
       qqSaved.current.cleared = !next;
+      qqSaved.current.currentKind = null;
       if (!next) qqSaved.current.position = 0;
     } else {
       localSaved.current.cleared = !next;
@@ -1211,7 +1469,10 @@ export function usePlayback({
       saveNow();
     };
     window.addEventListener('pagehide', flush);
-    return () => window.removeEventListener('pagehide', flush);
+    return () => {
+      window.removeEventListener('pagehide', flush);
+      cancelPlaylistFill();
+    };
   }, []);
 
   // 单次下一句精准唤醒定时器（亚 30ms 节拍同步，零轮询，隐藏/暂停即撤销）
@@ -1325,6 +1586,10 @@ export function usePlayback({
     restoreSaved,
     restoreQq,
     play,
+    advanceQueue,
+    cancelQueueAdvance,
+    skipNotice,
+    cancelPlaylistFill,
     skipTrack,
     togglePlayback,
     adjustVolume,

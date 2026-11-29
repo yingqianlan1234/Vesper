@@ -1,7 +1,7 @@
+import { makeFmState } from './playback-state.js';
 import React, { useEffect, useRef, useState } from 'react';
 import * as defaultProviders from './providers.js';
 import { ListeningTracker as DefaultListeningTracker } from './listening.js';
-import { nextIndex, queueMode } from './playback-state.js';
 import {
   artist,
   accentFor,
@@ -33,6 +33,7 @@ import {
   AppUpdateDialog,
 } from './components/Overlays.jsx';
 import {
+  customTrackKey,
   filterCustomPlaylistTracks,
   summarizeCustomPlaylistSources,
   hydrateCustomTrack,
@@ -77,7 +78,7 @@ export function App({
   providers = defaultProviders,
   ListeningTracker = DefaultListeningTracker,
 } = {}) {
-  const { netease, getProvider, capabilities, recommendationCapabilities, platformFlavor, latestRequest, desktop, local } = providers;
+  const { getProvider, capabilities, recommendationCapabilities, platformFlavor, latestRequest, desktop, local } = providers;
   const canGlobalShortcuts = Boolean(capabilities?.desktop?.globalShortcuts && desktop?.globalShortcutsGet);
   const canDesktopLyric = Boolean(capabilities?.desktop?.desktopLyric && desktop?.desktopLyricGet);
   const canAppUpdater = Boolean(capabilities?.desktop?.appUpdater && desktop?.updaterConfigGet);
@@ -100,6 +101,7 @@ export function App({
   const [showNowDetails, setShowNowDetails] = useState(false);
   const [sideExpanded, setSideExpanded] = useState(false);
   const [selectedTrack, setSelectedTrack] = useState(null);
+  const [batchSelection, setBatchSelection] = useState(null);
 
   const makeLocalWorkspace = () => ({
     ...makeWorkspace(),
@@ -149,15 +151,7 @@ export function App({
   const diagnosticsOn = useRef(false);
   if (!listening.current) listening.current = new ListeningTracker();
 
-  const fm = useRef({
-    accountId: null,
-    tracks: [],
-    seen: new Set(),
-    pending: null,
-    error: '',
-    generation: 0,
-  });
-  const fmAutoStartRef = useRef(null);
+  const fm = useRef({ netease: makeFmState(), qqmusic: makeFmState() });
   const searchInput = useRef(null);
 
   const recommendation = useRef(latestRequest());
@@ -233,6 +227,10 @@ export function App({
     restoreSaved,
     restoreQq,
     play,
+    advanceQueue,
+    cancelQueueAdvance,
+    skipNotice,
+    cancelPlaylistFill,
     skipTrack,
     togglePlayback,
     adjustVolume,
@@ -262,7 +260,6 @@ export function App({
     setLastDiagnostic,
     sampleListening,
     fm,
-    fmAutoStartRef,
     identity,
     errorText,
     playbackDepsRef,
@@ -443,6 +440,21 @@ export function App({
     setMixedQueue,
   });
 
+  const batchScope = JSON.stringify([
+    view, activeProvider, activeCustomPlaylistId, customPlaylistFilter,
+    browse.current[activeProvider].current(),
+    activeProvider === 'local' ? [localActiveFolderId, query] : [profile?.userId, identityUnknown],
+  ]);
+  const batch = batchSelection?.scope === batchScope ? batchSelection : null;
+  if (batchSelection && !batch) {
+    setBatchSelection(null);
+    if (Array.isArray(pickerTrack)) setPickerTrack(null);
+  }
+  const exitBatchSelection = () => {
+    setBatchSelection(null);
+    if (Array.isArray(pickerTrack)) setPickerTrack(null);
+  };
+
   const {
     updateConfig,
     updateState,
@@ -480,10 +492,8 @@ export function App({
     likedIds,
     likedBusyIds,
     fmTrashBusy,
-    fmError,
-    setFmError,
-    fmStageFocus,
-    setFmStageFocus,
+    fmStageProvider,
+    setFmStageProvider,
     removingTrackKey,
     confirmRecent,
     setConfirmRecent,
@@ -505,14 +515,14 @@ export function App({
     addTrackToPlaylist,
     removeTrackFromCurrentPlaylist,
   } = useLibraryBrowse({
-    netease,
+    recommendationCapabilities,
+    qqSaved,
     getProvider,
     capabilities,
     activeRef,
     workRef,
     update,
     songRef,
-    pendingPlay,
     audio,
     listening,
     playback,
@@ -522,7 +532,6 @@ export function App({
     recommendation,
     recommendationPending,
     fm,
-    fmAutoStartRef,
     saved,
     scheduleSave,
     tagged,
@@ -544,6 +553,9 @@ export function App({
     setPickerError,
     setActiveCustomPlaylistId,
     play,
+    advanceQueue,
+    cancelQueueAdvance,
+    cancelPlaylistFill,
   });
 
   const {
@@ -562,6 +574,8 @@ export function App({
     logout,
   } = useAccounts({
     getProvider,
+    qqSaved,
+    setFmStageProvider,
     capabilities,
     platformFlavor,
     canUseQq,
@@ -573,7 +587,6 @@ export function App({
     browse,
     qrRequest,
     fm,
-    fmAutoStartRef,
     recommendationPending,
     listening,
     saved,
@@ -581,6 +594,7 @@ export function App({
     errorText,
     clearProviderSavedState,
     stopProviderPlayback,
+    cancelPlaylistFill,
     restoreSaved,
     restoreQq,
     loadLikedIds,
@@ -600,8 +614,7 @@ export function App({
     setCustomPlaylistNotice,
     qualityRef,
     qqQualityRef,
-    setFmError,
-    setFmStageFocus,
+    setFmStageProvider,
     loadFm,
     refreshQqDiagnostic,
   };
@@ -620,8 +633,11 @@ export function App({
     setConfirmDeleteCustom(false);
     if (view === 'settings') setView('library');
     if (activeRef.current !== id) {
+      cancelPlaylistFill();
+      cancelQueueAdvance();
       const prevId = activeRef.current;
-      fmAutoStartRef.current = null;
+      if (fm.current[prevId]) fm.current[prevId].autoStart = false;
+      setFmStageProvider(null);
       recommendation.current.next();
       if (recommendationPending.current) {
         recommendationPending.current = false;
@@ -729,6 +745,9 @@ export function App({
         } else if (showNowDetails && view === 'library') {
           setShowNowDetails(false);
           e.preventDefault();
+        } else if (batch) {
+          exitBatchSelection();
+          e.preventDefault();
         } else if (view === 'stage' || view === 'settings') {
           setView('library');
           e.preventDefault();
@@ -750,6 +769,7 @@ export function App({
       }
       if (editable || e.altKey || e.metaKey) return;
       if (!e.ctrlKey && e.code === 'Space') {
+        if (target?.closest?.('.nr-batch-start, .nr-batch-toolbar button')) return;
         if (e.repeat) {
           e.preventDefault();
           return;
@@ -836,11 +856,76 @@ export function App({
     (activeProvider === 'local' && localBusy);
 
   const playingQueue = mixedQueue || (song ? workspaces[song.provider]?.queue : ws.queue);
+  const discover = capabilities[activeProvider]?.getRecommendations &&
+    !(activeProvider === 'qqmusic' && platformFlavor.qqmusic === 'mock')
+    ? recommendationCapabilities?.[activeProvider] : null;
+  const stageFmProvider = fmStageProvider || (playingQueue?.type === 'fm' ? song?.provider : null);
+  const waitingForStageFm = Boolean(fmStageProvider &&
+    (song?.provider !== fmStageProvider || playingQueue?.type !== 'fm'));
+  const fmError = workspaces[stageFmProvider]?.fmError || '';
+  const canTrashFm = !!capabilities[song?.provider]?.trashFmTrack && playingQueue?.type === 'fm';
   const customFilteredSongs = activeCustomPlaylist
     ? filterCustomPlaylistTracks(activeCustomPlaylist.tracks, customPlaylistFilter).map(t =>
         hydrateCustomTrack(t, workRef.current)
       )
     : [];
+  const batchSongs = activeCustomPlaylist ? customFilteredSongs : songs;
+  const selectedBatchSongs = batch ? batchSongs.filter(track => batch.keys.has(customTrackKey(track))) : [];
+  const selectBatchTrack = (index, range) => {
+    const anchor = range && batch.anchor
+      ? batchSongs.findIndex(track => customTrackKey(track) === batch.anchor)
+      : -1;
+    const key = customTrackKey(batchSongs[index]);
+    const keys = new Set(batch.keys);
+    if (anchor !== -1) {
+      for (const track of batchSongs.slice(Math.min(anchor, index), Math.max(anchor, index) + 1)) {
+        keys.add(customTrackKey(track));
+      }
+    } else if (keys.has(key)) {
+      keys.delete(key);
+    } else {
+      keys.add(key);
+    }
+    setBatchSelection({ ...batch, keys, anchor: anchor === -1 ? key : batch.anchor });
+  };
+  const allBatchSongsSelected = batchSongs.length > 0 && selectedBatchSongs.length === batchSongs.length;
+  const batchToolbar = batchSongs.length > 0 && (
+    batch ? (
+      <div className="nr-batch-toolbar" role="group" aria-label="批量选择歌曲">
+        <button
+          type="button"
+          className="nr-soft-btn"
+          autoFocus
+          onClick={() => setBatchSelection({
+            ...batch,
+            keys: new Set(allBatchSongsSelected ? [] : batchSongs.map(customTrackKey)),
+            anchor: null,
+          })}
+        >
+          {allBatchSongsSelected ? '取消全选' : '全选当前页'}
+        </button>
+        <span role="status">已选 {selectedBatchSongs.length} 首</span>
+        <button
+          type="button"
+          className="nr-primary-btn"
+          disabled={!selectedBatchSongs.length || pickerBusyId != null}
+          onClick={() => openPlaylistPicker(selectedBatchSongs)}
+        >
+          加入歌单 ({selectedBatchSongs.length})
+        </button>
+        <button type="button" className="nr-soft-btn" onClick={exitBatchSelection}>完成</button>
+      </div>
+    ) : (
+      <button
+        type="button"
+        className="nr-soft-btn nr-batch-start"
+        onClick={() => setBatchSelection({ scope: batchScope, keys: new Set(), anchor: null })}
+      >
+        批量选择
+      </button>
+    )
+  );
+  const finishBatch = () => setBatchSelection(current => current === batch ? null : current);
   const customSourceCounts = activeCustomPlaylist
     ? summarizeCustomPlaylistSources(activeCustomPlaylist.tracks)
     : null;
@@ -904,7 +989,10 @@ export function App({
         accountBusy={accountBusy}
         restore={restore}
         login={login}
-        logout={logout}
+        logout={() => {
+          exitBatchSelection();
+          return logout();
+        }}
         updateAttention={updateAttention}
         updateHint={updateSummary?.hint || ''}
         onHome={() => {
@@ -944,16 +1032,12 @@ export function App({
         openFm={openFm}
         openRecent={openRecent}
         recommend={recommend}
-        qqRecommendationCapabilities={
-          capabilities?.qqmusic?.getRecommendations
-            ? recommendationCapabilities?.qqmusic || null
-            : null
-        }
+        recommendationCapabilities={discover}
         lists={lists}
         openList={openList}
         listStatus={listStatus}
         ws={ws}
-        isFmPlaying={Boolean(song?.provider === 'netease' && playingQueue?.type === 'fm')}
+        isFmPlaying={Boolean(song?.provider === activeProvider && playingQueue?.type === 'fm')}
         onMore={() =>
           loadLists('qqmusic', account.current.qqmusic.current(), ws.listPage + 1, true)
         }
@@ -968,8 +1052,15 @@ export function App({
         onScanLocalLibrary={scanLocalLibrary}
         customPlaylists={customPlaylists}
         activeCustomPlaylistId={activeCustomPlaylistId}
-        onOpenCustomPlaylist={handleOpenCustomPlaylist}
-        onCreateCustomPlaylist={handleCreateCustomPlaylist}
+        onOpenCustomPlaylist={id => {
+          cancelPlaylistFill();
+          handleOpenCustomPlaylist(id);
+        }}
+        onCreateCustomPlaylist={name => {
+          const result = handleCreateCustomPlaylist(name);
+          if (!result.error) cancelPlaylistFill();
+          return result;
+        }}
       />
 
       <main className="lw-library" hidden={view !== 'library'}>
@@ -1021,16 +1112,19 @@ export function App({
                     <p>保存在本机，可混搭网易云 / QQ 音乐 / 本地曲目连播，绝不回写原平台接口</p>
                   </div>
 
-                  {customFilteredSongs.length > 0 && (
-                    <button
-                      type="button"
-                      className="primary"
-                      aria-label="播放本机歌单第一首"
-                      onClick={() => playCustomTrack(customFilteredSongs[0], customFilteredSongs)}
-                    >
-                      ▶ <span>播放全部</span>
-                    </button>
-                  )}
+                  <div className="nr-list-heading-actions">
+                    {batchToolbar}
+                    {!batch && customFilteredSongs.length > 0 && (
+                      <button
+                        type="button"
+                        className="primary"
+                        aria-label="播放本机歌单第一首"
+                        onClick={() => playCustomTrack(customFilteredSongs[0], customFilteredSongs)}
+                      >
+                        ▶ <span>播放全部</span>
+                      </button>
+                    )}
+                  </div>
                 </div>
 
                 <div className="nr-custom-hero-bar">
@@ -1117,6 +1211,8 @@ export function App({
                 {customFilteredSongs.length > 0 ? (
                   <SongList
                     songs={customFilteredSongs}
+                    batchKeys={batch?.keys}
+                    onSelectBatchTrack={selectBatchTrack}
                     ws={ws}
                     activeProvider={activeProvider}
                     song={song}
@@ -1168,11 +1264,13 @@ export function App({
                     <h1>{title}</h1>
                     {songs.length > 0 && (
                       <p>
-                        {capabilities[activeProvider].resolvePlayback
-                          ? activeProvider === 'netease'
-                            ? '双击歌曲播放 · 切换平台不打断播放'
-                            : '单击歌曲播放'
-                          : '搜索结果仅供浏览'}
+                        {batch
+                          ? '单击选择 · Shift + 单击选择连续歌曲'
+                          : capabilities[activeProvider].resolvePlayback
+                            ? activeProvider === 'netease'
+                              ? '双击歌曲播放 · 切换平台不打断播放'
+                              : '单击歌曲播放'
+                            : '搜索结果仅供浏览'}
                       </p>
                     )}
                   </div>
@@ -1190,30 +1288,30 @@ export function App({
                     </div>
                   )}
 
-                  {songs.length > 0 && capabilities[activeProvider].resolvePlayback && (
-                    <button
-                      type="button"
-                      className="primary"
-                      aria-label="播放第一首"
-                      onClick={() => play(songs[0], undefined, { autoOpenStage: true })}
-                    >
-                      ▶ <span>播放第一首</span>
-                    </button>
-                  )}
+                  <div className="nr-list-heading-actions">
+                    {recommendLists === null && !ws.searching &&
+                      (ws.trackOrigin !== 'search' || ws.searchType === 1) && batchToolbar}
+                    {!batch && songs.length > 0 && capabilities[activeProvider].resolvePlayback && (
+                      <button
+                        type="button"
+                        className="primary"
+                        aria-label="播放第一首"
+                        onClick={() => play(songs[0], undefined, { autoOpenStage: true })}
+                      >
+                        ▶ <span>播放第一首</span>
+                      </button>
+                    )}
+                  </div>
                 </div>
 
-                {activeProvider === 'netease' &&
-                  profile &&
-                  !identityUnknown &&
-                  (ws.trackOrigin === 'recommendation' ||
-                    ['每日推荐', '推荐新歌', '为你推荐的歌单', '推荐歌单'].includes(title)) && (
+                {discover && profile && !identityUnknown && ws.trackOrigin === 'recommendation' && (
                     <div className="nr-discover-tabs" role="tablist" aria-label="发现音乐分类">
                       {[
                         { id: 'daily', label: '每日推荐' },
                         { id: 'newsong', label: '推荐新歌' },
                         { id: 'resources', label: '为你推荐的歌单' },
                         { id: 'playlists', label: '推荐歌单' },
-                      ].map(tab => (
+                      ].filter(tab => discover[tab.id]).map(tab => (
                         <button
                           key={tab.id}
                           type="button"
@@ -1225,40 +1323,6 @@ export function App({
                           {tab.label}
                         </button>
                       ))}
-                    </div>
-                  )}
-
-                {activeProvider === 'qqmusic' &&
-                  profile &&
-                  !identityUnknown &&
-                  platformFlavor.qqmusic !== 'mock' &&
-                  (ws.trackOrigin === 'recommendation' ||
-                    ['推荐新歌', '推荐歌单'].includes(title)) && (
-                    <div className="nr-discover-tabs" role="tablist" aria-label="QQ 发现分类">
-                      {capabilities?.qqmusic?.getRecommendations &&
-                        recommendationCapabilities?.qqmusic?.newsong && (
-                          <button
-                            type="button"
-                            role="tab"
-                            aria-selected={title === '推荐新歌'}
-                            className={'nr-discover-tab' + (title === '推荐新歌' ? ' is-active' : '')}
-                            onClick={() => recommend('newsong')}
-                          >
-                            推荐新歌
-                          </button>
-                        )}
-                      {capabilities?.qqmusic?.getRecommendations &&
-                        recommendationCapabilities?.qqmusic?.playlists && (
-                          <button
-                            type="button"
-                            role="tab"
-                            aria-selected={title === '推荐歌单'}
-                            className={'nr-discover-tab' + (title === '推荐歌单' ? ' is-active' : '')}
-                            onClick={() => recommend('playlists')}
-                          >
-                            推荐歌单
-                          </button>
-                        )}
                     </div>
                   )}
 
@@ -1345,6 +1409,8 @@ export function App({
             ) : songs.length ? (
               <SongList
                 songs={songs}
+                batchKeys={batch?.keys}
+                onSelectBatchTrack={selectBatchTrack}
                 ws={ws}
                 activeProvider={activeProvider}
                 song={song}
@@ -1631,13 +1697,13 @@ export function App({
 
       {view === 'stage' && (
         <RadioStage
-          song={song}
+          song={waitingForStageFm ? null : song}
           playing={playing}
           buffering={buffering}
           pending={!!pendingPlay.current}
           activeProvider={activeProvider}
-          playingQueue={playingQueue}
-          lyricSlot={
+          playingQueue={waitingForStageFm ? null : playingQueue}
+          lyricSlot={!waitingForStageFm &&
             <LyricPanel
               stage
               embedded
@@ -1660,19 +1726,19 @@ export function App({
           }
           togglePlayback={togglePlayback}
           play={play}
+          skipTrack={skipTrack}
           trackQuality={trackQuality}
           neteaseSignedIn={neteaseSignedIn}
           canLike={!!capabilities.netease.likeTrack}
           canCollect={Boolean(song)}
-          canTrashFm={!!capabilities.netease.trashFmTrack && playingQueue?.type === 'fm'}
+          canTrashFm={canTrashFm}
           isLiked={song?.provider === 'netease' && likedIds.has(Number(song.id))}
           likeBusy={song?.provider === 'netease' && likedBusyIds.has(Number(song.id))}
           fmTrashBusy={fmTrashBusy}
-          fmError={
-            activeProvider === 'netease' || song?.provider === 'netease' || fmStageFocus ? fmError : ''
-          }
-          fmStageFocus={fmStageFocus}
-          onRetryFm={retryFm}
+          fmError={fmError}
+          fmStageFocus={Boolean(fmStageProvider)}
+          waitingFmProvider={waitingForStageFm ? fmStageProvider : null}
+          onRetryFm={() => retryFm(stageFmProvider)}
           onToggleLike={() => toggleLike(song)}
           onOpenPlaylistPicker={() => openPlaylistPicker(song)}
           onTrashFm={trashCurrentFmTrack}
@@ -1680,6 +1746,7 @@ export function App({
       )}
 
       <FloatingDock
+        skipNotice={skipNotice}
         view={view}
         song={song}
         playing={playing}
@@ -1751,7 +1818,7 @@ export function App({
         trackQuality={trackQuality}
         neteaseSignedIn={neteaseSignedIn}
         canLike={!!capabilities.netease.likeTrack}
-        canTrashFm={!!capabilities.netease.trashFmTrack && playingQueue?.type === 'fm'}
+        canTrashFm={canTrashFm}
         isLiked={song?.provider === 'netease' && likedIds.has(Number(song.id))}
         likeBusy={song?.provider === 'netease' && likedBusyIds.has(Number(song.id))}
         fmTrashBusy={fmTrashBusy}
@@ -1849,7 +1916,7 @@ export function App({
           diagnosticsChanged();
           setPlaying(false);
         }}
-        onEnded={async e => {
+        onEnded={e => {
           stopSmoothFade();
           setBuffering(false);
           sampleListening(e.currentTarget);
@@ -1864,7 +1931,7 @@ export function App({
             scheduleSave(true);
             return;
           }
-          if (pendingPlay.current) return;
+          if (pendingPlay.current || waitingForStageFm) return;
           const current = songRef.current;
           if (!current) return;
           const mq = mixedQueueRef.current;
@@ -1873,39 +1940,17 @@ export function App({
             mq.tracks[mq.index]?.provider === current.provider &&
             mq.tracks[mq.index]?.id === current.id
           ) {
-            const nextIdx = nextIndex(settings.current.mode, mq.index, mq.tracks.length);
-            if (nextIdx >= 0) {
-              const nextTrack = hydrateCustomTrack(mq.tracks[nextIdx], workRef.current);
-              void play(nextTrack, { ...mq, index: nextIdx });
-            }
+            advanceQueue(mq, 1, true);
             return;
           }
-          let queue = workRef.current[current.provider].queue;
+          const queue = workRef.current[current.provider].queue;
           if (
             !queue ||
             queue.accountId !== current.accountId ||
             queue.tracks[queue.index]?.id !== current.id
           )
             return;
-          if (queue.type === 'fm' && queue.index + 1 >= queue.tracks.length && fm.current.pending) {
-            await fm.current.pending;
-            if (songRef.current !== current || pendingPlay.current) return;
-            queue = workRef.current[current.provider].queue;
-            if (
-              !queue ||
-              queue.type !== 'fm' ||
-              queue.accountId !== current.accountId ||
-              queue.tracks[queue.index]?.id !== current.id
-            )
-              return;
-          }
-          const index = nextIndex(
-            queueMode(settings.current.mode, queue),
-            queue.index,
-            queue.tracks.length
-          );
-          if (index >= 0) play(queue.tracks[index], { ...queue, index });
-          else scheduleSave(true);
+          if (!advanceQueue(queue, 1, true)) scheduleSave(true);
         }}
         onError={() => {
           stopSmoothFade();
@@ -1968,9 +2013,24 @@ export function App({
         }
         busyId={pickerBusyId}
         error={pickerError}
-        onSelect={addTrackToPlaylist}
-        onSelectCustom={handleAddTrackToCustom}
-        onCreateAndSelectCustom={handleCreateAndAddCustom}
+        onSelect={async playlist => {
+          const added = await addTrackToPlaylist(playlist);
+          if (added && Array.isArray(pickerTrack)) {
+            if (activeCustomPlaylistId) {
+              setCustomPlaylistNotice(`已加入 ${added} 首到「${playlist.name}」`);
+            }
+            finishBatch();
+          }
+        }}
+        onSelectCustom={(id, track) => {
+          const result = handleAddTrackToCustom(id, track);
+          if (result?.addedCount) finishBatch();
+        }}
+        onCreateAndSelectCustom={(name, track) => {
+          const result = handleCreateAndAddCustom(name, track);
+          if (result?.addedCount) finishBatch();
+          return result;
+        }}
         onClose={() => {
           setPickerTrack(null);
           setPickerError('');

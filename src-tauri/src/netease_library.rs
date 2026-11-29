@@ -108,9 +108,10 @@ pub(crate) async fn netease_playlist_tracks_op(
     app: State<'_, App>,
     op: String,
     pid: u64,
-    track_id: u64,
+    track_id: Option<u64>,
+    track_ids: Option<Vec<u64>>,
 ) -> Result<Value> {
-    let payload = playlist_payload(&op, pid, track_id)?;
+    let payload = playlist_payload(&op, pid, track_id, track_ids.as_deref())?;
     let session = LibrarySession::new(&app)?;
     let uid = session.user_id().await?;
     let detail = session
@@ -128,13 +129,30 @@ pub(crate) async fn netease_playlist_tracks_op(
     Ok(json!({"code": 200}))
 }
 
-fn playlist_payload(op: &str, pid: u64, track_id: u64) -> Result<Value> {
+fn playlist_payload(
+    op: &str,
+    pid: u64,
+    track_id: Option<u64>,
+    track_ids: Option<&[u64]>,
+) -> Result<Value> {
     valid_id(pid)?;
-    valid_id(track_id)?;
     if !matches!(op, "add" | "del") {
         return Err(err("validation", "歌单操作无效"));
     }
-    Ok(json!({"op": op, "pid": pid, "trackIds": format!(r#"["{track_id}"]"#), "imme": "true"}))
+    let track_ids_json = if let Some(ids) = track_ids {
+        if ids.is_empty() || ids.len() > 200 {
+            return Err(err("validation", "每次只能操作 1 至 200 首歌曲"));
+        }
+        for &id in ids {
+            valid_id(id)?;
+        }
+        json!(ids).to_string()
+    } else {
+        let id = track_id.ok_or_else(|| err("validation", "缺少歌曲 ID"))?;
+        valid_id(id)?;
+        format!(r#"["{id}"]"#)
+    };
+    Ok(json!({"op": op, "pid": pid, "trackIds": track_ids_json, "imme": "true"}))
 }
 
 fn ensure_playlist_owner(detail: &Value, pid: u64, uid: u64) -> Result<()> {
@@ -175,13 +193,13 @@ mod tests {
     #[test]
     fn playlist_writes_require_valid_ids_operation_and_owner() {
         assert_eq!(
-            playlist_payload("del", 1, 2).unwrap()["trackIds"],
+            playlist_payload("del", 1, Some(2), None).unwrap()["trackIds"],
             r#"["2"]"#
         );
-        assert!(playlist_payload("add", 1, 2).is_ok());
-        assert!(playlist_payload("replace", 1, 2).is_err());
-        assert!(playlist_payload("add", 0, 2).is_err());
-        assert!(playlist_payload("add", 1, 9_007_199_254_740_992).is_err());
+        assert!(playlist_payload("add", 1, Some(2), None).is_ok());
+        assert!(playlist_payload("replace", 1, Some(2), None).is_err());
+        assert!(playlist_payload("add", 0, Some(2), None).is_err());
+        assert!(playlist_payload("add", 1, Some(9_007_199_254_740_992), None).is_err());
         let owned = json!({"playlist": {"id": 1, "userId": 3}});
         assert!(ensure_playlist_owner(&owned, 1, 3).is_ok());
         assert_eq!(
@@ -192,5 +210,18 @@ mod tests {
             ensure_playlist_owner(&owned, 2, 3).unwrap_err().kind,
             "upstream"
         );
+    }
+
+    #[test]
+    fn playlist_batch_validates_count_and_ids_and_serializes_once() {
+        assert_eq!(
+            playlist_payload("add", 10, None, Some(&[7, 25])).unwrap(),
+            json!({"op": "add", "pid": 10, "trackIds": "[7,25]", "imme": "true"})
+        );
+        assert!(playlist_payload("add", 10, None, Some(&[1; 200])).is_ok());
+        assert!(playlist_payload("add", 10, None, Some(&[1; 201])).is_err());
+        assert!(playlist_payload("add", 10, None, Some(&[])).is_err());
+        assert!(playlist_payload("add", 10, None, Some(&[7, 0])).is_err());
+        assert!(playlist_payload("add", 10, None, None).is_err());
     }
 }

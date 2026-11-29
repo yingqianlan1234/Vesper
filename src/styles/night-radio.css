@@ -1300,6 +1300,70 @@ html[data-ambient='off'] .nr-ambient-layer *,
   border-color: var(--nr-accent-border);
 }
 
+.nr-list-heading-actions,
+.nr-batch-toolbar {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.nr-list-heading-actions:empty {
+  display: none;
+}
+
+.nr-batch-toolbar > [role='status'] {
+  color: var(--nr-ink);
+  font-size: 13px;
+  font-variant-numeric: tabular-nums;
+}
+
+.nr-batch-toolbar .nr-primary-btn:disabled {
+  opacity: 0.54;
+  cursor: default;
+}
+
+:root[data-theme='crystal'] .nr-batch-toolbar .nr-primary-btn {
+  background: color-mix(in srgb, var(--nr-accent) 91%, var(--nr-ink));
+}
+
+.nr-song-row-wrap.is-batch-selected {
+  background: var(--nr-accent-soft);
+  border-color: var(--nr-accent-border);
+}
+
+.row.song[role='checkbox'] {
+  user-select: none;
+}
+
+.row.song[role='checkbox'] .nr-col-dur {
+  color: var(--nr-muted);
+}
+
+.nr-batch-checkbox {
+  display: inline-grid;
+  place-items: center;
+  width: 18px;
+  height: 18px;
+  border: 1px solid var(--nr-muted);
+  border-radius: 4px;
+}
+
+[aria-checked='true'] .nr-batch-checkbox {
+  border-color: var(--nr-accent);
+  background: var(--nr-accent);
+  color: var(--nr-accent-ink);
+}
+
+[aria-checked='true'] .nr-batch-checkbox::after {
+  content: '';
+  width: 5px;
+  height: 9px;
+  border: solid currentColor;
+  border-width: 0 2px 2px 0;
+  transform: translateY(-1px) rotate(45deg);
+}
+
 .row.song {
   flex: 1;
   min-width: 0;
@@ -1888,10 +1952,11 @@ html[data-ambient='off'] .nr-ambient-layer *,
 }
 
 .nr-stage-deck {
+  --stage-cover-size: clamp(180px, calc(100dvh - 350px), 268px);
   display: flex;
   flex-direction: column;
   justify-content: center;
-  gap: 18px;
+  gap: 12px;
   min-width: 0;
   min-height: 0;
 }
@@ -1905,7 +1970,8 @@ html[data-ambient='off'] .nr-ambient-layer *,
 /* 横向错落封面波段 */
 .nr-cover-wave {
   position: relative;
-  height: 336px;
+  flex: 0 1 var(--stage-cover-size);
+  min-height: 0;
   display: flex;
   align-items: center;
   justify-content: center;
@@ -2012,8 +2078,9 @@ html[data-ambient='off'] .nr-ambient-layer *,
 .nr-wave-now {
   position: relative;
   z-index: 4;
-  width: 268px;
-  height: 268px;
+  aspect-ratio: 1;
+  height: 100%;
+  max-width: 100%;
   border-radius: var(--r-cover-lg);
   overflow: hidden;
   box-shadow: var(--shadow-cover);
@@ -2060,13 +2127,15 @@ html[data-ambient='off'] .nr-ambient-layer *,
 }
 
 .nr-wave-caption {
-  position: absolute;
-  bottom: 0;
-  width: 268px;
+  align-self: center;
+  width: max(var(--stage-cover-size), 280px);
+  max-width: 100%;
+  flex: none;
   display: flex;
   align-items: center;
   justify-content: space-between;
   gap: 10px;
+  z-index: 1;
 }
 
 .lw-stage-source {
@@ -2105,6 +2174,7 @@ html[data-ambient='off'] .nr-ambient-layer *,
 /* 右侧：曲目信息与实况大歌词 */
 .nr-stage-info {
   display: flex;
+  flex: none;
   flex-direction: column;
   gap: 18px;
   min-width: 0;
@@ -2477,6 +2547,17 @@ html[data-ambient='off'] .nr-ambient-layer *,
   align-items: center;
   gap: 14px;
   transition: transform 240ms var(--ease-out), border-color var(--dur-ui);
+}
+
+.nr-playback-status:not(:empty) {
+  position: absolute;
+  bottom: calc(100% + 2px);
+  padding: 0 8px;
+  border-radius: var(--r-pill);
+  background: var(--nr-surface-hi);
+  color: var(--nr-ink);
+  font-size: 12px;
+  line-height: 16px;
 }
 
 .nr-dock-island > * {
@@ -5213,7 +5294,7 @@ html[data-ambient='off'] .nr-ambient-layer *,
   }
 
   .nr-radio-stage {
-    padding: 6px 22px 98px;
+    padding: 6px 22px 104px;
     gap: 12px;
   }
 
@@ -5222,13 +5303,8 @@ html[data-ambient='off'] .nr-ambient-layer *,
     gap: 20px;
   }
 
-  .nr-cover-wave {
-    height: 270px;
-  }
-
-  .nr-wave-now {
-    width: 212px;
-    height: 212px;
+  .nr-stage-deck {
+    --stage-cover-size: 212px;
   }
 
   .nr-stage-halo {
@@ -5237,7 +5313,6 @@ html[data-ambient='off'] .nr-ambient-layer *,
   }
 
   .nr-wave-caption {
-    width: 232px;
     gap: 6px;
   }
 
@@ -5482,6 +5557,14 @@ html[data-hidden='true'] *::after {
 
 :root[data-theme='crystal'] .lw-notice[data-tone='err'] {
   color: var(--nr-danger-ink);
+}
+
+:root[data-theme='crystal'] .nr-wave-caption :is(.nr-fm-chip, .nr-quality-chip) {
+  color: #065f46;
+}
+
+:root[data-theme='crystal'] .nr-wave-caption .lw-source-tag:not(.is-other) {
+  color: #923d0c;
 }
 
 :root[data-theme='crystal'] .progress input[type='range']::-webkit-slider-thumb,

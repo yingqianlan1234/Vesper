@@ -7,6 +7,8 @@ import {
   renameCustomPlaylist,
   deleteCustomPlaylist,
   addTrackToCustomPlaylist,
+  addTracksToCustomPlaylist,
+  MAX_CUSTOM_PLAYLIST_TRACKS,
   removeTrackFromCustomPlaylist,
   exportCustomPlaylistsJson,
   importCustomPlaylistsJson,
@@ -63,7 +65,12 @@ export function useCustomPlaylists({
   };
 
   const openPlaylistPicker = track => {
-    if (!track || !['netease', 'qqmusic', 'local'].includes(track.provider)) return;
+    if (pickerBusyId != null || !track) return;
+    if (Array.isArray(track)) {
+      if (!track.length || !track.every(customTrackKey)) return;
+    } else if (!['netease', 'qqmusic', 'local'].includes(track.provider)) {
+      return;
+    }
     setPickerError('');
     setPickerTrack(track);
   };
@@ -123,6 +130,14 @@ export function useCustomPlaylists({
   };
 
   const handleAddTrackToCustom = (playlistId, track) => {
+    if (Array.isArray(track)) {
+      const target = customPlaylistsRef.current.find(p => p.id === playlistId);
+      if (!target) {
+        setPickerError('未找到目标歌单');
+        return;
+      }
+      return addBatchToCustom(customPlaylistsRef.current, target, track);
+    }
     const res = addTrackToCustomPlaylist(customPlaylistsRef.current, playlistId, track);
     if (res.error) {
       setPickerError(res.error);
@@ -144,6 +159,7 @@ export function useCustomPlaylists({
   const handleCreateAndAddCustom = (rawName, track) => {
     const created = createCustomPlaylist(customPlaylistsRef.current, rawName);
     if (created.error) return created;
+    if (Array.isArray(track)) return addBatchToCustom(created.playlists, created.created, track, true);
     const added = addTrackToCustomPlaylist(created.playlists, created.created.id, track);
     if (added.error) return added;
     commitCustomPlaylists(added.playlists);
@@ -152,6 +168,25 @@ export function useCustomPlaylists({
     setPickerTrack(null);
     setPickerError('');
     return added;
+  };
+
+  const addBatchToCustom = (list, target, tracks, created = false) => {
+    const result = addTracksToCustomPlaylist(list, target.id, tracks);
+    const { addedCount, skippedCount, limitReached } = result;
+    if (addedCount) commitCustomPlaylists(result.playlists);
+    const action = created ? '已新建' : '本机歌单';
+    const limitNote = limitReached ? ` · 已达 ${MAX_CUSTOM_PLAYLIST_TRACKS} 首上限` : '';
+    const note = `${action}「${target.name}」 · 已加入 ${addedCount} 首 · 跳过重复 ${skippedCount} 首${limitNote}`;
+    if (!addedCount) {
+      const error = skippedCount || limitReached ? note : '歌曲信息不完整，无法加入';
+      setPickerError(error);
+      return { ...result, error };
+    }
+    if (activeCustomPlaylistId) setCustomPlaylistNotice(note);
+    else update(activeRef.current, { message: note });
+    setPickerTrack(null);
+    setPickerError('');
+    return result;
   };
 
   const handleRemoveTrackFromCustom = (playlistId, track) => {

@@ -39,6 +39,7 @@ export const FloatingDock = memo(function FloatingDock({
   onSeek,
   onSeekEnd,
   skipTrack,
+  skipNotice,
   togglePlayback,
   mode,
   onCycleMode,
@@ -132,6 +133,7 @@ export const FloatingDock = memo(function FloatingDock({
   const tempoActive = playbackRate !== 1 || Boolean(sleepLabel);
 
   const inStage = view === 'stage';
+  const playbackStatus = <div className="nr-playback-status" role="status">{skipNotice}</div>;
 
   const currentTrackBlock = (
     <div className="current">
@@ -420,6 +422,7 @@ export const FloatingDock = memo(function FloatingDock({
   if (!inStage) {
     return (
       <footer ref={dockRef} className="nr-dock-shell">
+        {playbackStatus}
         {popoverNode}
         <div className="nr-dock-island">
           {currentTrackBlock}
@@ -462,6 +465,7 @@ export const FloatingDock = memo(function FloatingDock({
 
   return (
     <div ref={dockRef} className="lw-stage-controls nr-dock-shell is-stage" role="region" aria-label="舞台播放控制">
+      {playbackStatus}
       {popoverNode}
       <div className="nr-dock-island is-stage">
         <div className="lw-stage-tools">

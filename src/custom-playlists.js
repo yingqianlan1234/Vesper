@@ -295,6 +295,39 @@ export function removeTrackFromCustomPlaylist(playlists, playlistId, targetKey) 
   return { playlists: next, removed };
 }
 
+export function addTracksToCustomPlaylist(playlists, playlistId, tracks) {
+  const list = Array.isArray(playlists) ? playlists : [];
+  const target = list.find(pl => pl.id === playlistId);
+  if (!target) return { playlists: list, addedCount: 0, skippedCount: 0, limitReached: false };
+
+  const seen = new Set(target.tracks.map(customTrackKey));
+  const available = MAX_CUSTOM_PLAYLIST_TRACKS - target.tracks.length;
+  const added = [];
+  let skippedCount = 0;
+  let limitReached = false;
+  for (const raw of Array.isArray(tracks) ? tracks : []) {
+    const track = sanitizeCustomTrack(raw);
+    if (!track) continue;
+    const key = customTrackKey(track);
+    if (seen.has(key)) {
+      skippedCount += 1;
+      continue;
+    }
+    seen.add(key);
+    if (added.length >= available) {
+      limitReached = true;
+      continue;
+    }
+    added.push(track);
+  }
+  const next = added.length
+    ? list.map(pl => pl === target
+        ? { ...pl, updatedAt: Date.now(), tracks: [...added, ...pl.tracks] }
+        : pl)
+    : list;
+  return { playlists: next, addedCount: added.length, skippedCount, limitReached };
+}
+
 const SOURCE_LABELS = {
   netease: '网易云',
   qqmusic: 'qq 音乐',

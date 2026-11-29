@@ -1,0 +1,235 @@
+import assert from 'node:assert/strict';
+import { readFile } from 'node:fs/promises';
+import { resolve } from 'node:path';
+import { pathToFileURL } from 'node:url';
+import { JSDOM } from 'jsdom';
+
+const deferred = () => {
+  let resolve;
+  const promise = new Promise(done => { resolve = done; });
+  return { promise, resolve };
+};
+const tick = () => new Promise(done => setTimeout(done, 10));
+const wait = async (condition, label) => {
+  for (let i = 0; i < 400; i++) {
+    if (condition()) return;
+    await tick();
+  }
+  throw Error('等待超时：' + label + '\n' + document.body.textContent);
+};
+const track = (id, name) => ({ id, name, artists: [], album: { name: '测试专辑' }, duration: 1000 });
+const qq = ['A', 'B', 'C'].map(id => track(id, 'QQ ' + id));
+const qqPage1 = [track('P1', 'QQ 第一页'), track('P2', 'QQ 第二页')];
+const qqPage2 = [track('P2', 'QQ 第二页'), track('P3', 'QQ 点播曲')];
+const netease = [1, 2, 3, 4, 5, 6].map(id => track(id, '网易曲 ' + id));
+const largePage = page => Array.from({ length: 100 }, (_, i) =>
+  track(page * 100 + i, '大歌单曲 ' + (page * 100 + i)));
+const pendingQqFirst = deferred();
+const pendingQqThird = deferred();
+const pendingQqLogout = deferred();
+const pendingNeteaseSecond = deferred();
+const pendingNeteaseThird = deferred();
+const pendingNeteaseStream = deferred();
+const requested = [];
+const saves = [];
+
+const dom = new JSDOM('<div id="root"></div>', { url: 'http://localhost' });
+globalThis.window = dom.window;
+globalThis.document = window.document;
+globalThis.localStorage = window.localStorage;
+Object.defineProperty(globalThis, 'navigator', { value: window.navigator, configurable: true });
+for (const name of ['MutationObserver', 'HTMLElement', 'Event']) globalThis[name] = window[name];
+localStorage.setItem('vesper.audioPrefs.v1', JSON.stringify({ autoOpenStageOnPlay: false }));
+
+let plays = 0;
+let qqSignedIn = true;
+let qqPageOneCalls = 0;
+const media = window.HTMLMediaElement.prototype;
+media.load = function () {};
+media.pause = function () { this.dispatchEvent(new Event('pause')); };
+media.play = function () {
+  plays++;
+  this.dispatchEvent(new Event('play'));
+  this.dispatchEvent(new Event('playing'));
+  return Promise.resolve();
+};
+const stream = id => ({ data: [{ code: 200, url: 'https://example.invalid/' + id }] });
+window.__TAURI_INTERNALS__ = {
+  invoke: async (cmd, args) => {
+    switch (cmd) {
+      case 'playback_state_load': return { status: 'empty' };
+      case 'playback_state_save': saves.push(args.state); return { saved: true };
+      case 'netease_account': return { profile: { userId: 101, nickname: '网易测试账号' } };
+      case 'netease_playlists':
+        return { playlist: [
+          { id: 11, name: '网易分页' },
+          { id: 12, name: '网易另一歌单' },
+          { id: 13, name: '网易大歌单' },
+          { id: 14, name: '网易超大快照' },
+        ] };
+      case 'netease_playlist':
+        requested.push(['netease', args.id, args.page]);
+        if (args.id === 12) return { songs: [track(7, '网易另一首')], hasMore: false, total: 1 };
+        if (args.id === 13) return { songs: largePage(args.page), hasMore: true, total: 1100 };
+        if (args.id === 14) {
+          const songs = args.page === 1
+            ? [track(8, '快照首曲')]
+            : largePage(11).map(item => ({ ...item, artists: Array(30).fill({ name: '测'.repeat(500) }) }));
+          return { songs, hasMore: true, total: 200 };
+        }
+        if (args.page === 1) return { songs: netease.slice(0, 4), hasMore: false, total: 6 };
+        if (args.page === 2) return pendingNeteaseSecond.promise;
+        if (args.page === 3) return pendingNeteaseThird.promise;
+        throw Error('不应请求该网易页码');
+      case 'netease_url':
+        return args.id === 4 ? pendingNeteaseStream.promise : stream(args.id);
+      case 'netease_lyric':
+      case 'qq_web_lyric': return { lrc: { lyric: '' } };
+      case 'qq_web_account': return { profile: qqSignedIn ? { userId: '202', nickname: 'QQ 测试账号' } : null };
+      case 'qq_web_playlists': return { playlist: [{ id: '21', name: 'QQ 调度' }, { id: '22', name: 'QQ 分页' }], more: false };
+      case 'qq_web_playlist_tracks':
+        requested.push(['qqmusic', args.id, args.page]);
+        if (args.id === '21') return { songs: qq, hasMore: false };
+        if (args.page === 1 && ++qqPageOneCalls === 1) return { songs: qqPage1, hasMore: null };
+        if (args.page === 1) return pendingQqFirst.promise;
+        if (args.page === 2) return { songs: qqPage2, hasMore: true };
+        if (args.page === 3) return pendingQqThird.promise;
+        throw Error('不应请求该 QQ 页码');
+      case 'qq_web_resolve': return stream(args.mid);
+      case 'qq_web_logout':
+        await pendingQqLogout.promise;
+        qqSignedIn = false;
+        return { localCleared: true, remoteRevoked: true };
+      default: throw Error('意外 IPC：' + cmd);
+    }
+  },
+};
+
+const button = text => [...document.querySelectorAll('button')].find(node => node.textContent.trim() === text);
+const control = label => document.querySelector(`button[aria-label="${label}"]`);
+const mode = label => control('播放模式：' + label);
+const current = () => document.querySelector('footer .current b')?.textContent;
+const libraryTrack = name => [...document.querySelectorAll('.song')].find(row => row.textContent.includes(name));
+const queueTrack = name => [...document.querySelectorAll('.queue-song')].find(row => row.textContent.includes(name));
+const activeRow = () => document.querySelector('.queue-song[aria-current="true"]');
+const queueNames = () => [...document.querySelectorAll('.queue-song .nr-queue-title-line > span:first-child')]
+  .map(node => node.textContent.trim().replace(/^\d+\. /, ''));
+const openList = async name => {
+  await wait(() => button(name), name);
+  button(name).click();
+};
+const openQueue = async name => {
+  control('打开播放队列').click();
+  await wait(() => queueTrack(name), '打开播放队列');
+};
+const closeQueue = async () => {
+  control('关闭播放队列').click();
+  await wait(() => !control('关闭播放队列'), '关闭播放队列');
+};
+const pickQq = async name => {
+  await wait(() => libraryTrack(name), name);
+  libraryTrack(name).click();
+  await wait(() => current() === name, 'QQ 点播 ' + name);
+};
+
+try {
+  const html = await readFile('dist/index.html', 'utf8');
+  const entry = html.match(/<script\b[^>]*\bsrc="([^"]+)"/)[1];
+  await import(pathToFileURL(resolve('dist', entry.replace(/^\//, ''))));
+  await openList('网易分页');
+  await wait(() => control('播放第一首'), '网易播放歌单');
+  control('播放第一首').click();
+  await wait(() => plays === 1 && requested.some(row => row.join(':') === 'netease:11:2'), '首页起播和后台请求');
+  assert.equal(current(), '网易曲 1');
+
+  await openQueue('网易曲 1');
+  assert.deepEqual(queueNames(), ['网易曲 1', '网易曲 2', '网易曲 3', '网易曲 4']);
+  control('移除 网易曲 3').click();
+  await wait(() => !queueTrack('网易曲 3'), '删除旧曲');
+  control('将 网易曲 4 设为下一首播放').click();
+  await wait(() => queueNames()[1] === '网易曲 4', '插播重排');
+  queueTrack('网易曲 4').dispatchEvent(new window.MouseEvent('dblclick', { bubbles: true }));
+  pendingNeteaseSecond.resolve({ songs: [netease[1], netease[2], netease[4]], hasMore: true });
+  await wait(() => queueTrack('网易曲 5') && requested.some(row => row.join(':') === 'netease:11:3'), '去重追加第二页');
+  assert.equal(current(), '网易曲 1', '新曲地址仍在请求时保持当前曲');
+  pendingNeteaseStream.resolve(stream(4));
+  await wait(() => current() === '网易曲 4', '在途切歌完成');
+  assert.deepEqual(queueNames(), ['网易曲 1', '网易曲 4', '网易曲 2', '网易曲 5']);
+  assert.match(activeRow().textContent, /网易曲 4/);
+  await wait(() => saves.some(state => state.normalQueue?.tracks.length === 4 && state.normalQueue.index === 1 &&
+    state.normalQueue.tracks.at(-1).id === 5), '补全后保存正确索引');
+  await closeQueue();
+
+  await openList('网易另一歌单');
+  await wait(() => libraryTrack('网易另一首'), '切走至另一歌单');
+  pendingNeteaseThird.resolve({ songs: [netease[5]], hasMore: true });
+  await openQueue('网易曲 4');
+  assert.deepEqual(queueNames(), ['网易曲 1', '网易曲 4', '网易曲 2', '网易曲 5']);
+  assert.equal(requested.some(row => row.join(':') === 'netease:11:4'), false);
+  await closeQueue();
+
+  await openList('网易大歌单');
+  await wait(() => libraryTrack('大歌单曲 100'), '大歌单第一页');
+  control('播放第一首').click();
+  await wait(() => requested.some(row => row.join(':') === 'netease:13:10'), '大歌单补至 1000 首');
+  window.dispatchEvent(new Event('pagehide'));
+  await wait(() => saves.some(state => state.normalQueue?.tracks.length === 1000), '保存 1000 首');
+  assert.equal(requested.some(row => row.join(':') === 'netease:13:11'), false);
+
+  await openList('网易超大快照');
+  await wait(() => libraryTrack('快照首曲'), '超大快照首曲');
+  control('播放第一首').click();
+  await wait(() => requested.some(row => row.join(':') === 'netease:14:2'), '尝试补全超大快照');
+  await openQueue('快照首曲');
+  assert.deepEqual(queueNames(), ['快照首曲']);
+  assert.equal(requested.some(row => row.join(':') === 'netease:14:3'), false);
+  await closeQueue();
+
+  button('QQ 音乐').click();
+  await openList('QQ 调度');
+  await pickQq('QQ C');
+  mode('顺序播放').click();
+  await wait(() => mode('列表循环'), 'QQ 支持列表循环');
+  await wait(() => saves.some(state => state.provider === 'qqmusic' && state.mode === 'list-loop'), 'QQ 列表循环持久化');
+  control('下一首').click();
+  await wait(() => current() === 'QQ A', 'QQ 列表循环从末首回到首曲');
+  mode('列表循环').click();
+  await wait(() => mode('单曲循环'), 'QQ 单曲循环');
+  mode('单曲循环').click();
+  await wait(() => mode('随机播放'), 'QQ 随机');
+  await pickQq('QQ C');
+  control('下一首').click();
+  await wait(() => current() !== 'QQ C', 'QQ 随机末首可点下一首');
+  const next = current();
+  control('上一首').click();
+  await wait(() => current() === 'QQ C', '随机上一首回到刚才播放的末首');
+  window.dispatchEvent(new window.KeyboardEvent('keydown', { key: 'ArrowRight', ctrlKey: true, bubbles: true }));
+  await wait(() => current() === next, 'QQ 随机末首可用快捷键沿前进栈切歌');
+  document.querySelector('audio').dispatchEvent(new Event('ended'));
+  await wait(() => current() !== next, '自动续播也使用随机调度');
+
+  await openList('QQ 分页');
+  await wait(() => libraryTrack('QQ 第一页'), 'QQ 第一页');
+  button('歌单下一页').click();
+  await pickQq('QQ 点播曲');
+  await wait(() => qqPageOneCalls === 2, '高页起播后回补第一页');
+  await openQueue('QQ 点播曲');
+  assert.deepEqual(queueNames(), ['QQ 第二页', 'QQ 点播曲']);
+  pendingQqFirst.resolve({ songs: qqPage1, hasMore: null });
+  await wait(() => queueTrack('QQ 第一页') && requested.some(row => row.join(':') === 'qqmusic:22:3'), '跳过已加载起始页，继续第三页');
+  assert.deepEqual(queueNames(), ['QQ 第二页', 'QQ 点播曲', 'QQ 第一页']);
+  assert.match(activeRow().textContent, /QQ 点播曲/);
+  assert.equal(requested.filter(row => row.join(':') === 'qqmusic:22:2').length, 1);
+  await closeQueue();
+  button('退出').click();
+  pendingQqThird.resolve({ songs: [track('P4', '退出后的旧曲')], hasMore: true });
+  await tick();
+  assert.equal(requested.some(row => row.join(':') === 'qqmusic:22:4'), false, '退出请求在途时即停止补全');
+  pendingQqLogout.resolve();
+  await wait(() => !document.querySelector('audio').hasAttribute('src') &&
+    document.body.textContent.includes('已退出登录'), '完成 QQ 退出');
+  assert.equal(saves.some(state => state.queue?.tracks.some(item => item.id === 'P4')), false);
+  console.log('通过：QQ 列表循环与随机按钮/快捷键、历史回退、双平台后台补全、队列编辑和过期响应隔离');
+} finally {
+  dom.window.close();
+}

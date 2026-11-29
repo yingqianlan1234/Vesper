@@ -101,5 +101,7 @@ npm run tauri -- build --bundles app,dmg --no-sign -- --locked
 
 ## 声明与许可
 
+- 本项目源码基于 [MIT License](LICENSE) 开源。
 - 本项目仅供个人学习、技术研究与本地音乐管理使用，不绕过任何音乐平台的版权保护或会员付费限制。
 - 网易云接口协议适配参考及许可说明见 [src-tauri/NETEASE-API-LICENSE.txt](src-tauri/NETEASE-API-LICENSE.txt)；内置字体许可见 [src/fonts/](src/fonts/) 下的 `OFL.txt`。
+- 代码签名与隐私政策见 [CODE_SIGNING_POLICY.md](CODE_SIGNING_POLICY.md)。后续 Windows Authenticode 签名计划遵循 SignPath Foundation 的开源代码签名规范。

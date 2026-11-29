@@ -50,18 +50,20 @@ npx tauri signer generate -w "$HOME\.tauri\vesper.key"
    - `package.json` → `"version": "1.2.0"`
    - `src-tauri/tauri.conf.json` → `"version": "1.2.0"`
    - `src-tauri/Cargo.toml` → `version = "1.2.0"`
-2. 提交变更并打版本标签推送：
+2. 更新仓库根目录的 [`RELEASE_NOTES.md`](../RELEASE_NOTES.md)，填写本次实际更新内容。
+3. 提交变更并打版本标签推送：
    ```powershell
    git commit -am "release: v1.2.0"
    git tag v1.2.0
    git push origin main --tags
    ```
-3. GitHub Actions（`.github/workflows/release.yml`）会自动：
+4. GitHub Actions（`.github/workflows/release.yml`）会自动：
    - 运行 `npm run test` 与 `cargo test`
-   - 构建并签名 Windows NSIS 安装包
+   - 校验 `RELEASE_NOTES.md`，将同一份内容写入 GitHub Release 正文与 `latest.json` 的 `notes` 字段
+   - Windows 仅构建并签名 NSIS 安装包
    - 自动生成 `latest.json` 与 `.sig` 签名文件
    - 在 GitHub Releases 创建一个 **Draft（草稿）** Release
-4. 到 GitHub Releases 页面编辑草稿的更新日志，确认无误后点击 **Publish release** 正式发布。
+5. 到 GitHub Releases 页面核对草稿正文及附件，确认无误后点击 **Publish release** 正式发布。在 GitHub 网页事后手动修改 Release 描述不会同步更新已生成的 `latest.json`。
 
 ---
 

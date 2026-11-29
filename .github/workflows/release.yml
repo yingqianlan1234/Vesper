@@ -61,6 +61,27 @@ jobs:
             exit 1
           }
 
+      - name: Read release notes
+        id: release_notes
+        shell: pwsh
+        run: |
+          if (-not (Test-Path -LiteralPath 'RELEASE_NOTES.md' -PathType Leaf)) {
+            Write-Error '仓库根目录缺少 RELEASE_NOTES.md，请填写本次更新说明。'
+            exit 1
+          }
+          $body = (Get-Content -LiteralPath 'RELEASE_NOTES.md' -Raw -Encoding utf8) -replace '\r\n?', "`n"
+          $body = $body -replace '\A(?:[^\S\n]*\n)+|(?:\n[^\S\n]*)+\z', ''
+          if ([string]::IsNullOrWhiteSpace($body)) {
+            Write-Error 'RELEASE_NOTES.md 内容为空，请填写本次更新说明。'
+            exit 1
+          }
+          if ($body.Contains('请在此填写本次更新')) {
+            Write-Error 'RELEASE_NOTES.md 包含占位文案，请替换为实际更新说明。'
+            exit 1
+          }
+          $delimiter = "EOF_VESPER_RELEASE_NOTES_$([guid]::NewGuid().ToString('N'))"
+          "body<<$delimiter`n$body`n$delimiter`n" | Add-Content -LiteralPath $env:GITHUB_OUTPUT -Encoding utf8 -NoNewline
+
       - name: Build, sign and upload Windows release via tauri-action
         uses: tauri-apps/tauri-action@v0
         env:
@@ -70,12 +91,7 @@ jobs:
         with:
           tagName: v__VERSION__
           releaseName: Vesper v__VERSION__
-          releaseBody: |
-            [feature]
-            ## 更新亮点
-            - 请在此填写本次更新的主要新特性或修复说明
-
-            > 提示：在发布页首行使用 `[feature]` 会向客户端主动弹出更新提示；使用 `[patch]`（或留空且仅递增修订号如 1.1.1）则仅在“更多设置”按钮亮起暖琥珀提醒点，不打断听歌。
+          releaseBody: ${{ steps.release_notes.outputs.body }}
           releaseDraft: ${{ github.event_name != 'workflow_dispatch' || inputs.draft }}
           prerelease: false
           includeUpdaterJson: true

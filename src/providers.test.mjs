@@ -4,7 +4,11 @@ import {readFile} from 'node:fs/promises';
 import {qqLocalHandle} from './utils/format.js';
 
 const calls=[];
-globalThis.window={__TAURI_INTERNALS__:{invoke:async(command,args)=>{calls.push({command,args});return {command,args};}}};
+globalThis.window={__TAURI_INTERNALS__:{invoke:async(command,args)=>{
+ calls.push({command,args});
+ if(command==='qq_search')return {result:{songs:[],songCount:null},page:args.page,hasMore:null};
+ return {command,args};
+}}};
 const {getProvider,capabilities,capabilitiesForHost,recommendationCapabilities,desktop}=await import('./providers.js');
 
 test('macOS 保留三个音乐来源，Windows 桌面能力随宿主关闭',()=>{
@@ -161,9 +165,9 @@ test('生产 IPC 只注册受限网页登录原型，不注册旧二维码登录
 
 test('QQ 社区适配器映射固定 IPC 参数',async()=>{
  const qq=await getProvider('qqmusic');
- await qq.search('默认页');assert.deepEqual(calls.at(-1),{command:'qq_search',args:{query:'默认页',page:1,pageSize:5}});
+ await qq.search('默认页');assert.deepEqual(calls.at(-1),{command:'qq_search',args:{query:'默认页',page:1,pageSize:25}});
  await qq.search('合成查询',{page:2,pageSize:5});
- assert.deepEqual(calls.at(-1),{command:'qq_search',args:{query:'合成查询',page:2,pageSize:5}});
+ assert.deepEqual(calls.at(-1),{command:'qq_search',args:{query:'合成查询',page:1,pageSize:25}});
  for(const [name,command] of [['login','qq_web_login_open'],['loginComplete','qq_web_login_complete'],['loginCancel','qq_web_login_cancel'],['logout','qq_web_logout'],['getUserProfile','qq_web_account'],['restoreSession','qq_web_account']]){await qq[name]();assert.equal(calls.at(-1).command,command);}
  await qq.getPlaylists({page:2});assert.deepEqual(calls.at(-1),{command:'qq_web_playlists',args:{page:2}});await qq.getPlaylistTracks('123',{page:3});assert.deepEqual(calls.at(-1),{command:'qq_web_playlist_tracks',args:{id:'123',page:3}});await qq.getLyrics('MID1');assert.deepEqual(calls.at(-1),{command:'qq_web_lyric',args:{mid:'MID1'}});await qq.resolvePlayback('MID1','MEDIA1');assert.deepEqual(calls.at(-1),{command:'qq_web_resolve',args:{mid:'MID1',mediaMid:'MEDIA1'}});await qq.resolvePlayback('MID1','MEDIA1',{level:'lossless'});assert.deepEqual(calls.at(-1),{command:'qq_web_resolve',args:{mid:'MID1',mediaMid:'MEDIA1',level:'lossless'}});
  await qq.getRecommendations('playlists');assert.deepEqual(calls.at(-1),{command:'qq_recommended_playlists',args:{}});
@@ -175,6 +179,35 @@ test('QQ 社区适配器映射固定 IPC 参数',async()=>{
  for(const kind of ['resources','fm','unknown','constructor',undefined])await assert.rejects(qq.getRecommendations(kind),e=>e.code==='unsupported');
  assert.equal(calls.length,before);
  await assert.rejects(qq.reportListening(),e=>e.code==='unsupported');
+});
+
+test('QQ 搜索共享同批请求并缓存成功结果，过期或失败后重新请求',async t=>{
+ const qq=await getProvider('qqmusic');
+ const internals=window.__TAURI_INTERNALS__;
+ t.mock.method(internals,'invoke',async(command,args)=>{
+  requests.push({command,args});
+  if(fail)throw Error('网络中断');
+  const start=(args.page-1)*args.pageSize;
+  return {result:{songs:Array.from({length:args.pageSize},(_,index)=>({id:start+index+1}))}};
+ });
+ const requests=[];
+ let now=1_000,fail=false;
+ t.mock.method(Date,'now',()=>now);
+ const getPage=page=>qq.search('批次缓存查询',{page});
+ const returnedIds=response=>response.result.songs.map(song=>song.id);
+ const [first,fifth]=await Promise.all([getPage(1),getPage(5)]);
+ assert.deepEqual(returnedIds(first),[1,2,3,4,5]);
+ assert.deepEqual(returnedIds(fifth),[21,22,23,24,25]);
+ assert.equal(fifth.page,5);
+ assert.deepEqual(returnedIds(await getPage(6)),[26,27,28,29,30]);
+ await getPage(2);
+ assert.deepEqual(requests.map(({args})=>[args.page,args.pageSize]),[[1,25],[2,25]]);
+ now+=5*60*1_000;
+ fail=true;
+ await assert.rejects(getPage(1),/网络中断/);
+ fail=false;
+ assert.deepEqual(returnedIds(await getPage(1)),[1,2,3,4,5]);
+ assert.deepEqual(requests.map(({args})=>[args.page,args.pageSize]),[[1,25],[2,25],[1,25],[1,25]]);
 });
 
 test('QQ Mock 与社区适配器分别声明真实能力',async()=>{

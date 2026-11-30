@@ -1195,7 +1195,7 @@ fn recommendation_tracks(root: &Value, fm: bool) -> Result<Value> {
     }
     let items = tracks
         .iter()
-        .map(crate::qq_catalog::map_track)
+        .map(crate::qq_track::map_track)
         .collect::<Result<Vec<_>>>()?;
     Ok(json!({"items": items}))
 }

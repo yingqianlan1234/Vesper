@@ -38,6 +38,7 @@ mod qq_login_offline;
 #[cfg(test)]
 mod qq_research;
 mod qq_search_candidate;
+mod qq_track;
 #[cfg(any(windows, target_os = "macos"))]
 mod qq_web_auth;
 #[cfg(windows)]

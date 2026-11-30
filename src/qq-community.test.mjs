@@ -21,7 +21,12 @@ window.__TAURI_INTERNALS__={invoke:async(command,args)=>{
  if(command==='netease_url')return {data:[{code:200,url:'https://example.invalid/audio'}]};
  if(command==='qq_web_resolve')throw Error('请先登录 QQ 音乐');
  if(command==='qq_web_lyric')throw Error('歌词不可用');
- if(command==='qq_search')return {result:{songs:args.page===1?[{id:'same',name:'QQ合成',artists:[{name:'乙'}],album:{name:'丙'}}]:[],songCount:null},page:args.page,hasMore:null};
+ if(command==='qq_search'){
+  const songs=args.page===1?Array.from({length:25},(_,i)=>({
+   id:i===0?'same':`MID${i+1}`,name:i===0?'QQ合成':`QQ曲目 ${i+1}`,artists:[{name:'乙'}],album:{name:'丙'},
+  })):[];
+  return {result:{songs,songCount:null},page:args.page,hasMore:null};
+ }
  throw Error('unexpected command');
 }};
 dom.window.HTMLMediaElement.prototype.play=function(){play++;this.dispatchEvent(new Event('play'));this.dispatchEvent(new Event('playing'));return Promise.resolve()};
@@ -40,11 +45,18 @@ try{
  assert(button('QQ / 微信登录'));await search('合成查询');await wait(()=>document.body.textContent.includes('QQ合成'));
  assert(!document.querySelector('.song.selected'));assert.equal(audio.src,src);assert.equal(play,playing);assert.equal(pause,paused);
  activateSong(document.querySelector('.song'));await wait(()=>document.body.textContent.includes('请先登录 QQ 音乐'));assert.equal(audio.src,src);
+ const searchRequests=()=>calls.filter(x=>x.command==='qq_search').map(x=>[x.args.page,x.args.pageSize]);
+ for(const firstTrack of [6,11,16,21]){
+  button('请求下一页').click();
+  await wait(()=>document.querySelector('.song')?.textContent.includes(`QQ曲目 ${firstTrack}`));
+  assert.equal(document.querySelectorAll('.song').length,5);
+ }
+ assert.deepEqual(searchRequests(),[[1,25]]);
  button('请求下一页').click();await wait(()=>document.body.textContent.includes('本页没有找到歌曲'));assert(document.body.textContent.includes('没有找到“合成查询”'));
- assert.equal(calls.filter(x=>x.command==='qq_search').at(-1).args.page,2);assert(button('请求下一页'));
- button('上一页').click();await wait(()=>document.body.textContent.includes('QQ合成'));
- assert.deepEqual(calls.filter(x=>x.command==='qq_search').map(x=>[x.args.page,x.args.pageSize]),[[1,5],[2,5],[1,5]]);
+ button('上一页').click();await wait(()=>document.querySelector('.song')?.textContent.includes('QQ曲目 21'));
+ await search('合成查询');await wait(()=>document.querySelector('.song')?.textContent.includes('QQ合成'));
+ assert.deepEqual(searchRequests(),[[1,25],[2,25]]);
  assert.equal(audio.src,src);assert.equal(play,playing);assert.equal(pause,paused);
  button('网易云').click();await wait(()=>document.body.textContent.includes('网易合成'));assert.equal(audio.src,src);
- console.log('通过：匿名搜索、空页及前后翻页、同 ID 来源隔离、QQ 不支持播放、切换保留网易音频');
+ console.log('通过：QQ 五页批次缓存、空页、同 ID 来源隔离和切换保留网易音频');
 }finally{dom.window.close();if(resolve(temp).startsWith(resolve(tmpdir(),'qq-community-test-')))await rm(temp,{recursive:true,force:true});}

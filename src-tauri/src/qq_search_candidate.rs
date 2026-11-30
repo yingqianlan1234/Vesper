@@ -1,5 +1,8 @@
+use crate::qq_track::map_track;
 use serde_json::{json, Value};
 use std::time::Duration;
+
+const SEARCH_URL: &str = "https://c.y.qq.com/soso/fcgi-bin/client_search_cp";
 
 #[derive(Debug, PartialEq, Eq)]
 pub(crate) enum SearchError {
@@ -49,12 +52,11 @@ pub(crate) async fn search(
         .retry(reqwest::retry::never())
         .build()
         .map_err(|_| SearchError::Network)?;
-    let payload = json!({"music.search.SearchCgiService": {"module": "music.search.SearchCgiService",
-        "method": "DoSearchForQQMusicDesktop", "param": {"query": query, "page_num": page,
-        "num_per_page": page_size, "search_type": 0}}});
     let mut response = client
-        .post("https://u.y.qq.com/cgi-bin/musicu.fcg")
-        .json(&payload)
+        .get(SEARCH_URL)
+        .header(reqwest::header::REFERER, "https://y.qq.com/")
+        .query(&[("w", query), ("format", "json")])
+        .query(&[("p", page), ("n", page_size)])
         .send()
         .await
         .map_err(|e| {
@@ -100,56 +102,47 @@ fn map_search(body: &[u8], page: u32, page_size: u32) -> Result<Value, SearchErr
     if code != 0 {
         return Err(SearchError::Business(code));
     }
-    let module = root
-        .get("music.search.SearchCgiService")
-        .ok_or(SearchError::InvalidResponse)?;
-    let code = module
-        .get("code")
-        .and_then(Value::as_i64)
-        .ok_or(SearchError::InvalidResponse)?;
-    if code != 0 {
-        return Err(SearchError::Business(code));
-    }
-    let song = module
-        .pointer("/data/body/song")
-        .ok_or(SearchError::InvalidResponse)?;
+    let song = root.pointer("/data/song");
     let items = song
-        .get("list")
-        .and_then(Value::as_array)
-        .ok_or(SearchError::InvalidResponse)?;
+        .and_then(|song| song.get("list"))
+        .and_then(Value::as_array);
+    if let Some(code) = root
+        .get("subcode")
+        .and_then(Value::as_i64)
+        .filter(|&code| code != 0)
+    {
+        // QQ reports no matches and out-of-range pages as empty results with subcodes.
+        let empty_page = (code == 10_003 || (code == -10_002 && page > 1))
+            && items.is_some_and(Vec::is_empty)
+            && song
+                .and_then(|song| song.get("totalnum"))
+                .and_then(Value::as_u64)
+                == Some(0);
+        if !empty_page {
+            return Err(SearchError::Business(code));
+        }
+    }
+    let items = items.ok_or(SearchError::InvalidResponse)?;
     if items.len() > page_size as usize {
         return Err(SearchError::InvalidResponse);
     }
-    fn required(v: Option<&Value>) -> Result<&str, SearchError> {
-        v.and_then(Value::as_str)
-            .filter(|s| !s.trim().is_empty())
-            .ok_or(SearchError::InvalidResponse)
-    }
-    let songs: Result<Vec<_>, _> = items.iter().map(|item| {
-        let id = required(item.get("mid"))?;
-        let name = required(item.get("name"))?;
-        let singers = item.get("singer").and_then(Value::as_array).filter(|a| !a.is_empty()).ok_or(SearchError::InvalidResponse)?;
-        let artists: Result<Vec<_>, _> = singers.iter().map(|s| required(s.get("name")).map(|name| json!({"name": name}))).collect();
-        let album = required(item.pointer("/album/name"))?;
-        let valid_mid=|v:Option<&Value>|v.and_then(Value::as_str).filter(|s|!s.is_empty()&&s.len()<=64&&s.bytes().all(|b|b.is_ascii_alphanumeric())).map(str::to_owned);
-        let cover=valid_mid(item.pointer("/album/mid")).map(|m|format!("https://y.gtimg.cn/music/photo_new/T002R300x300M000{m}.jpg"));
-        let media_mid=valid_mid(item.pointer("/file/media_mid"));
-        let duration=item.get("interval").and_then(Value::as_u64).unwrap_or(0).min(86400)*1000;
-        let vip=item.pointer("/pay/pay_play").and_then(Value::as_i64)==Some(1);
-        Ok(json!({"id":id,"name":name,"artists":artists?,"album":{"name":album,"picUrl":cover},"duration":duration,"mediaMid":media_mid,"vip":vip}))
-    }).collect();
-    // No verified total field: retain unknown instead of assuming a page is final.
-    Ok(json!({"result":{"songs":songs?,"songCount":null},"page":page,"hasMore":null}))
+    let songs = items
+        .iter()
+        .map(map_track)
+        .collect::<crate::Result<Vec<_>>>()
+        .map_err(|_| SearchError::InvalidResponse)?;
+    // Search totals can be capped by QQ. Preserve manual pagination.
+    Ok(json!({"result":{"songs":songs,"songCount":null},"page":page,"hasMore":null}))
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
     fn wrap(song: Value) -> Vec<u8> {
-        serde_json::to_vec(&json!({"code":0,"music.search.SearchCgiService":{"code":0,"data":{"body":{"song":song}}}})).unwrap()
+        serde_json::to_vec(&json!({"code":0,"subcode":0,"data":{"song":song}})).unwrap()
     }
     fn fixture() -> Value {
-        json!({"mid":"m","name":"n","singer":[{"name":"a"},{"name":"b"}],"album":{"name":"c"}})
+        json!({"songmid":"m","songname":"n","singer":[{"name":"a"},{"name":"b"}],"albumname":"c"})
     }
     #[test]
     fn errors_are_classified_without_sensitive_details() {
@@ -171,10 +164,13 @@ mod tests {
     #[test]
     fn maps_and_keeps_total_unknown_even_when_claimed() {
         let mut paid = fixture();
-        paid["album"]["mid"] = json!("ALB1");
-        paid["pay"] = json!({"pay_play":1});
+        paid["albummid"] = json!("ALB1");
+        paid["media_mid"] = json!("");
+        paid["strMediaMid"] = json!("MEDIA1");
+        paid["interval"] = json!(210);
+        paid["pay"] = json!({"payplay":1});
         let mut free = fixture();
-        free["pay"] = json!({"pay_play":0});
+        free["pay"] = json!({"payplay":0});
         let v = map_search(
             &wrap(json!({"list":[fixture(),paid,free],"totalnum":12})),
             2,
@@ -190,6 +186,8 @@ mod tests {
             "https://y.gtimg.cn/music/photo_new/T002R300x300M000ALB1.jpg"
         );
         assert_eq!(v["result"]["songs"][1]["vip"], true);
+        assert_eq!(v["result"]["songs"][1]["mediaMid"], "MEDIA1");
+        assert_eq!(v["result"]["songs"][1]["duration"], 210_000);
         assert_eq!(v["result"]["songs"][2]["vip"], false);
         assert!(v["result"]["songCount"].is_null());
         assert!(v["hasMore"].is_null());
@@ -214,12 +212,7 @@ mod tests {
             Err(SearchError::Business(4))
         );
         assert_eq!(
-            map_search(
-                &serde_json::to_vec(&json!({"code":0,"music.search.SearchCgiService":{"code":7}}))
-                    .unwrap(),
-                1,
-                5
-            ),
+            map_search(br#"{"code":0,"subcode":7}"#, 1, 5),
             Err(SearchError::Business(7))
         );
         let mut bad = fixture();
@@ -236,5 +229,37 @@ mod tests {
             map_search(&wrap(json!({"list":[{"mid":"m","name":"n"}]})), 1, 5),
             Err(SearchError::InvalidResponse)
         );
+    }
+
+    #[test]
+    fn accepts_qq_empty_page_subcodes_with_an_empty_list() {
+        for (subcode, page) in [(10_003, 1), (-10_002, 121)] {
+            let body = json!({"code":0,"subcode":subcode,"data":{"song":{"list":[],"totalnum":0}}});
+            let empty = map_search(&serde_json::to_vec(&body).unwrap(), page, 5).unwrap();
+            assert_eq!(empty["result"]["songs"], json!([]));
+            assert_eq!(empty["page"], page);
+        }
+        assert_eq!(
+            map_search(br#"{"code":0,"subcode":10003}"#, 1, 5),
+            Err(SearchError::Business(10_003))
+        );
+    }
+
+    #[test]
+    #[ignore = "requires network; anonymous read-only"]
+    fn anonymous_qq_search_returns_distinct_batches() {
+        tauri::async_runtime::block_on(async {
+            let (_, first) = search("周杰伦", 1, 25).await.unwrap();
+            let (_, second) = search("周杰伦", 2, 25).await.unwrap();
+            let first_songs = first["result"]["songs"].as_array().unwrap();
+            let second_songs = second["result"]["songs"].as_array().unwrap();
+            assert_eq!(first_songs.len(), 25);
+            assert_eq!(second_songs.len(), 25);
+            assert_ne!(first_songs, second_songs);
+            let (_, empty) = search("jfkzvpmqxtlqfmpzclkqpnvqxjvtkfxzvqpywtkmgcnvzqxkwv", 1, 25)
+                .await
+                .unwrap();
+            assert_eq!(empty["result"]["songs"], json!([]));
+        });
     }
 }

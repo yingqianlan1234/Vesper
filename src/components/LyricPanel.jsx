@@ -1,4 +1,4 @@
-import React, { memo, useEffect, useRef, useState, useSyncExternalStore } from 'react';
+import React, { memo, useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore } from 'react';
 import { Icon } from './Icons.jsx';
 
 const noopSubscribe = () => () => {};
@@ -13,6 +13,7 @@ export const LyricPanel = memo(function LyricPanel({
   onSeek,
   stage,
   embedded = false,
+  transitioning = false,
 }) {
   const storeIndex = useSyncExternalStore(
     indexStore ? indexStore.subscribe : noopSubscribe,
@@ -49,33 +50,43 @@ export const LyricPanel = memo(function LyricPanel({
   );
 
   const prevLyricsRef = useRef(lyrics);
+  const hasPositioned = useRef(false);
 
-  useEffect(() => {
+  useLayoutEffect(() => {
+    const container = box.current;
+    if (transitioning && hasPositioned.current && container?.scrollTo) {
+      container.scrollTo({ top: container.scrollTop, behavior: 'auto' });
+    }
+  }, [transitioning]);
+
+  useLayoutEffect(() => {
     const changed = prevLyricsRef.current !== lyrics;
     prevLyricsRef.current = lyrics;
     if (changed && !following) setFollowing(true);
     const container = box.current;
     if ((!following && !changed) || activeIndex < 0 || !container) return;
+    if (transitioning && hasPositioned.current && !changed) return;
     const current = container.querySelector('[aria-current="true"]');
     if (!current) return;
-    const boxRect = container.getBoundingClientRect();
-    const lineRect = current.getBoundingClientRect();
+    // Use scroll-container coordinates, independent of the stage's animated clipping.
     const target = Math.max(
       0,
       Math.min(
         container.scrollHeight - container.clientHeight,
-        container.scrollTop + lineRect.top - boxRect.top - (container.clientHeight - lineRect.height) / 2
+        current.offsetTop - (container.clientHeight - current.offsetHeight) / 2
       )
     );
+    const initial = !hasPositioned.current;
+    hasPositioned.current = true;
     const reduced =
       typeof window.matchMedia === 'function' &&
       window.matchMedia('(prefers-reduced-motion: reduce)').matches;
     if (container.scrollTo) {
-      container.scrollTo({ top: target, behavior: reduced || changed ? 'auto' : 'smooth' });
+      container.scrollTo({ top: target, behavior: reduced || initial || changed || transitioning ? 'auto' : 'smooth' });
     } else {
       container.scrollTop = target;
     }
-  }, [activeIndex, following, lyrics]);
+  }, [activeIndex, following, lyrics, transitioning]);
 
   return (
     <div

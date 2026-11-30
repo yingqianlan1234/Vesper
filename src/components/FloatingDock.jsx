@@ -149,6 +149,7 @@ export const FloatingDock = memo(function FloatingDock({
         }
         title={inStage ? '点击收起返回曲库' : song ? '点击展开正在播放与歌词' : undefined}
         disabled={!song && !inStage}
+        aria-expanded={inStage}
         onClick={onToggleStage}
       >
         <span className="nr-cover-wrap">
@@ -202,7 +203,6 @@ export const FloatingDock = memo(function FloatingDock({
 
   const progressBlock = (
     <PlaybackProgress
-      key={view}
       variant={inStage ? 'stage' : 'bar'}
       audio={audio}
       restored={restoredProgress}
@@ -419,83 +419,50 @@ export const FloatingDock = memo(function FloatingDock({
     </div>
   );
 
-  if (!inStage) {
-    return (
-      <footer ref={dockRef} className="nr-dock-shell">
-        {playbackStatus}
-        {popoverNode}
-        <div className="nr-dock-island">
-          {currentTrackBlock}
-          <div className="player">
-            <div className="nr-transport-keys">
-              <button
-                type="button"
-                className="lw-icon-btn transport is-prev"
-                aria-label="上一首"
-                title="上一首"
-                onClick={() => skipTrack(-1)}
-              >
-                <Icon name="prev" />
-              </button>
-              <PlayButton
-                playing={playing}
-                buffering={buffering}
-                pending={pending}
-                onClick={togglePlayback}
-                disabled={!song}
-                size="md"
-              />
-              <button
-                type="button"
-                className="lw-icon-btn transport is-next"
-                aria-label="下一首"
-                title="下一首"
-                onClick={() => skipTrack(1)}
-              >
-                <Icon name="next" />
-              </button>
-            </div>
-            {progressBlock}
-          </div>
-          {auxBlock}
-        </div>
-      </footer>
-    );
-  }
-
   return (
-    <div ref={dockRef} className="lw-stage-controls nr-dock-shell is-stage" role="region" aria-label="舞台播放控制">
+    <footer
+      ref={dockRef}
+      className={'nr-dock-shell' + (inStage ? ' lw-stage-controls is-stage' : '')}
+      role={inStage ? 'region' : undefined}
+      aria-label={inStage ? '舞台播放控制' : undefined}
+    >
       {playbackStatus}
       {popoverNode}
-      <div className="nr-dock-island is-stage">
-        <div className="lw-stage-tools">
-          {currentTrackBlock}
-          <div className="player is-stage">
-            <div className="nr-transport-keys">
-              <button
-                type="button"
-                className="lw-icon-btn transport is-prev"
-                aria-label="上一首"
-                title="上一首"
-                onClick={() => skipTrack(-1)}
-              >
-                <Icon name="prev" />
-              </button>
-              <button
-                type="button"
-                className="lw-icon-btn transport is-next"
-                aria-label="下一首"
-                title="下一首"
-                onClick={() => skipTrack(1)}
-              >
-                <Icon name="next" />
-              </button>
-            </div>
-            {progressBlock}
+      <div className="nr-dock-island">
+        {currentTrackBlock}
+        <div className="player">
+          <div className="nr-transport-keys">
+            <button
+              type="button"
+              className="lw-icon-btn transport is-prev"
+              aria-label="上一首"
+              title="上一首"
+              onClick={() => skipTrack(-1)}
+            >
+              <Icon name="prev" />
+            </button>
+            <PlayButton
+              playing={playing}
+              buffering={buffering}
+              pending={pending}
+              onClick={togglePlayback}
+              disabled={!song}
+              size="md"
+            />
+            <button
+              type="button"
+              className="lw-icon-btn transport is-next"
+              aria-label="下一首"
+              title="下一首"
+              onClick={() => skipTrack(1)}
+            >
+              <Icon name="next" />
+            </button>
           </div>
-          {auxBlock}
+          {progressBlock}
         </div>
+        {auxBlock}
       </div>
-    </div>
+    </footer>
   );
 });

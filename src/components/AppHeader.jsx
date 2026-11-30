@@ -21,6 +21,7 @@ export const AppHeader = memo(function AppHeader({
   canLocalLibrary,
   isListLoading,
   view,
+  libraryVisible = view === 'library',
   setView,
   activeProvider,
   switchProvider,
@@ -189,7 +190,7 @@ export const AppHeader = memo(function AppHeader({
           </div>
         </div>
 
-        {view !== 'library' && (
+        {!libraryVisible && (
           <button
             type="button"
             className="nr-top-back"
@@ -204,9 +205,9 @@ export const AppHeader = memo(function AppHeader({
       </div>
 
       <div className="nr-top-center">
-        {view === 'library' &&
+        {libraryVisible &&
           (songs.length > 0 || recommendLists !== null || isListLoading || (activeProvider === 'local' && query)) && (
-          <form className="nr-top-search" onSubmit={search}>
+          <form className="nr-top-search" onSubmit={search} inert={view !== 'library'}>
             <Icon name="search" className="nr-icon nr-search-ico" />
             <input
               ref={searchInput}

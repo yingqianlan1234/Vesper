@@ -46,6 +46,7 @@ import { useThemeAndAudioPrefs } from './hooks/useThemeAndAudioPrefs.js';
 import { useLibraryBrowse } from './hooks/useLibraryBrowse.js';
 import { usePlayback } from './hooks/usePlayback.js';
 import { useAccounts } from './hooks/useAccounts.js';
+import { usePageTransitions } from './hooks/usePageTransitions.js';
 
 const makeWorkspace = () => ({
   query: '',
@@ -440,8 +441,20 @@ export function App({
     setMixedQueue,
   });
 
+  const libraryPage = ws.searching ? null : JSON.stringify([
+    activeProvider,
+    activeCustomPlaylistId,
+    ws.trackOrigin,
+    ws.trackOrigin === 'search' && [ws.searchQuery, ws.searchType, ws.page],
+    ws.trackOrigin === 'playlist' && [ws.qqPlaylist?.id, ws.qqTrackPage],
+    ws.trackOrigin === 'recommendation' && ws.title,
+    activeProvider === 'local' && localActiveFolderId,
+  ]);
+  const { appRef, surfaceRef, keepStage, libraryVisible } =
+    usePageTransitions(view, libraryPage, settingsSection);
+
   const batchScope = JSON.stringify([
-    view, activeProvider, activeCustomPlaylistId, customPlaylistFilter,
+    libraryVisible ? 'library' : view, activeProvider, activeCustomPlaylistId, customPlaylistFilter,
     browse.current[activeProvider].current(),
     activeProvider === 'local' ? [localActiveFolderId, query] : [profile?.userId, identityUnknown],
   ]);
@@ -745,7 +758,7 @@ export function App({
         } else if (showNowDetails && view === 'library') {
           setShowNowDetails(false);
           e.preventDefault();
-        } else if (batch) {
+        } else if (batch && view === 'library') {
           exitBatchSelection();
           e.preventDefault();
         } else if (view === 'stage' || view === 'settings') {
@@ -769,7 +782,7 @@ export function App({
       }
       if (editable || e.altKey || e.metaKey) return;
       if (!e.ctrlKey && e.code === 'Space') {
-        if (target?.closest?.('.nr-batch-start, .nr-batch-toolbar button')) return;
+        if (target?.closest?.('.nr-batch-start, .nr-batch-toolbar button, .nr-current-trigger')) return;
         if (e.repeat) {
           e.preventDefault();
           return;
@@ -950,13 +963,17 @@ export function App({
   const sleepLabel =
     sleepMode === 'off' ? '' : sleepMode === 'track' ? '播完本首' : `${sleepMode}分`;
 
+
   return (
     <div
+      ref={appRef}
       className="app"
       data-skin="night-radio"
       data-theme={themePrefs.theme}
       data-ambient={themePrefs.ambient}
       data-view={view}
+      data-library-visible={libraryVisible}
+      data-stage-visible={view === 'stage' || keepStage}
       data-details={showNowDetails ? 'open' : 'closed'}
       data-playing={playing ? 'true' : 'false'}
       style={{ '--lw-accent': accentFor(song) }}
@@ -975,6 +992,7 @@ export function App({
         canLocalLibrary={canLocalLibrary}
         isListLoading={isListLoading}
         view={view}
+        libraryVisible={libraryVisible}
         setView={setView}
         activeProvider={activeProvider}
         switchProvider={switchProvider}
@@ -1023,6 +1041,7 @@ export function App({
       />
 
       <LibraryBar
+        inert={view !== 'library'}
         platformFlavor={platformFlavor}
         sideExpanded={sideExpanded}
         setSideExpanded={setSideExpanded}
@@ -1063,7 +1082,7 @@ export function App({
         }}
       />
 
-      <main className="lw-library" hidden={view !== 'library'}>
+      <main className="lw-library" inert={view !== 'library'}>
         <div className="workspace">
           <NowPanel
             platformFlavor={platformFlavor}
@@ -1695,8 +1714,9 @@ export function App({
         />
       )}
 
-      {view === 'stage' && (
+      {(view === 'stage' || keepStage) && (
         <RadioStage
+          exiting={view !== 'stage'}
           song={waitingForStageFm ? null : song}
           playing={playing}
           buffering={buffering}
@@ -1707,6 +1727,7 @@ export function App({
             <LyricPanel
               stage
               embedded
+              transitioning={libraryVisible}
               lyrics={lyrics}
               indexStore={lyricIndexStore}
               status={lyricStatus}
@@ -1745,6 +1766,7 @@ export function App({
         />
       )}
 
+      <div className="nr-dock-transition-surface" ref={surfaceRef} aria-hidden="true" />
       <FloatingDock
         skipNotice={skipNotice}
         view={view}

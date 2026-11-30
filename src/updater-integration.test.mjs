@@ -3,6 +3,7 @@ import { readFile } from 'node:fs/promises';
 import { pathToFileURL } from 'node:url';
 import assert from 'node:assert/strict';
 
+const macos = process.argv.includes('--macos');
 const dom = new JSDOM('<div id="root"></div>', { url: 'http://localhost' });
 globalThis.window = dom.window;
 globalThis.document = dom.window.document;
@@ -21,6 +22,7 @@ const calls = [];
 let updaterConfig = {
   currentVersion: '1.1.0',
   autoCheck: true,
+  promptForAllUpdates: macos,
   source: 'github',
   customMirror: '',
   defaultMirror: 'https://gh-proxy.com/',
@@ -71,6 +73,14 @@ window.__TAURI_INTERNALS__ = {
   invoke: async (cmd, args) => {
     calls.push({ cmd, args });
     switch (cmd) {
+      case 'host_capabilities':
+        return {
+          appUpdater: true,
+          globalShortcuts: !macos,
+          desktopLyric: !macos,
+          closeBehavior: !macos,
+          customTitlebar: !macos,
+        };
       case 'plugin:event|listen':
         listeners.set(args.event, callbacks.get(args.handler));
         return nextId++;
@@ -129,7 +139,7 @@ const buttonByText = text => [...document.querySelectorAll('button')].find(x => 
 const countCmd = name => calls.filter(c => c.cmd === name).length;
 
 try {
-  // 1. 启动自动检查返回 Patch 更新：不主动弹窗，仅设置齿轮点亮暖琥珀点
+  // 1. 启动检查只提示，用户操作前既不下载也不安装
   await wait(
     () =>
       countCmd('app_update_config_get') >= 1 &&
@@ -138,7 +148,15 @@ try {
     '启动静默检查完成'
   );
   await new Promise(r => setTimeout(r, 40));
-  assert.equal(document.querySelector('.nr-update-dialog'), null, 'Patch 更新不应主动弹窗');
+  if (macos) {
+    await wait(() => document.querySelector('.nr-update-dialog')?.textContent.includes('v1.1.1'), 'macOS 启动时提示新版');
+    assert.equal(countCmd('app_update_download'), 0, '提示不会开始下载');
+    assert.equal(countCmd('app_update_install'), 0, '提示不会开始安装');
+    buttonByText('稍后提醒').click();
+    await wait(() => !document.querySelector('.nr-update-dialog'), '稍后提醒不阻塞使用');
+  } else {
+    assert.equal(document.querySelector('.nr-update-dialog'), null, 'Windows Patch 更新仅点亮设置图标');
+  }
 
   const settingsDot = await wait(
     () => document.querySelector('.nr-top-settings-btn .lw-dot[data-on="true"]'),
@@ -247,10 +265,12 @@ try {
 
   resolveDownload();
   const installBtn = await wait(() => buttonByText('重启并安装'), '出现重启并安装按钮');
+  assert.equal(countCmd('app_update_download'), 1);
+  assert.equal(countCmd('app_update_install'), 0, '下载完成后仍需确认安装');
   installBtn.click();
   await wait(() => countCmd('app_update_install') === 1, '调用 app_update_install 完成安装触发');
 
-  console.log('通过：Patch 静默亮灯、Feature 更新日志、双源切换/镜像校验/切源重试、后台下载与重启安装全链路验证通过');
+  console.log(`通过：${macos ? 'macOS 启动提示' : 'Windows Patch 静默提醒'}、切源与镜像校验、下载和安装分别确认`);
 } finally {
   delete globalThis.window.__VESPER_UPDATER_DELAY_MS__;
   dom.window.close();

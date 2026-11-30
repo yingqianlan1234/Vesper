@@ -55,7 +55,7 @@ window.__TAURI_INTERNALS__ = {
           globalShortcuts: !macos,
           desktopLyric: !macos,
           closeBehavior: !macos,
-          appUpdater: !macos,
+          appUpdater: true,
           customTitlebar: !macos,
           autostart: !macos,
           customPlaylistsStorage: true,
@@ -336,11 +336,12 @@ try {
       calls.some(
         c =>
           c.cmd === 'close_behavior_get' ||
-          c.cmd === 'app_update_config_get' ||
           c.cmd === 'autostart_get'
       ),
       false
     );
+    assert(calls.some(c => c.cmd === 'app_update_config_get'), 'macOS 读取更新设置');
+    assert(!calls.some(c => c.cmd === 'app_update_check'), '关闭自动检查时不发起检查');
   } else {
     buttonByText('完全退出并停止播放').click();
     await wait(() => closeMode === 'exit', '独立设置页修改关闭行为生效');
@@ -392,17 +393,16 @@ try {
   assert.equal(storedAudioPrefs.autoOpenStageOnPlay, false, '设置页开关应持久化 autoOpenStageOnPlay');
 
   if (macos) {
-    assert.equal(document.querySelectorAll('.nr-settings-aside nav button').length, 4);
+    assert.equal(document.querySelectorAll('.nr-settings-aside nav button').length, 5);
   } else {
     buttonByText('桌面歌词').click();
     await wait(() => document.body.textContent.includes('原生 Direct2D 桌面悬浮字幕'), '进入桌面歌词分组');
 
     buttonByText('全局快捷键').click();
     await wait(() => document.body.textContent.includes('系统级热键响应'), '进入全局快捷键分组');
-
-    buttonIncludes('更新与关于').click();
-    await wait(() => document.body.textContent.includes('Vesper v1.1.0'), '进入应用更新分组');
   }
+  buttonIncludes('更新与关于').click();
+  await wait(() => document.body.textContent.includes('Vesper v1.1.0'), '进入应用更新分组');
 
   // 问题反馈分组（Windows 与 macOS 均可用）
   buttonByText('问题反馈').click();

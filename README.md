@@ -52,7 +52,7 @@
 > - **从 v1.1.0 / v1.0.0 升级**：可在 Vesper 设置页「更新与关于」直接应用内一键更新（基于 minisign 签名校验），或下载同系列安装包覆盖安装，账号会话、跨源歌单与播放记录会自动保留。
 > - Windows 统一使用 NSIS 安装包，支持原地覆盖升级并自动更新快捷方式。若此前混装过 MSI，或因自定义旧安装路径导致双份并存，建议先在系统「安装的应用」中卸载旧版本，再安装新版。账号会话、歌单与设置均保存在用户数据目录，卸载旧版后会保留。
 
-macOS 用户打开 DMG 后，将 `Vesper.app` 拖入「应用程序」。安装包使用临时签名，尚未通过 Apple 公证，可用发布页的 `.dmg.sha256` 文件校验下载。若系统拦截首次启动，验证来源后可在「系统设置 → 隐私与安全性」中选择「仍要打开」。请从发布页下载后续版本，应用内自动更新目前由 Windows 提供。[Apple 支持](https://support.apple.com/zh-cn/102445)
+macOS 用户打开 DMG 后，将 `Vesper.app` 拖入「应用程序」。安装包使用临时签名，尚未通过 Apple 公证，可用发布页的 `.dmg.sha256` 文件校验下载。若系统拦截首次启动，验证来源后可在「系统设置 → 隐私与安全性」中选择「仍要打开」。从 1.5.0 及更早的 macOS 版本升级时，请先下载 DMG 覆盖安装一次。支持应用内更新的版本会在启动时提示新版，确认后可在应用里下载，再选择「重启并安装」。[Apple 支持](https://support.apple.com/zh-cn/102445)
 
 ---
 
@@ -88,10 +88,11 @@ npm run tauri build
 ```bash
 npm ci
 rustup target add aarch64-apple-darwin x86_64-apple-darwin
-APPLE_SIGNING_IDENTITY=- npm run tauri -- build --target universal-apple-darwin --bundles app,dmg -- --locked
+APPLE_SIGNING_IDENTITY=- npm run tauri -- build --target universal-apple-darwin --bundles app,dmg \
+  --config '{"bundle":{"createUpdaterArtifacts":false}}' -- --locked
 ```
 
-产物位于 `src-tauri/target/universal-apple-darwin/release/bundle/`。macOS 版支持网易云、QQ 音乐和本地曲库。使用微信登录 QQ 音乐时，在「QQ / 微信登录」打开的授权窗口里选择「微信登录」，扫码确认后回到 Vesper 完成授权。系统托盘、全局快捷键和原生悬浮歌词目前由 Windows 提供。
+产物位于 `src-tauri/target/universal-apple-darwin/release/bundle/`。该命令用于本地安装测试。正式发布流程会另行生成并签署应用内更新包。macOS 版支持网易云、QQ 音乐和本地曲库。使用微信登录 QQ 音乐时，在「QQ / 微信登录」打开的授权窗口里选择「微信登录」，扫码确认后回到 Vesper 完成授权。系统托盘、全局快捷键和原生悬浮歌词目前由 Windows 提供。
 
 ---
 

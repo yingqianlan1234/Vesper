@@ -1,6 +1,6 @@
 # Vesper 客户端更新与自动发版指南
 
-Vesper 基于 **Tauri 2 官方 `tauri-plugin-updater`** 实现应用内安全更新：所有安装包均使用 **minisign 非对称签名** 校验，即使通过国内加速镜像下载，只要安装包被篡改任意一个字节也会被本地拦截。
+Vesper 使用 Tauri 2 的 `tauri-plugin-updater` 在 Windows 和 macOS 上检查、下载和安装更新。应用内更新包用 minisign 签名，安装前由客户端校验。macOS 从 1.5.0 及更早的版本升级到首个支持应用内更新的版本时，需要手动下载 DMG 覆盖安装一次。
 
 ---
 
@@ -60,16 +60,16 @@ npx tauri signer generate -w "$HOME\.tauri\vesper.key"
 4. GitHub Actions（`.github/workflows/release.yml`）会自动：
    - 运行 `npm run test` 与 `cargo test`
    - 校验 `RELEASE_NOTES.md`，将同一份内容写入 GitHub Release 正文与 `latest.json` 的 `notes` 字段
-   - Windows 仅构建并签名 NSIS 安装包
-   - 自动生成 `latest.json` 与 `.sig` 签名文件
-   - 在 GitHub Releases 创建一个 **Draft（草稿）** Release
-5. 到 GitHub Releases 页面核对草稿正文及附件，确认无误后点击 **Publish release** 正式发布。在 GitHub 网页事后手动修改 Release 描述不会同步更新已生成的 `latest.json`。
+   - Windows 构建并签名 NSIS 安装包，生成 `latest.json` 和 `.sig`，并创建 GitHub Release 草稿
+   - macOS 构建 Apple Silicon 和 Intel 通用 DMG，发布 DMG 校验和与签名更新包 `Vesper.app.tar.gz` 及其 `.sig`
+   - 在同一份 `latest.json` 里为 `darwin-aarch64` 与 `darwin-x86_64` 添加同一个通用更新包，保留 Windows 条目
+5. 等两个平台的任务完成后，在 GitHub Releases 核对草稿正文、安装包和签名，再公开发布。事后编辑网页上的说明不会同步更改 `latest.json`。
 
 ---
 
 ## 三、控制客户端是否主动弹窗
 
-Vesper 客户端会根据版本号与 Release Notes 首行标签自动分级提醒：
+macOS 启动时发现新版会弹出提示。下载和安装分别由用户确认，已跳过的版本不会主动提示。Windows 根据版本号与发布说明首行标签分级提醒。
 
 | 发版场景 | 客户端行为 | 触发规则 |
 | --- | --- | --- |

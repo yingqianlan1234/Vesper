@@ -41,7 +41,7 @@ mod qq_search_candidate;
 mod qq_track;
 #[cfg(any(windows, target_os = "macos"))]
 mod qq_web_auth;
-#[cfg(windows)]
+#[cfg(any(windows, target_os = "macos"))]
 mod updater;
 #[cfg(windows)]
 mod window_dwm;
@@ -738,7 +738,7 @@ fn host_capabilities() -> Value {
         "globalShortcuts": cfg!(windows),
         "desktopLyric": cfg!(windows),
         "closeBehavior": cfg!(windows),
-        "appUpdater": cfg!(windows),
+        "appUpdater": cfg!(any(windows, target_os = "macos")),
         "customTitlebar": cfg!(windows),
         "localTrackCover": cfg!(any(windows, target_os = "macos")),
         "customPlaylistsStorage": true,
@@ -845,7 +845,7 @@ fn main() {
                     migrate_legacy_app_data_dir(&legacy_dir, &new_dir);
                 }
             }
-            #[cfg(windows)]
+            #[cfg(any(windows, target_os = "macos"))]
             updater::install(app);
             window_state::install(app);
             local_library::install(app.handle());
@@ -880,15 +880,15 @@ fn main() {
             }),
         })
         .invoke_handler(tauri::generate_handler![
-            #[cfg(windows)]
+            #[cfg(any(windows, target_os = "macos"))]
             updater::app_update_config_get,
-            #[cfg(windows)]
+            #[cfg(any(windows, target_os = "macos"))]
             updater::app_update_config_set,
-            #[cfg(windows)]
+            #[cfg(any(windows, target_os = "macos"))]
             updater::app_update_check,
-            #[cfg(windows)]
+            #[cfg(any(windows, target_os = "macos"))]
             updater::app_update_download,
-            #[cfg(windows)]
+            #[cfg(any(windows, target_os = "macos"))]
             updater::app_update_install,
             reveal_main_window,
             window_theme_sync,

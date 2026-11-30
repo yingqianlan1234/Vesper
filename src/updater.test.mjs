@@ -86,6 +86,17 @@ test('shouldAutoPromptUpdate 与 hasUpdateBadge 遵守 Patch 静默与 Feature �
     shouldAutoPromptUpdate({ checkResult: featureResult, config: DEFAULT_UPDATER_CONFIG, dismissedVersions: new Set() }),
     true
   );
+  const macConfig = { ...DEFAULT_UPDATER_CONFIG, promptForAllUpdates: true };
+  assert.equal(shouldAutoPromptUpdate({ checkResult: patchResult, config: macConfig }), true);
+  assert.equal(shouldAutoPromptUpdate({
+    checkResult: patchResult,
+    config: { ...macConfig, skippedVersion: patchResult.version },
+  }), false);
+  assert.equal(shouldAutoPromptUpdate({
+    checkResult: patchResult,
+    config: macConfig,
+    dismissedVersions: new Set([patchResult.version]),
+  }), false);
   assert.equal(
     shouldAutoPromptUpdate({
       checkResult: featureResult,

@@ -1,6 +1,7 @@
 export const DEFAULT_UPDATER_CONFIG = Object.freeze({
   currentVersion: '1.1.0',
   autoCheck: true,
+  promptForAllUpdates: false,
   source: 'github',
   customMirror: '',
   defaultMirror: 'https://gh-proxy.com/',
@@ -129,6 +130,7 @@ export function shouldAutoPromptUpdate({ checkResult, config, dismissedVersions 
   if (!checkResult || checkResult.status !== 'available' || !checkResult.version) return false;
   if (config?.skippedVersion && config.skippedVersion === checkResult.version) return false;
   if (dismissedVersions?.has?.(checkResult.version)) return false;
+  if (config?.promptForAllUpdates) return true;
   const kind =
     checkResult.updateKind ||
     classifyUpdateKind(checkResult.currentVersion || config?.currentVersion, checkResult.version, checkResult.notes);

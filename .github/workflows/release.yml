@@ -105,6 +105,9 @@ jobs:
   publish-macos:
     needs: publish-windows
     if: ${{ !cancelled() && (needs.publish-windows.result == 'success' || inputs.macos_tag != '') }}
+    concurrency:
+      group: vesper-macos-release-${{ inputs.macos_tag || github.ref_name }}
+      cancel-in-progress: false
     runs-on: macos-latest
     steps:
       - name: Checkout repository
@@ -127,6 +130,10 @@ jobs:
           gh release view "$tag" --json tagName --jq .tagName
           echo "tag=$tag" >> "$GITHUB_OUTPUT"
           echo "version=$version" >> "$GITHUB_OUTPUT"
+          # Older tags still support DMG backfill without generating updater artifacts.
+          updater="$(jq -sr '(.[0].bundle * .[1].bundle).createUpdaterArtifacts == true' \
+            src-tauri/tauri.conf.json src-tauri/tauri.macos.conf.json)"
+          echo "updater=$updater" >> "$GITHUB_OUTPUT"
 
       - name: Setup Node.js
         uses: actions/setup-node@v7
@@ -157,7 +164,14 @@ jobs:
         env:
           APPLE_SIGNING_IDENTITY: '-'
           VERSION: ${{ steps.release.outputs.version }}
+          BUILD_UPDATER: ${{ steps.release.outputs.updater }}
+          TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
+          TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
         run: |
+          if [[ "$BUILD_UPDATER" == true && -z "$TAURI_SIGNING_PRIVATE_KEY" ]]; then
+            echo "::error::Missing TAURI_SIGNING_PRIVATE_KEY for macOS updater artifacts."
+            exit 1
+          fi
           npm run tauri -- build --target universal-apple-darwin --bundles app,dmg -- --locked
           cd src-tauri/target/universal-apple-darwin/release/bundle
           app=macos/Vesper.app
@@ -167,6 +181,10 @@ jobs:
             exit 1
           fi
           codesign --verify --deep --strict "$app"
+          if [[ "$BUILD_UPDATER" == true ]]; then
+            test -s macos/Vesper.app.tar.gz
+            test -s macos/Vesper.app.tar.gz.sig
+          fi
           cd dmg
           dmg="Vesper_${VERSION}_universal.dmg"
           hdiutil verify "$dmg"
@@ -192,4 +210,50 @@ jobs:
           else
             gh release upload "$RELEASE_TAG" "$dmg"
             gh release upload "$RELEASE_TAG" "$dmg.sha256"
+          fi
+
+      - name: Publish the signed macOS updater and extend latest.json
+        if: steps.release.outputs.updater == 'true'
+        working-directory: src-tauri/target/universal-apple-darwin/release/bundle/macos
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RELEASE_TAG: ${{ steps.release.outputs.tag }}
+          VERSION: ${{ steps.release.outputs.version }}
+          RELEASE_URL: ${{ github.server_url }}/${{ github.repository }}/releases/download/${{ steps.release.outputs.tag }}
+        run: |
+          archive=Vesper.app.tar.gz
+          temp="$(mktemp -d)"
+          trap 'rm -rf "$temp"' EXIT
+          gh release download "$RELEASE_TAG" --pattern latest.json --output "$temp/current.json"
+          jq -e --arg version "$VERSION" '
+            (.version | ltrimstr("v")) == $version and
+            any(.platforms | keys[]; startswith("windows-"))
+          ' "$temp/current.json" >/dev/null
+
+          assets="$(gh release view "$RELEASE_TAG" --json assets)"
+          has_asset() {
+            jq -e --arg name "$1" 'any(.assets[]; .name == $name and .state == "uploaded")' <<< "$assets" >/dev/null
+          }
+
+          if has_asset "$archive" && has_asset "$archive.sig"; then
+            # Honor the originally uploaded pair when retrying an interrupted release.
+            gh release download "$RELEASE_TAG" --pattern "$archive.sig" --output "$temp/signature"
+          else
+            # Never replace an incomplete pair if an existing manifest already links to it.
+            if jq -e 'any(.platforms | keys[]; startswith("darwin-"))' "$temp/current.json" >/dev/null; then
+              echo "::error::latest.json already advertises a macOS updater but its release assets are incomplete."
+              exit 1
+            fi
+            gh release upload "$RELEASE_TAG" "$archive" "$archive.sig" --clobber
+            cp "$archive.sig" "$temp/signature"
+          fi
+
+          jq --arg url "$RELEASE_URL/$archive" --rawfile sig "$temp/signature" '
+            ($sig | gsub("[[:space:]]+$"; "")) as $signature
+            | if $signature == "" then error("Missing macOS update signature") else . end
+            | {url: $url, signature: $signature} as $mac
+            | .platforms += {"darwin-aarch64": $mac, "darwin-x86_64": $mac}
+          ' "$temp/current.json" > "$temp/latest.json"
+          if ! cmp -s <(jq -S . "$temp/current.json") <(jq -S . "$temp/latest.json"); then
+            gh release upload "$RELEASE_TAG" "$temp/latest.json" --clobber
           fi

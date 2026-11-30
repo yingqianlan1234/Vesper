@@ -1225,7 +1225,11 @@ export const SettingsPage = memo(function SettingsPage({
                 <div className="nr-shortcut-master">
                   <div className="nr-shortcut-master-copy">
                     <strong>启动时自动检查更新</strong>
-                    <small>常规修复静默亮灯提醒，重要新功能才弹出窗口。</small>
+                    <small>
+                      {updateConfig?.promptForAllUpdates
+                        ? '发现新版时弹出提醒，由你确认后下载和安装。'
+                        : '常规修复静默亮灯提醒，重要新功能才弹出窗口。'}
+                    </small>
                   </div>
                   <button
                     type="button"

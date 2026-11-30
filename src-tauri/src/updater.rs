@@ -3,7 +3,7 @@ use std::{
     path::{Path, PathBuf},
     sync::{
         atomic::{AtomicBool, Ordering},
-        Mutex, MutexGuard,
+        Arc, Mutex, MutexGuard,
     },
     time::{Duration, Instant},
 };
@@ -250,7 +250,7 @@ pub fn is_pubkey_configured(app: &AppHandle) -> bool {
 
 struct PendingUpdate {
     update: Update,
-    downloaded_bytes: Option<Vec<u8>>,
+    downloaded_bytes: Option<Arc<Vec<u8>>>,
 }
 
 pub(crate) struct UpdaterState {
@@ -324,6 +324,7 @@ fn config_json(app: &AppHandle, settings: &UpdateSettingsPreference) -> Value {
     json!({
         "currentVersion": app.package_info().version.to_string(),
         "autoCheck": settings.auto_check,
+        "promptForAllUpdates": cfg!(target_os = "macos"),
         "source": settings.source,
         "customMirror": settings.custom_mirror,
         "defaultMirror": DEFAULT_MIRROR_PREFIX,
@@ -556,34 +557,49 @@ pub(crate) async fn app_update_download(
     let data = json!({ "status": "ready", "version": update.version, "totalBytes": bytes.len() });
     *state.lock_pending()? = Some(PendingUpdate {
         update,
-        downloaded_bytes: Some(bytes),
+        downloaded_bytes: Some(Arc::new(bytes)),
     });
     Ok(data)
 }
 
 #[tauri::command]
-pub(crate) fn app_update_install(
+pub(crate) async fn app_update_install(
     window: WebviewWindow,
     app: AppHandle,
     state: State<'_, UpdaterState>,
 ) -> Result<()> {
     require_main(&window)?;
     let _operation = UpdateOperation::start(&state.busy)?;
-    let mut pending = state.lock_pending()?;
-    let (update, bytes) = pending
-        .as_ref()
-        .and_then(|pending| Some((&pending.update, pending.downloaded_bytes.as_deref()?)))
-        .ok_or_else(|| err("validation", "尚未完成更新下载"))?;
+    let (update, bytes) = {
+        let pending = state.lock_pending()?;
+        let pending = pending
+            .as_ref()
+            .ok_or_else(|| err("validation", "尚未完成更新下载"))?;
+        let bytes = pending
+            .downloaded_bytes
+            .as_ref()
+            .ok_or_else(|| err("validation", "尚未完成更新下载"))?;
+        (pending.update.clone(), Arc::clone(bytes))
+    };
 
     #[cfg(windows)]
     crate::background::allow_exit_for_update(&app);
-    if update.install(bytes).is_err() {
+    // macOS may request authorization on the main thread during installation.
+    let installed =
+        tauri::async_runtime::spawn_blocking(move || update.install(bytes.as_slice())).await;
+    if !matches!(installed, Ok(Ok(()))) {
         #[cfg(windows)]
-        crate::background::restore_close_behavior_after_update_error(&app);
-        return Err(err("upstream", "无法启动更新安装，请重试"));
+        {
+            crate::background::restore_close_behavior_after_update_error(&app);
+            return Err(err("upstream", "无法启动更新安装，请重试"));
+        }
+        #[cfg(target_os = "macos")]
+        return Err(err(
+            "install",
+            "无法安装更新，请确认 Vesper 已移到「应用程序」后重试",
+        ));
     }
-    *pending = None;
-    drop(pending);
+    *state.lock_pending()? = None;
     // Windows exits inside the plugin after handing off to the installer.
     app.restart();
 }

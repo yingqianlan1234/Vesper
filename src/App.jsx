@@ -1704,7 +1704,7 @@ export function App({
           }}
           canFeedback={canFeedback}
           feedbackContext={{
-            appVersion: updateConfig?.currentVersion || '1.5.0',
+            appVersion: updateConfig?.currentVersion || '1.5.1',
             activeProvider,
             neteaseQuality,
             qqQuality,

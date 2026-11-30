@@ -43,8 +43,8 @@
 
 | 安装形态 | 说明 |
 | :--- | :--- |
-| **`Vesper_1.5.0_x64-setup.exe`** | NSIS 简体中文安装向导（当前用户安装，支持完整安装与卸载） |
-| **`Vesper_1.5.0_universal.dmg`** | macOS 通用安装包，支持 Apple Silicon 和 Intel Mac |
+| **`Vesper_1.5.1_x64-setup.exe`** | NSIS 简体中文安装向导（当前用户安装，支持完整安装与卸载） |
+| **`Vesper_1.5.1_universal.dmg`** | macOS 通用安装包，支持 Apple Silicon 和 Intel Mac |
 
 > **使用提示**
 > - 需要 Windows 10 / 11（64 位）及系统自带 WebView2 Runtime。

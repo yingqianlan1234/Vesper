@@ -161,8 +161,11 @@ jobs:
           npm run tauri -- build --target universal-apple-darwin --bundles app,dmg -- --locked
           cd src-tauri/target/universal-apple-darwin/release/bundle
           app=macos/Vesper.app
-          lipo -verify_arch arm64 "$app/Contents/MacOS/Vesper"
-          lipo -verify_arch x86_64 "$app/Contents/MacOS/Vesper"
+          architectures="$(lipo -archs "$app/Contents/MacOS/Vesper")"
+          if [[ " $architectures " != *" arm64 "* || " $architectures " != *" x86_64 "* ]]; then
+            echo "::error::Expected arm64 and x86_64 but found $architectures."
+            exit 1
+          fi
           codesign --verify --deep --strict "$app"
           cd dmg
           dmg="Vesper_${VERSION}_universal.dmg"
@@ -177,4 +180,16 @@ jobs:
           VERSION: ${{ steps.release.outputs.version }}
         run: |
           dmg="Vesper_${VERSION}_universal.dmg"
-          gh release upload "$RELEASE_TAG" "$dmg" "$dmg.sha256"
+          assets="$(gh release view "$RELEASE_TAG" --json assets)"
+          if jq -e --arg name "$dmg" '.assets[] | select(.name == $name)' <<< "$assets" >/dev/null; then
+            if jq -e --arg name "$dmg.sha256" '.assets[] | select(.name == $name)' <<< "$assets" >/dev/null; then
+              echo "$dmg and its checksum are already published."
+              exit 0
+            fi
+            digest="$(jq -er --arg name "$dmg" '.assets[] | select(.name == $name) | .digest | select(test("^sha256:[a-f0-9]{64}$"))' <<< "$assets")"
+            printf '%s  %s\n' "${digest#sha256:}" "$dmg" > "$dmg.sha256"
+            gh release upload "$RELEASE_TAG" "$dmg.sha256"
+          else
+            gh release upload "$RELEASE_TAG" "$dmg"
+            gh release upload "$RELEASE_TAG" "$dmg.sha256"
+          fi

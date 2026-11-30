@@ -75,6 +75,7 @@ export const LibraryBar = memo(function LibraryBar({
   activeCustomPlaylistId = null,
   onOpenCustomPlaylist,
   onCreateCustomPlaylist,
+  inert,
 }) {
   const unavailableSet = new Set(localUnavailableIds);
   const [creatingCustom, setCreatingCustom] = useState(false);
@@ -101,7 +102,7 @@ export const LibraryBar = memo(function LibraryBar({
   const canRecent = activeProvider === 'netease' && profile && !identityUnknown;
 
   return (
-    <aside className="library-bar" data-expanded={sideExpanded}>
+    <aside className="library-bar" data-expanded={sideExpanded} inert={inert}>
       <button
         type="button"
         className="lw-side-toggle"

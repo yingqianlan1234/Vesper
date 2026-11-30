@@ -78,7 +78,14 @@ button:disabled {
   width: 100%;
   height: 100dvh;
   display: grid;
-  grid-template-rows: 58px 1fr;
+  --nr-topbar-height: 58px;
+  --nr-dock-height: 68px;
+  --nr-dock-bottom: 16px;
+  --nr-dock-margin: 24px;
+  --nr-dock-width: 1140px;
+  --nr-stage-width: 1360px;
+  --nr-stage-surface-gap: 6px;
+  grid-template-rows: var(--nr-topbar-height) 1fr;
   grid-template-columns: 236px 1fr;
   grid-template-areas:
     'top top'
@@ -90,17 +97,8 @@ button:disabled {
   transition: --nr-glow 650ms ease, background var(--dur-stage) var(--ease-out);
 }
 
-.app[data-view='stage'],
-.app[data-view='settings'] {
-  grid-template-columns: 1fr;
-  grid-template-areas:
-    'top'
-    'main';
-}
-
-.app[data-view='stage'] .library-bar,
-.app[data-view='settings'] .library-bar {
-  display: none;
+.app[data-library-visible='false'] :is(.lw-library, .library-bar) {
+  visibility: hidden;
 }
 
 /* 活着的光学地平线极光与电台微点阵（单一连续轨道，由 playbackRate 与外层过渡平滑衔接，零跳变/托盘零消耗） */
@@ -962,11 +960,6 @@ html[data-ambient='off'] .nr-ambient-layer *,
   overflow-x: hidden;
   scrollbar-gutter: stable;
   padding: 6px 30px 108px 14px;
-  animation: nr-fade-in 180ms var(--ease-out) both;
-}
-
-.lw-library[hidden] {
-  display: none;
 }
 
 .workspace {
@@ -1926,9 +1919,9 @@ html[data-ambient='off'] .nr-ambient-layer *,
 
 /* ==================== 核心主角：合并后的一体化电台沉浸舞台 ==================== */
 .nr-radio-stage {
-  grid-area: main;
-  position: relative;
-  z-index: 1;
+  position: absolute;
+  inset: var(--nr-topbar-height) 0 0;
+  z-index: 4;
   display: flex;
   flex-direction: column;
   justify-content: space-between;
@@ -1936,10 +1929,9 @@ html[data-ambient='off'] .nr-ambient-layer *,
   padding: 6px 40px 104px;
   min-height: 0;
   overflow: hidden;
-  max-width: 1360px;
+  max-width: var(--nr-stage-width);
   width: 100%;
   margin: 0 auto;
-  animation: nr-fade-in 200ms var(--ease-out) both;
 }
 
 .nr-radio-center {
@@ -2522,26 +2514,50 @@ html[data-ambient='off'] .nr-ambient-layer *,
   position: fixed;
   left: 0;
   right: 0;
-  bottom: 16px;
+  bottom: var(--nr-dock-bottom);
   display: flex;
   justify-content: center;
-  padding: 0 24px;
+  padding: 0 var(--nr-dock-margin);
   pointer-events: none;
   z-index: var(--z-dock);
   overflow: visible;
 }
 
+/* The same surface backs both the mini-player and the full stage. */
+.nr-dock-transition-surface {
+  position: fixed;
+  top: calc(100% - var(--nr-dock-bottom) - var(--nr-dock-height));
+  bottom: var(--nr-dock-bottom);
+  left: 50%;
+  transform: translateX(-50%);
+  width: min(var(--nr-dock-width), calc(100% - 2 * var(--nr-dock-margin)));
+  border: 1px solid var(--nr-border-hi);
+  border-radius: calc(var(--nr-dock-height) / 2);
+  background: linear-gradient(var(--nr-surface-hi), var(--nr-surface-hi)), var(--nr-night-0);
+  box-shadow: var(--shadow-island);
+  z-index: calc(var(--z-dock) - 1);
+  pointer-events: none;
+}
+
+.app[data-stage-visible='true'] .nr-dock-transition-surface {
+  z-index: 3;
+}
+
+.app[data-view='stage'] .nr-dock-transition-surface {
+  top: calc(var(--nr-topbar-height) + var(--nr-stage-surface-gap));
+  width: min(var(--nr-stage-width), calc(100% - 2 * var(--nr-dock-margin)));
+  border-radius: var(--r-dialog);
+}
+
 .nr-dock-island {
   pointer-events: auto;
-  width: min(1140px, 100%);
+  width: min(var(--nr-dock-width), 100%);
   max-width: 100%;
   box-sizing: border-box;
-  height: 68px;
+  height: var(--nr-dock-height);
   padding: 0 16px 0 12px;
+  border: 1px solid transparent;
   border-radius: var(--r-pill);
-  background: var(--nr-surface-hi);
-  border: 1px solid var(--nr-border-hi);
-  box-shadow: var(--shadow-island);
   display: grid;
   grid-template-columns: minmax(144px, 236px) minmax(168px, 1fr) minmax(0, auto);
   align-items: center;
@@ -2562,20 +2578,6 @@ html[data-ambient='off'] .nr-ambient-layer *,
 
 .nr-dock-island > * {
   min-width: 0;
-}
-
-.nr-dock-island.is-stage {
-  width: min(1060px, 100%);
-  grid-template-columns: 1fr;
-  padding: 0 16px 0 12px;
-}
-
-.lw-stage-tools {
-  display: grid;
-  grid-template-columns: minmax(144px, 224px) minmax(168px, 1fr) minmax(0, auto);
-  align-items: center;
-  gap: 14px;
-  width: 100%;
 }
 
 .nr-mini-popover {
@@ -2959,7 +2961,6 @@ html[data-ambient='off'] .nr-ambient-layer *,
   border: none;
   box-shadow: none;
   padding: 8px 4px 4px;
-  animation: nr-stage-in 240ms var(--ease-out) both;
 }
 
 .nr-lyric-header {
@@ -3039,6 +3040,7 @@ html[data-ambient='off'] .nr-ambient-layer *,
 }
 
 .lyric-lines {
+  position: relative;
   flex: 1;
   min-height: 0;
   overflow-y: auto;
@@ -4622,7 +4624,8 @@ html[data-ambient='off'] .nr-ambient-layer *,
 
 /* 独立设置页（对齐音乐库 236px + 1fr 宽屏舒展布局） */
 .nr-settings-page {
-  grid-area: main;
+  grid-row: 2;
+  grid-column: 1 / -1;
   position: relative;
   z-index: 1;
   min-height: 0;
@@ -5180,7 +5183,7 @@ html[data-ambient='off'] .nr-ambient-layer *,
     padding: 4px 8px;
   }
 
-  .app[data-view='library'] {
+  .app {
     grid-template-columns: 1fr;
     grid-template-areas:
       'top'
@@ -5294,7 +5297,7 @@ html[data-ambient='off'] .nr-ambient-layer *,
   }
 
   .nr-radio-stage {
-    padding: 6px 22px 104px;
+    padding: 6px calc(var(--nr-dock-margin) + 12px) 104px;
     gap: 12px;
   }
 
@@ -5534,7 +5537,7 @@ html[data-hidden='true'] *::after {
 
 /* 系统高对比度模式 */
 @media (forced-colors: active) {
-  .nr-dock-island,
+  .nr-dock-transition-surface,
   .row.song,
   .lw-nav,
   .provider-switch,

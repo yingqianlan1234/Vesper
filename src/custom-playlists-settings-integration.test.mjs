@@ -49,14 +49,18 @@ window.__TAURI_INTERNALS__ = {
   invoke: async (cmd, args) => {
     calls.push({ cmd, args });
     switch (cmd) {
+      case 'plugin:window|minimize':
+      case 'plugin:window|toggle_maximize':
+      case 'plugin:window|close':
+        return null;
       case 'host_capabilities':
         return {
           qqMusic: true,
           globalShortcuts: !macos,
-          desktopLyric: !macos,
+          desktopLyric: true,
           closeBehavior: !macos,
           appUpdater: true,
-          customTitlebar: !macos,
+          customTitlebar: true,
           autostart: !macos,
           customPlaylistsStorage: true,
           localTrackCover: true,
@@ -326,8 +330,11 @@ try {
   assert.equal(document.querySelector('.app').dataset.view, 'settings');
   assert.equal(document.querySelectorAll('audio').length, 1);
   assert.equal(paused, false, '进入设置页不能中断播放');
-  assert.equal(Boolean(document.querySelector('.nr-win-controls')), !macos, '只在 Windows 显示自定义窗口按钮');
-  assert.equal(document.querySelector('.topbar').hasAttribute('data-tauri-drag-region'), !macos);
+  assert.equal(Boolean(document.querySelector('.nr-win-controls')), true, '桌面窗口显示自定义窗口按钮');
+  for (const [label, command] of [['最小化窗口', 'minimize'], ['最大化窗口', 'toggle_maximize'], ['关闭窗口', 'close']]) {
+    document.querySelector(`[aria-label="${label}"]`).click();
+    await wait(() => calls.some(c => c.cmd === 'plugin:window|' + command), label);
+  }
 
   if (macos) {
     assert.equal(buttonByText('完全退出并停止播放'), undefined);
@@ -392,11 +399,11 @@ try {
   const storedAudioPrefs = JSON.parse(dom.window.localStorage.getItem('vesper.audioPrefs.v1'));
   assert.equal(storedAudioPrefs.autoOpenStageOnPlay, false, '设置页开关应持久化 autoOpenStageOnPlay');
 
+  buttonByText('桌面歌词').click();
+  await wait(() => buttonIncludes('穿透锁定'), '进入桌面歌词分组');
   if (macos) {
-    assert.equal(document.querySelectorAll('.nr-settings-aside nav button').length, 5);
+    assert.equal(document.querySelectorAll('.nr-settings-aside nav button').length, 6);
   } else {
-    buttonByText('桌面歌词').click();
-    await wait(() => document.body.textContent.includes('原生 Direct2D 桌面悬浮字幕'), '进入桌面歌词分组');
 
     buttonByText('全局快捷键').click();
     await wait(() => document.body.textContent.includes('系统级热键响应'), '进入全局快捷键分组');

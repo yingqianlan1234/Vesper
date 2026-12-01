@@ -5,6 +5,8 @@ edition = "2021"
 license = "MIT"
 [build-dependencies]
 tauri-build = { version = "2", features = [] }
+[target.'cfg(target_os = "macos")'.build-dependencies]
+cc = "1"
 [dependencies]
 tauri = { version = "2", features = ["image-png"] }
 tauri-plugin-single-instance = "2"

@@ -77,9 +77,9 @@ window.__TAURI_INTERNALS__ = {
         return {
           appUpdater: true,
           globalShortcuts: !macos,
-          desktopLyric: !macos,
+          desktopLyric: true,
           closeBehavior: !macos,
-          customTitlebar: !macos,
+          customTitlebar: true,
         };
       case 'plugin:event|listen':
         listeners.set(args.event, callbacks.get(args.handler));

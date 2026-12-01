@@ -339,10 +339,11 @@ export function useDesktopControls({
         .catch(() => {});
     }
     if (canDesktopLyric) {
+      const initialState = desktopLyricRef.current;
       desktop
         .desktopLyricGet()
         .then(res => {
-          if (!active || !res) return;
+          if (!active || !res || desktopLyricRef.current !== initialState) return;
           const next = normalizeDesktopLyricState(res, desktopLyricRef.current);
           desktopLyricRef.current = next;
           setDesktopLyric(next);
@@ -351,7 +352,7 @@ export function useDesktopControls({
     }
     import('@tauri-apps/api/event')
       .then(async ({ listen }) => {
-        if (canGlobalShortcuts) {
+        if (canGlobalShortcuts || canDesktopLyric) {
           const eventName = desktop?.events?.globalShortcut || 'vesper:global-shortcut';
           const unShortcut = await listen(eventName, e => {
             if (!active) return;

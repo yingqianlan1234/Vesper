@@ -4,6 +4,9 @@
 mod background;
 #[cfg(windows)]
 mod desktop_lyric;
+#[cfg(target_os = "macos")]
+#[path = "desktop_lyric_macos.rs"]
+mod desktop_lyric;
 #[cfg(windows)]
 mod desktop_shortcuts;
 #[cfg(any(windows, target_os = "macos"))]
@@ -736,10 +739,10 @@ fn host_capabilities() -> Value {
     json!({
         "qqMusic": cfg!(any(windows, target_os = "macos")),
         "globalShortcuts": cfg!(windows),
-        "desktopLyric": cfg!(windows),
+        "desktopLyric": cfg!(any(windows, target_os = "macos")),
         "closeBehavior": cfg!(windows),
         "appUpdater": cfg!(any(windows, target_os = "macos")),
-        "customTitlebar": cfg!(windows),
+        "customTitlebar": cfg!(any(windows, target_os = "macos")),
         "localTrackCover": cfg!(any(windows, target_os = "macos")),
         "customPlaylistsStorage": true,
         "feedback": true,
@@ -914,11 +917,11 @@ fn main() {
             desktop_shortcuts::global_shortcuts_get,
             #[cfg(windows)]
             desktop_shortcuts::global_shortcuts_set,
-            #[cfg(windows)]
+            #[cfg(any(windows, target_os = "macos"))]
             desktop_lyric::desktop_lyric_get,
-            #[cfg(windows)]
+            #[cfg(any(windows, target_os = "macos"))]
             desktop_lyric::desktop_lyric_set,
-            #[cfg(windows)]
+            #[cfg(any(windows, target_os = "macos"))]
             desktop_lyric::desktop_lyric_update,
             #[cfg(windows)]
             background::close_behavior_get,

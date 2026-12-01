@@ -32,6 +32,7 @@ let shortcutsState = {
   },
 };
 let rejectNextShortcutConflict = false;
+let finishInitialLyricRead;
 let lyricWindowState = {
   enabled: false,
   locked: false,
@@ -143,8 +144,10 @@ window.__TAURI_INTERNALS__ = {
         shortcutsState = { enabled: Boolean(args.enabled), bindings };
         return { ...shortcutsState, bindings: { ...shortcutsState.bindings } };
       }
-      case 'desktop_lyric_get':
-        return { ...lyricWindowState };
+      case 'desktop_lyric_get': {
+        const snapshot = { ...lyricWindowState };
+        return new Promise(resolve => { finishInitialLyricRead = () => resolve(snapshot); });
+      }
       case 'desktop_lyric_set': {
         lyricWindowState = {
           enabled: Boolean(args.enabled),
@@ -272,6 +275,9 @@ try {
   listeners.get('vesper:global-shortcut')({ payload: { action: 'toggleDesktopLyric' } });
   await wait(() => document.querySelector('[aria-label="关闭桌面歌词"]'), '快捷键开启桌面歌词');
   await wait(() => countCmd('desktop_lyric_update') > lyricUpdatesBefore, '开启后推送首帧');
+  finishInitialLyricRead(); // A slow startup snapshot must not revert the live panel state.
+  await new Promise(resolve => setTimeout(resolve, 20));
+  assert(document.querySelector('[aria-label="关闭桌面歌词"]'));
 
   audio.currentTime = 6;
   audio.dispatchEvent(new Event('timeupdate'));

@@ -92,7 +92,7 @@ APPLE_SIGNING_IDENTITY=- npm run tauri -- build --target universal-apple-darwin 
   --config '{"bundle":{"createUpdaterArtifacts":false}}' -- --locked
 ```
 
-产物位于 `src-tauri/target/universal-apple-darwin/release/bundle/`。该命令用于本地安装测试。正式发布流程会另行生成并签署应用内更新包。macOS 版支持网易云、QQ 音乐和本地曲库。使用微信登录 QQ 音乐时，在「QQ / 微信登录」打开的授权窗口里选择「微信登录」，扫码确认后回到 Vesper 完成授权。系统托盘、全局快捷键和原生悬浮歌词目前由 Windows 提供。
+产物位于 `src-tauri/target/universal-apple-darwin/release/bundle/`。该命令用于本地安装测试。正式发布流程会另行生成并签署应用内更新包。macOS 版支持网易云、QQ 音乐和本地曲库。使用微信登录 QQ 音乐时，在「QQ / 微信登录」打开的授权窗口里选择「微信登录」，扫码确认后回到 Vesper 完成授权。本地构建的 macOS 版在主窗口右上角提供最小化、最大化和关闭按钮。从播放栏开启桌面歌词后，可以在其他窗口上方查看同步字幕，在「设置 → 桌面歌词」调整样式或解除穿透锁定。系统托盘和全局快捷键目前由 Windows 提供。
 
 ---
 

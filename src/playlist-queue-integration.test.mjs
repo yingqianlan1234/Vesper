@@ -5,9 +5,9 @@ import { pathToFileURL } from 'node:url';
 import { JSDOM } from 'jsdom';
 
 const deferred = () => {
-  let resolve;
-  const promise = new Promise(done => { resolve = done; });
-  return { promise, resolve };
+  let resolve, reject;
+  const promise = new Promise((done, fail) => { resolve = done; reject = fail; });
+  return { promise, resolve, reject };
 };
 const tick = () => new Promise(done => setTimeout(done, 10));
 const wait = async (condition, label) => {
@@ -33,12 +33,13 @@ const pendingNeteaseStream = deferred();
 const requested = [];
 const saves = [];
 
-const dom = new JSDOM('<div id="root"></div>', { url: 'http://localhost' });
+const dom = new JSDOM('<div id="root"></div>', { url: 'http://localhost', pretendToBeVisual: true });
 globalThis.window = dom.window;
 globalThis.document = window.document;
 globalThis.localStorage = window.localStorage;
 Object.defineProperty(globalThis, 'navigator', { value: window.navigator, configurable: true });
 for (const name of ['MutationObserver', 'HTMLElement', 'Event']) globalThis[name] = window[name];
+globalThis.getComputedStyle = window.getComputedStyle.bind(window);
 localStorage.setItem('vesper.audioPrefs.v1', JSON.stringify({ autoOpenStageOnPlay: false }));
 
 let plays = 0;
@@ -160,8 +161,89 @@ try {
     state.normalQueue.tracks.at(-1).id === 5), '补全后保存正确索引');
   await closeQueue();
 
+  // Run the actual transition hook with a controllable clock for its WAAPI completion.
+  const sheet = document.createElement('style');
+  sheet.textContent = await readFile('src/styles/night-radio.css', 'utf8');
+  document.head.append(sheet);
+  const effects = [];
+  HTMLElement.prototype.animate = function () {
+    const { promise, resolve, reject } = deferred();
+    promise.catch(() => {});
+    const effect = { target: this, finished: promise, finish: resolve, cancel: reject };
+    effects.push(effect);
+    return effect;
+  };
+  const app = document.querySelector('.app');
+  const main = document.querySelector('.lw-library');
+  const sidebar = document.querySelector('.library-bar');
+  const dock = document.querySelector('.nr-dock-island');
+  const surface = document.querySelector('.nr-dock-transition-surface');
+  const audio = document.querySelector('audio');
+  const playingSrc = audio.src;
+  dock.getBoundingClientRect = () => ({ top: 700, bottom: 768, width: 1100, height: 68 });
+  assert.equal(app.dataset.playing, 'true');
   await openList('网易另一歌单');
   await wait(() => libraryTrack('网易另一首'), '切走至另一歌单');
+  assert.equal(effects.some(effect => main.contains(effect.target)), false, '切歌单不能动画化曲库交互面');
+  const assertLibraryInteractive = () => {
+    assert.equal(app.dataset.view, 'library');
+    assert.equal(app.dataset.libraryVisible, 'true');
+    assert.notEqual(getComputedStyle(main).display, 'none');
+    assert.notEqual(getComputedStyle(sidebar).display, 'none');
+    assert.equal(main.hasAttribute('inert'), false);
+    assert.equal(sidebar.hasAttribute('inert'), false);
+    const row = libraryTrack('网易另一首');
+    assert.equal(getComputedStyle(row).visibility, 'visible');
+    assert.equal(getComputedStyle(row).pointerEvents, 'auto');
+    assert.doesNotMatch(getComputedStyle(row.parentElement).animation, /\b(both|forwards)\b/);
+    row.click();
+  };
+  assertLibraryInteractive();
+  await wait(() => libraryTrack('网易另一首').classList.contains('picked'), '右侧行仍可选中');
+  assert.equal(audio.src, playingSrc);
+  const toggleStage = () => document.querySelector('.nr-current-trigger').click();
+  const latestShape = () => effects.filter(effect => effect.target === surface).at(-1);
+  toggleStage();
+  await wait(() => latestShape(), '进入舞台时启动胶囊转场');
+  latestShape().finish();
+  await wait(() => app.dataset.libraryVisible === 'false', '舞台展开结束');
+  assert.equal(getComputedStyle(main).display, 'none');
+  assert.equal(getComputedStyle(sidebar).display, 'none');
+  toggleStage();
+  await wait(() => app.dataset.view === 'library', '舞台返回曲库');
+  const interrupted = latestShape();
+  document.querySelector('.nr-top-settings-btn').click();
+  await wait(() => app.dataset.view === 'settings' && !document.querySelector('.nr-radio-stage'), '转场途中打开设置必须卸载退场舞台');
+  interrupted.finish();
+  document.querySelector('.nr-top-settings-btn').click();
+  await wait(() => app.dataset.view === 'library', '从设置返回曲库');
+  assertLibraryInteractive();
+  toggleStage();
+  await wait(() => app.dataset.view === 'stage', '再次进入舞台');
+  latestShape().cancel();
+  await wait(() => app.dataset.libraryVisible === 'false', '入场动画被取消后解除舞台的 inert');
+  assert.equal(document.querySelector('.nr-radio-stage').hasAttribute('inert'), false);
+  toggleStage();
+  await wait(() => app.dataset.view === 'library', '再次返回曲库');
+  latestShape().cancel();
+  await wait(() => !document.querySelector('.nr-radio-stage'), '退场动画被取消后卸载舞台');
+  assertLibraryInteractive();
+  assert.equal(document.querySelector('audio'), audio);
+  assert.equal(audio.src, playingSrc);
+  assert.equal(app.dataset.playing, 'true');
+  for (const playing of [false, true]) {
+    if (playing) await audio.play();
+    else audio.pause();
+    await wait(() => app.dataset.playing === String(playing), '同步播放态');
+    await openList('网易分页');
+    await wait(() => libraryTrack('网易曲 1'), '切回原歌单');
+    await openList('网易另一歌单');
+    await wait(() => libraryTrack('网易另一首'), '再次打开另一歌单');
+    assertLibraryInteractive();
+    assert.equal(audio.src, playingSrc);
+  }
+  sheet.remove();
+  delete HTMLElement.prototype.animate;
   pendingNeteaseThird.resolve({ songs: [netease[5]], hasMore: true });
   await openQueue('网易曲 4');
   assert.deepEqual(queueNames(), ['网易曲 1', '网易曲 4', '网易曲 2', '网易曲 5']);
@@ -229,7 +311,7 @@ try {
   await wait(() => !document.querySelector('audio').hasAttribute('src') &&
     document.body.textContent.includes('已退出登录'), '完成 QQ 退出');
   assert.equal(saves.some(state => state.queue?.tracks.some(item => item.id === 'P4')), false);
-  console.log('通过：QQ 列表循环与随机按钮/快捷键、历史回退、双平台后台补全、队列编辑和过期响应隔离');
+  console.log('通过：播放与暂停切歌单、舞台转场打断与取消、QQ 列表循环与随机按钮/快捷键、历史回退、双平台后台补全、队列编辑和过期响应隔离');
 } finally {
   dom.window.close();
 }

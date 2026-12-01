@@ -4,7 +4,6 @@ const easeOut = 'cubic-bezier(0.22, 1, 0.36, 1)';
 const stretchEasing = 'cubic-bezier(0.36, 0.08, 0.64, 0.92)';
 const stretchDuration = 500;
 const selectors = {
-  library: '.lw-library .content',
   settings: '.nr-settings-page',
   stage: '.nr-radio-stage',
 };
@@ -24,7 +23,7 @@ function contentClip(frame, stage, bottom) {
 
 const reverse = frames => [...frames].reverse().map(frame => ({ ...frame, offset: 1 - frame.offset }));
 
-export function usePageTransitions(view, libraryPage, settingsSection) {
+export function usePageTransitions(view, settingsSection) {
   const appRef = useRef(null);
   const surfaceRef = useRef(null);
   const previousView = useRef(view);
@@ -48,7 +47,7 @@ export function usePageTransitions(view, libraryPage, settingsSection) {
     const libraryLayers = [library, app.querySelector('.library-bar'), app.querySelector('.nr-top-center')];
     const toStage = view === 'stage';
     const fromStage = from === 'stage';
-    const involvesLibrary = from === 'library' || view === 'library';
+    const morphsDock = (from === 'library' && toStage) || (fromStage && view === 'library');
 
     const oldAnimations = morphAnimations.current;
     // Sample a stretch in flight so reversing midway keeps the same contour.
@@ -62,19 +61,18 @@ export function usePageTransitions(view, libraryPage, settingsSection) {
     morphAnimations.current = [];
     if (view !== 'stage') setKeepLibrary(view === 'library');
 
-    if (!canAnimate(stage) || !canAnimate(surface) || !involvesLibrary) {
+    if (!morphsDock || !canAnimate(stage) || !canAnimate(surface)) {
       if (toStage) setKeepLibrary(false);
-      if (fromStage) setKeepStage(false);
+      setKeepStage(false);
       return;
     }
-    if (toStage) setKeepStage(true);
-
     const capsule = dock.getBoundingClientRect();
     if (!capsule.width || !capsule.height) {
       if (toStage) setKeepLibrary(false);
-      if (fromStage) setKeepStage(false);
+      setKeepStage(false);
       return;
     }
+    if (toStage) setKeepStage(true);
 
     const stageRect = stage.getBoundingClientRect();
     const surfaceStyle = getComputedStyle(surface);
@@ -140,11 +138,12 @@ export function usePageTransitions(view, libraryPage, settingsSection) {
       ...libraryLayers.map(layer => layer.animate(backdropFrames, opacityTiming)),
     ].filter(Boolean);
     morphAnimations.current = animations;
-    shape.finished.then(() => {
-      if (morphAnimations.current !== animations) return;
+    const settle = () => {
+      if (!appRef.current || morphAnimations.current !== animations) return;
       if (fromStage) setKeepStage(false);
       if (toStage) setKeepLibrary(false);
-    }, () => {});
+    };
+    shape.finished.then(settle, settle);
   }, [view]);
 
   useLayoutEffect(() => {
@@ -159,11 +158,10 @@ export function usePageTransitions(view, libraryPage, settingsSection) {
   }, []);
 
   useLayoutEffect(() => {
-    const pageKey = view === 'library' ? libraryPage : view === 'settings' ? settingsSection : view;
     const prior = previousPage.current;
-    if (pageKey === null && prior?.view === view) return;
-    previousPage.current = { view, pageKey };
-    if (!prior || (prior.view === view && prior.pageKey === pageKey)) return;
+    previousPage.current = { view, settingsSection };
+    // The library remains interactive while its rows are replaced or paged in.
+    if (view === 'library' || !prior || (prior.view === view && prior.settingsSection === settingsSection)) return;
     if (morphAnimations.current.length) return;
 
     const selector = view === 'settings' && prior.view === view ? '.nr-settings-panel' : selectors[view];
@@ -174,7 +172,7 @@ export function usePageTransitions(view, libraryPage, settingsSection) {
       { opacity: 1, transform: 'translateY(0)' },
     ], { duration: view === 'stage' ? 280 : 220, easing: easeOut });
     return () => animation.cancel();
-  }, [view, libraryPage, settingsSection]);
+  }, [view, settingsSection]);
 
   return { appRef, surfaceRef, keepStage, libraryVisible };
 }

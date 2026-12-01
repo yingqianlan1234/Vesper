@@ -137,7 +137,6 @@ export const LyricPanel = memo(function LyricPanel({
     >
       <div className="nr-lyric-header">
         <div className="nr-lyric-title-group">
-          <h2>歌词</h2>
           {(hasTranslation || hasRomaji) && (
             <div className="nr-lyric-toggles" role="group" aria-label="歌词显示选项">
               {hasTranslation && (

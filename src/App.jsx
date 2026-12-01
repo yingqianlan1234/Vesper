@@ -444,17 +444,8 @@ export function App({
     setMixedQueue,
   });
 
-  const libraryPage = ws.searching ? null : JSON.stringify([
-    activeProvider,
-    activeCustomPlaylistId,
-    ws.trackOrigin,
-    ws.trackOrigin === 'search' && [ws.searchQuery, ws.searchType, ws.page],
-    ws.trackOrigin === 'playlist' && [ws.qqPlaylist?.id, ws.qqTrackPage],
-    ws.trackOrigin === 'recommendation' && ws.title,
-    activeProvider === 'local' && localActiveFolderId,
-  ]);
   const { appRef, surfaceRef, keepStage, libraryVisible } =
-    usePageTransitions(view, libraryPage, settingsSection);
+    usePageTransitions(view, settingsSection);
 
   const batchScope = JSON.stringify([
     libraryVisible ? 'library' : view, activeProvider, activeCustomPlaylistId, customPlaylistFilter,
@@ -1117,7 +1108,7 @@ export function App({
             toggleQqDiagnostic={toggleQqDiagnostic}
           />
 
-          <section className="content">
+          <section className="lw-library-content">
             {activeCustomPlaylist ? (
               <>
                 <div className="section-label">
@@ -1732,9 +1723,6 @@ export function App({
           exiting={view !== 'stage'}
           entering={view === 'stage' && libraryVisible}
           song={waitingForStageFm ? null : song}
-          playing={playing}
-          buffering={buffering}
-          pending={!!pendingPlay.current}
           activeProvider={activeProvider}
           playingQueue={waitingForStageFm ? null : playingQueue}
           lyricSlot={!waitingForStageFm &&
@@ -1760,7 +1748,6 @@ export function App({
               }}
             />
           }
-          togglePlayback={togglePlayback}
           play={play}
           skipTrack={skipTrack}
           trackQuality={trackQuality}

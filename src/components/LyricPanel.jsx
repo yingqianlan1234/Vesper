@@ -1,4 +1,5 @@
 import React, { memo, useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore } from 'react';
+import { KaraokeLine } from './KaraokeLine.jsx';
 import { Icon } from './Icons.jsx';
 
 const noopSubscribe = () => () => {};
@@ -8,6 +9,7 @@ export const LyricPanel = memo(function LyricPanel({
   lyrics,
   index,
   indexStore,
+  audio,
   status,
   onClose,
   onSeek,
@@ -22,6 +24,12 @@ export const LyricPanel = memo(function LyricPanel({
   const activeIndex = indexStore ? storeIndex : index;
   const box = useRef(null);
   const timer = useRef(null);
+  const rowAnimations = useRef([]);
+  const rowOffsets = useRef(new Map());
+  const stopRowMotion = () => {
+    for (const animation of rowAnimations.current) animation.cancel();
+    rowAnimations.current = [];
+  };
   const [following, setFollowing] = useState(true);
   const [showTrans, setShowTrans] = useState(true);
   const [showRomaji, setShowRomaji] = useState(false);
@@ -30,6 +38,7 @@ export const LyricPanel = memo(function LyricPanel({
   const hasRomaji = lyrics.some(l => !!l.romaji);
 
   const suspend = () => {
+    stopRowMotion();
     const container = box.current;
     if (container?.scrollTo) {
       container.scrollTo({ top: container.scrollTop, behavior: 'auto' });
@@ -44,6 +53,7 @@ export const LyricPanel = memo(function LyricPanel({
 
   useEffect(
     () => () => {
+      stopRowMotion();
       if (timer.current) clearTimeout(timer.current);
     },
     []
@@ -55,6 +65,7 @@ export const LyricPanel = memo(function LyricPanel({
   useLayoutEffect(() => {
     const container = box.current;
     if (transitioning && hasPositioned.current && container?.scrollTo) {
+      stopRowMotion();
       container.scrollTo({ top: container.scrollTop, behavior: 'auto' });
     }
   }, [transitioning]);
@@ -81,12 +92,43 @@ export const LyricPanel = memo(function LyricPanel({
     const reduced =
       typeof window.matchMedia === 'function' &&
       window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+    const snap = reduced || initial || changed || transitioning;
+    const rows = container.children;
+    const radius = Math.ceil(container.clientHeight / 32) + 2;
+    const offsets = new Map();
+    const moves = [];
+    const delta = target - container.scrollTop;
+    for (let i = Math.max(0, activeIndex - radius); i <= Math.min(rows.length - 1, activeIndex + radius); i++) {
+      const row = rows[i];
+      const top = row.offsetTop;
+      offsets.set(row, top);
+      if (!snap && row.animate) {
+        // Retarget from the visible position, including any unfinished previous transition.
+        const shift = parseFloat(window.getComputedStyle(row).translate?.split(' ')[1]) || 0;
+        const distance = (rowOffsets.current.get(row) ?? top) - top + delta + shift;
+        moves.push({ row, distance, depth: Math.abs(i - activeIndex) });
+      }
+    }
+    stopRowMotion();
+    rowOffsets.current = offsets;
     if (container.scrollTo) {
-      container.scrollTo({ top: target, behavior: reduced || initial || changed || transitioning ? 'auto' : 'smooth' });
+      container.scrollTo({ top: target, behavior: snap || moves.length ? 'auto' : 'smooth' });
     } else {
       container.scrollTop = target;
     }
-  }, [activeIndex, following, lyrics, transitioning]);
+    for (const { row, distance, depth } of moves) {
+      if (Math.abs(distance) < 1) continue;
+      const travel = Math.min(160, Math.max(-160, distance));
+      rowAnimations.current.push(row.animate([
+        { translate: '0 ' + travel + 'px' }, { translate: '0 0px' },
+      ], {
+        duration: 440 + Math.min(depth, 5) * 24,
+        delay: Math.min(depth, 5) * 18,
+        easing: 'cubic-bezier(.22, 1, .36, 1)',
+        fill: 'backwards',
+      }));
+    }
+  }, [activeIndex, following, lyrics, transitioning, showRomaji, showTrans]);
 
   return (
     <div
@@ -165,10 +207,15 @@ export const LyricPanel = memo(function LyricPanel({
               type="button"
               className={'lyric-line' + (i === activeIndex ? ' current-line' : '')}
               aria-current={i === activeIndex ? 'true' : undefined}
+              aria-label={i === activeIndex && audio
+                ? [l.text, showRomaji && l.romaji, showTrans && l.translation].filter(Boolean).join('，')
+                : undefined}
               data-depth={activeIndex < 0 ? 3 : Math.min(3, Math.abs(i - activeIndex))}
               onClick={() => onSeek(l.at)}
             >
-              <span className="nr-lyric-main">{l.text}</span>
+              {i === activeIndex && audio
+                ? <KaraokeLine line={l} nextAt={lyrics[i + 1]?.at} audio={audio} />
+                : <span className="nr-lyric-main">{l.text}</span>}
               {showRomaji && l.romaji && Math.abs(i - activeIndex) <= 2 && (
                 <small className="nr-lyric-romaji">{l.romaji}</small>
               )}

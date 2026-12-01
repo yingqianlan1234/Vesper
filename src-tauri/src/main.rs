@@ -443,15 +443,20 @@ fn netease_search_payload(
 #[tauri::command]
 async fn netease_lyric(app: State<'_, App>, id: u64) -> Result<Value> {
     valid_id(id)?;
-    Ok(app
-        .request(
-            "song/lyric",
-            json!({"id":id,"tv":-1,"lv":-1,"rv":-1,"kv":-1,"_nmclfl":1}),
-            app.cookie()?.as_deref(),
-            false,
-        )
-        .await?
-        .0)
+    let cookie = app.cookie()?;
+    let params =
+        json!({"id":id,"tv":-1,"lv":-1,"rv":-1,"kv":-1,"yv":-1,"ytv":-1,"yrv":-1,"_nmclfl":1});
+    match app
+        .request("song/lyric/v1", params.clone(), cookie.as_deref(), false)
+        .await
+    {
+        Ok((data, _)) => Ok(data),
+        Err(e) if e.kind == "auth" => Err(e),
+        Err(_) => Ok(app
+            .request("song/lyric", params, cookie.as_deref(), false)
+            .await?
+            .0),
+    }
 }
 #[tauri::command]
 async fn netease_url(app: State<'_, App>, id: u64, level: Option<Value>) -> Result<Value> {

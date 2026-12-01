@@ -7,6 +7,42 @@ function parseFractionSeconds(sep, frac) {
   return Number(`0.${frac}`);
 }
 
+// Enhanced LRC uses absolute <mm:ss.xx> word starts, sometimes ending with an empty tag.
+function enhancedLine(text, at, offset) {
+  const pattern = /<(\d+):(\d{1,2})(?:([.:])(\d+))?>/g;
+  const tags = [...text.matchAll(pattern)];
+  if (!tags.length) return { at, text };
+  const words = [];
+  let start = at;
+  let from = 0;
+  for (const tag of tags) {
+    const time = Math.max(at, Number(tag[1]) * 60 + Number(tag[2]) + parseFractionSeconds(tag[3], tag[4]) - offset);
+    const part = text.slice(from, tag.index);
+    if (part) words.push({ text: part, start, end: Math.max(start, time) });
+    start = Math.max(start, time);
+    from = tag.index + tag[0].length;
+  }
+  if (from < text.length) words.push({ text: text.slice(from), start });
+  return { at, text: words.map(word => word.text).join(''), words };
+}
+
+export function parseYrc(value) {
+  if (typeof value !== 'string') return [];
+  const lines = [];
+  for (const raw of value.split(/\r?\n/)) {
+    const header = /^\[(\d+),(\d+)\]/.exec(raw);
+    if (!header) continue;
+    const tags = [...raw.matchAll(/\((\d+),(\d+),-?\d+\)/g)];
+    const words = tags.map((tag, i) => ({
+      start: Number(tag[1]) / 1000,
+      end: (Number(tag[1]) + Number(tag[2])) / 1000,
+      text: raw.slice(tag.index + tag[0].length, tags[i + 1]?.index),
+    })).filter(word => word.text);
+    if (words.length) lines.push({ at: Number(header[1]) / 1000, text: words.map(word => word.text).join(''), words });
+  }
+  return lines.sort((a, b) => a.at - b.at);
+}
+
 export function parseLrc(value) {
   if (typeof value !== 'string') return [];
   let offsetSeconds = 0;
@@ -24,12 +60,15 @@ export function parseLrc(value) {
     if (!stamps.length) continue;
     const text = raw.replace(tagPattern, '').trim();
     if (!text) continue;
-    for (const stamp of stamps) {
-      const min = Number(stamp[1]);
-      const sec = Number(stamp[2]);
-      const frac = parseFractionSeconds(stamp[3], stamp[4]);
-      const at = Math.max(0, min * 60 + sec + frac - offsetSeconds);
-      if (Number.isFinite(at)) lines.push({ at, text });
+    const times = stamps.map(stamp =>
+      Number(stamp[1]) * 60 + Number(stamp[2]) + parseFractionSeconds(stamp[3], stamp[4])
+    ).filter(Number.isFinite);
+    for (const time of times) {
+      const at = Math.max(0, time - offsetSeconds);
+      // Repeated choruses can share both their text and their first set of inline timestamps.
+      const wordOffset = offsetSeconds - (time - times[0]);
+      const line = enhancedLine(text, at, wordOffset);
+      if (line.text) lines.push(line);
     }
   }
   return lines.sort((a, b) => a.at - b.at);
@@ -58,4 +97,13 @@ export function mergeTranslation(lines, translations) {
 
 export function mergeRomaji(lines, romaji) {
   return mergeTrack(lines, romaji, 'romaji');
+}
+
+export function parseSongLyrics(data) {
+  if (typeof data === 'string') return parseLrc(data);
+  const timed = parseYrc(data?.yrc?.lyric);
+  const base = timed.length ? timed : parseLrc(data?.lrc?.lyric);
+  const translation = (timed.length && data?.ytlrc?.lyric) || data?.tlyric?.lyric;
+  const romaji = (timed.length && data?.yromalrc?.lyric) || data?.romalrc?.lyric;
+  return mergeRomaji(mergeTranslation(base, parseLrc(translation)), parseLrc(romaji));
 }

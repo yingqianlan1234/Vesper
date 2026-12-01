@@ -1729,6 +1729,7 @@ export function App({
               embedded
               transitioning={libraryVisible}
               lyrics={lyrics}
+              audio={audio}
               indexStore={lyricIndexStore}
               status={lyricStatus}
               onSeek={at => {

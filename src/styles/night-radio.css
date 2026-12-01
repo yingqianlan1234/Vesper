@@ -3053,6 +3053,16 @@ html[data-ambient='off'] .nr-ambient-layer *,
   mask-image: linear-gradient(to bottom, transparent 0%, #000 10%, #000 90%, transparent 100%);
 }
 
+.lyric-lines.has-lyrics {
+  overflow-anchor: none;
+}
+
+.lyric-lines.has-lyrics::before,
+.lyric-lines.has-lyrics::after {
+  content: '';
+  flex: 0 0 max(0px, calc(50% - 36px));
+}
+
 .lyric-line {
   display: flex;
   flex-direction: column;
@@ -3091,6 +3101,35 @@ html[data-ambient='off'] .nr-ambient-layer *,
   font-weight: 700;
   background: rgba(242, 166, 90, 0.1);
   transform: translateX(6px) scale(1.015);
+}
+
+.nr-karaoke {
+  max-width: 100%;
+  overflow-wrap: anywhere;
+  --lyric-lightness: 82%;
+}
+
+:root[data-theme='crystal'] .nr-karaoke {
+  --lyric-lightness: 43%;
+}
+
+.nr-karaoke [data-glyph] {
+  --sung: hsl(var(--hue) 86% var(--lyric-lightness));
+  background-image: linear-gradient(to right, var(--sung), var(--glint, var(--sung))), linear-gradient(var(--nr-muted), var(--nr-muted));
+  background-size: var(--fill, 0%) 100%, 100% 100%;
+  background-repeat: no-repeat;
+  background-clip: text;
+  -webkit-background-clip: text;
+  color: transparent;
+}
+
+.nr-karaoke [data-singing] {
+  --glint: color-mix(in srgb, var(--sung) 55%, var(--nr-ink));
+  filter: drop-shadow(0 0 3px color-mix(in srgb, var(--sung) 38%, transparent));
+}
+
+@media (forced-colors: active) {
+  .nr-karaoke [data-glyph] { color: CanvasText; }
 }
 
 .nr-lyric-romaji {

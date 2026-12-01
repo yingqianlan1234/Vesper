@@ -210,6 +210,34 @@ test('QQ 搜索共享同批请求并缓存成功结果，过期或失败后重�
  assert.deepEqual(requests.map(({args})=>[args.page,args.pageSize]),[[1,25],[2,25],[1,25],[1,25]]);
 });
 
+test('QQ 搜索批量异常时自动回退单页，单页同样失败时抛出异常',async t=>{
+ const qq=await getProvider('qqmusic');
+ const internals=window.__TAURI_INTERNALS__;
+ const requests=[];
+ let failSingle=false;
+ t.mock.method(internals,'invoke',async(command,args)=>{
+  requests.push({command,args});
+  if(args.pageSize===25){
+   const err=Error('QQ 社区搜索返回数据异常');
+   err.code='invalid-response';
+   throw err;
+  }
+  if(failSingle){
+   const err=Error('QQ 社区搜索返回数据异常');
+   err.code='invalid-response';
+   throw err;
+  }
+  return {result:{songs:[{id:'FALLBACK_1'},{id:'FALLBACK_2'}]},page:args.page};
+ });
+ const recovered=await qq.search('容错回退测试',{page:1});
+ assert.deepEqual(recovered.result.songs.map(song=>song.id),['FALLBACK_1','FALLBACK_2']);
+ assert.equal(recovered.page,1);
+ assert.deepEqual(requests.map(({args})=>[args.page,args.pageSize]),[[1,25],[1,5]]);
+ failSingle=true;
+ await assert.rejects(qq.search('容错回退测试',{page:2}),e=>e.code==='invalid-response');
+ assert.deepEqual(requests.slice(-2).map(({args})=>[args.page,args.pageSize]),[[1,25],[2,5]]);
+});
+
 test('QQ Mock 与社区适配器分别声明真实能力',async()=>{
  const {qq:mock}=await import('./qq-mock.js');
  const community=await getProvider('qqmusic');

@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { invoke } from '@tauri-apps/api/core';
+import { listen } from '@tauri-apps/api/event';
 import { getCurrentWindow } from '@tauri-apps/api/window';
 import { artist, DEFAULT_SHORTCUT_BINDINGS, clipLyricField } from '../utils/format.js';
 
@@ -233,8 +234,8 @@ export function useDesktopControls({
         }
       })
       .catch(() => {});
-    import('@tauri-apps/api/event')
-      .then(async ({ listen }) => {
+    Promise.resolve()
+      .then(async () => {
         const a = await listen('vesper-close-choice', () => {
           if (active) {
             setCloseError('');
@@ -350,8 +351,8 @@ export function useDesktopControls({
         })
         .catch(() => {});
     }
-    import('@tauri-apps/api/event')
-      .then(async ({ listen }) => {
+    Promise.resolve()
+      .then(async () => {
         if (canGlobalShortcuts || canDesktopLyric) {
           const eventName = desktop?.events?.globalShortcut || 'vesper:global-shortcut';
           const unShortcut = await listen(eventName, e => {

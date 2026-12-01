@@ -13,6 +13,7 @@ import {
   hasTextSelectionShortcutWarning,
 } from '../utils/format.js';
 import {
+  FALLBACK_APP_VERSION,
   formatBytes,
   isSwitchableSourceError,
   parseReleaseNotes,
@@ -1089,8 +1090,8 @@ export const SettingsPage = memo(function SettingsPage({
                   <div className="nr-update-ver-block">
                     <span className="nr-update-ver">
                       {updInfo?.version && (updPhase === 'available' || updPhase === 'downloading' || updPhase === 'ready')
-                        ? `v${updateConfig?.currentVersion || '1.1.0'} → v${updInfo.version}`
-                        : `Vesper v${updateConfig?.currentVersion || '1.1.0'}`}
+                        ? `v${updateConfig?.currentVersion || FALLBACK_APP_VERSION} → v${updInfo.version}`
+                        : `Vesper v${updateConfig?.currentVersion || FALLBACK_APP_VERSION}`}
                     </span>
                     <div className="nr-update-subline">
                       <span className="nr-update-source-tag">

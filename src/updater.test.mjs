@@ -1,6 +1,8 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
 import {
+  FALLBACK_APP_VERSION,
   DEFAULT_UPDATER_CONFIG,
   parseSemver,
   compareSemver,
@@ -140,9 +142,12 @@ test('formatBytes、isSwitchableSourceError 与 buildUpdateSummary 输出一致'
   assert.equal(formatBytes(6 * 1024 * 1024), '6.0 MB');
   assert.equal(isSwitchableSourceError('network'), true);
   assert.equal(isSwitchableSourceError('unconfigured'), false);
+  const pkg = JSON.parse(readFileSync(new URL('../package.json', import.meta.url), 'utf8'));
+  assert.equal(FALLBACK_APP_VERSION, pkg.version);
+  assert.equal(DEFAULT_UPDATER_CONFIG.currentVersion, pkg.version);
   assert.deepEqual(
     buildUpdateSummary({
-      updateConfig: DEFAULT_UPDATER_CONFIG,
+      updateConfig: { ...DEFAULT_UPDATER_CONFIG, currentVersion: '1.1.0' },
       updateState: { phase: 'downloading', progress: { percent: 47.6 } },
     }),
     {
@@ -151,5 +156,12 @@ test('formatBytes、isSwitchableSourceError 与 buildUpdateSummary 输出一致'
       badgeTone: 'accent',
       hint: '正在下载更新 48%',
     }
+  );
+  assert.equal(
+    buildUpdateSummary({
+      updateConfig: null,
+      updateState: { phase: 'idle' },
+    }).currentVersion,
+    pkg.version
   );
 });

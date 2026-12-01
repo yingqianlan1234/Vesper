@@ -83,6 +83,10 @@ export const FloatingDock = memo(function FloatingDock({
   const dockRef = useRef(null);
 
   useEffect(() => {
+    setOpenPopover(null);
+  }, [view]);
+
+  useEffect(() => {
     if (!openPopover) return undefined;
     const onPointerDown = e => {
       if (dockRef.current && !dockRef.current.contains(e.target)) {
@@ -92,14 +96,15 @@ export const FloatingDock = memo(function FloatingDock({
     const onKeyDown = e => {
       if (e.key === 'Escape') {
         setOpenPopover(null);
+        e.preventDefault();
         e.stopPropagation();
       }
     };
     document.addEventListener('pointerdown', onPointerDown);
-    document.addEventListener('keydown', onKeyDown);
+    document.addEventListener('keydown', onKeyDown, true);
     return () => {
       document.removeEventListener('pointerdown', onPointerDown);
-      document.removeEventListener('keydown', onKeyDown);
+      document.removeEventListener('keydown', onKeyDown, true);
     };
   }, [openPopover]);
 

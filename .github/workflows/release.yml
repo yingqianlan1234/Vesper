@@ -20,12 +20,92 @@ permissions:
   contents: write
 
 jobs:
-  publish-windows:
-    if: inputs.macos_tag == ''
-    runs-on: windows-latest
+  verify-release:
+    runs-on: ubuntu-latest
+    outputs:
+      version: ${{ steps.release.outputs.version }}
+      tag: ${{ steps.release.outputs.tag }}
+      updater: ${{ steps.release.outputs.updater }}
+      notes: ${{ steps.release.outputs.notes }}
+      source_sha: ${{ steps.release.outputs.source_sha }}
     steps:
-      - name: Checkout repository
+      - name: Checkout release source
         uses: actions/checkout@v7
+        with:
+          ref: ${{ inputs.macos_tag && format('refs/tags/{0}', inputs.macos_tag) || github.sha }}
+          persist-credentials: false
+
+      - name: Verify release metadata
+        id: release
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          MACOS_TAG: ${{ inputs.macos_tag }}
+          REQUESTED_TAG: ${{ inputs.macos_tag || (github.ref_type == 'tag' && github.ref_name) || '' }}
+        run: |
+          version="$(python3 - <<'PY'
+          import json
+          import tomllib
+          from pathlib import Path
+
+          package = json.loads(Path("package.json").read_text(encoding="utf-8"))["version"]
+          cargo = tomllib.loads(Path("src-tauri/Cargo.toml").read_text(encoding="utf-8"))["package"]["version"]
+          tauri = json.loads(Path("src-tauri/tauri.conf.json").read_text(encoding="utf-8"))["version"]
+          if not isinstance(package, str) or not package or any(c.isspace() for c in package) or package != cargo or package != tauri:
+              raise SystemExit(f"Release versions do not match: package={package!r}, Cargo={cargo!r}, Tauri={tauri!r}")
+          print(package)
+          PY
+          )"
+          tag="v$version"
+          if [[ -n "$REQUESTED_TAG" && "$REQUESTED_TAG" != "$tag" ]]; then
+            echo "::error::Requested tag does not match the source version ($tag)."
+            exit 1
+          fi
+
+          if ! jq -e '.plugins.updater.pubkey | strings | test("\\S")' src-tauri/tauri.conf.json >/dev/null; then
+            echo "::error::Missing plugins.updater.pubkey in src-tauri/tauri.conf.json."
+            exit 1
+          fi
+          # Older macOS tags can opt out of generating updater artifacts.
+          updater="$(jq -sr '(.[0].bundle * .[1].bundle).createUpdaterArtifacts == true' \
+            src-tauri/tauri.conf.json src-tauri/tauri.macos.conf.json)"
+          source_sha="$(git rev-parse HEAD)"
+          printf 'version=%s\ntag=%s\nupdater=%s\nsource_sha=%s\n' "$version" "$tag" "$updater" "$source_sha" >> "$GITHUB_OUTPUT"
+
+          if [[ -n "$MACOS_TAG" ]]; then
+            gh release view "$tag" --json tagName --jq .tagName
+          else
+            python3 - <<'PY'
+          import os
+          import re
+          import uuid
+          from pathlib import Path
+
+          path = Path("RELEASE_NOTES.md")
+          if not path.is_file():
+              raise SystemExit("仓库根目录缺少 RELEASE_NOTES.md，请填写本次更新说明。")
+          body = path.read_text(encoding="utf-8-sig")
+          body = re.sub(r"\A(?:[^\S\n]*\n)+|(?:\n[^\S\n]*)+\Z", "", body)
+          if not body.strip():
+              raise SystemExit("RELEASE_NOTES.md 内容为空，请填写本次更新说明。")
+          if "请在此填写本次更新" in body:
+              raise SystemExit("RELEASE_NOTES.md 包含占位文案，请替换为实际更新说明。")
+          delimiter = f"EOF_VESPER_RELEASE_NOTES_{uuid.uuid4().hex}"
+          with open(os.environ["GITHUB_OUTPUT"], "a", encoding="utf-8") as output:
+              output.write(f"notes<<{delimiter}\n{body}\n{delimiter}\n")
+          PY
+          fi
+
+  build-windows:
+    runs-on: windows-latest
+    needs: verify-release
+    if: inputs.macos_tag == ''
+    steps:
+      - name: Checkout verified source
+        uses: actions/checkout@v7
+        with:
+          ref: ${{ needs.verify-release.outputs.source_sha }}
+          persist-credentials: false
 
       - name: Setup Node.js
         uses: actions/setup-node@v7
@@ -47,93 +127,64 @@ jobs:
       - name: Run frontend unit and integration tests
         run: npm run test
 
-      - name: Run Rust backend unit tests
-        run: cargo test --manifest-path src-tauri/Cargo.toml
+      - name: Run Rust backend tests
+        run: cargo test --locked --manifest-path src-tauri/Cargo.toml
 
-      - name: Verify updater signing key and pubkey configuration
+      - name: Build Windows installer
         shell: pwsh
         env:
-          TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
-        run: |
-          if ([string]::IsNullOrWhiteSpace($env:TAURI_SIGNING_PRIVATE_KEY)) {
-            Write-Error "缺少仓库 Secret: TAURI_SIGNING_PRIVATE_KEY。请参考 docs/updater-release.md 生成并配置签名密钥。"
-            exit 1
-          }
-          $conf = Get-Content -Raw -Path "src-tauri/tauri.conf.json" | ConvertFrom-Json
-          $pubkey = $conf.plugins.updater.pubkey
-          if ([string]::IsNullOrWhiteSpace($pubkey)) {
-            Write-Error "src-tauri/tauri.conf.json 中的 plugins.updater.pubkey 尚未配置。请先填入公钥再打标签发版。"
-            exit 1
-          }
-
-      - name: Read release notes
-        id: release_notes
-        shell: pwsh
-        run: |
-          if (-not (Test-Path -LiteralPath 'RELEASE_NOTES.md' -PathType Leaf)) {
-            Write-Error '仓库根目录缺少 RELEASE_NOTES.md，请填写本次更新说明。'
-            exit 1
-          }
-          $body = (Get-Content -LiteralPath 'RELEASE_NOTES.md' -Raw -Encoding utf8) -replace '\r\n?', "`n"
-          $body = $body -replace '\A(?:[^\S\n]*\n)+|(?:\n[^\S\n]*)+\z', ''
-          if ([string]::IsNullOrWhiteSpace($body)) {
-            Write-Error 'RELEASE_NOTES.md 内容为空，请填写本次更新说明。'
-            exit 1
-          }
-          if ($body.Contains('请在此填写本次更新')) {
-            Write-Error 'RELEASE_NOTES.md 包含占位文案，请替换为实际更新说明。'
-            exit 1
-          }
-          $delimiter = "EOF_VESPER_RELEASE_NOTES_$([guid]::NewGuid().ToString('N'))"
-          "body<<$delimiter`n$body`n$delimiter`n" | Add-Content -LiteralPath $env:GITHUB_OUTPUT -Encoding utf8 -NoNewline
-
-      - name: Build, sign and upload Windows release via tauri-action
-        uses: tauri-apps/tauri-action@v0
-        env:
-          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
           TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
-        with:
-          tagName: v__VERSION__
-          releaseName: Vesper v__VERSION__
-          releaseBody: ${{ steps.release_notes.outputs.body }}
-          releaseDraft: ${{ github.event_name != 'workflow_dispatch' || inputs.draft }}
-          prerelease: false
-          includeUpdaterJson: true
-          updaterJsonKeepUniversal: false
+        run: |
+          if ([string]::IsNullOrWhiteSpace($env:TAURI_SIGNING_PRIVATE_KEY)) {
+            throw '缺少仓库 Secret TAURI_SIGNING_PRIVATE_KEY。请参考 docs/updater-release.md。'
+          }
+          npm run tauri -- build -- --locked
 
-  publish-macos:
-    needs: publish-windows
-    if: ${{ !cancelled() && (needs.publish-windows.result == 'success' || inputs.macos_tag != '') }}
-    concurrency:
-      group: vesper-macos-release-${{ inputs.macos_tag || github.ref_name }}
-      cancel-in-progress: false
+      - name: Verify Windows updater signature and write checksum
+        shell: pwsh
+        run: |
+          $installers = @(Get-ChildItem -LiteralPath 'src-tauri/target/release/bundle/nsis' -File -Filter '*_x64-setup.exe')
+          if ($installers.Count -ne 1) {
+            throw "Expected one x64 NSIS installer, found $($installers.Count)."
+          }
+          $installer = $installers[0]
+          $signature = "$($installer.FullName).sig"
+          cargo run --locked --example verify_updater_sig --manifest-path src-tauri/Cargo.toml -- src-tauri/tauri.conf.json $installer.FullName $signature
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+
+          $hash = (Get-FileHash -LiteralPath $installer.FullName -Algorithm SHA256).Hash.ToLowerInvariant()
+          [IO.File]::WriteAllText("$($installer.FullName).sha256", "$hash  $($installer.Name)`n", [Text.UTF8Encoding]::new($false))
+
+      - name: Upload verified Windows artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: windows-release
+          if-no-files-found: error
+          path: |
+            src-tauri/target/release/bundle/nsis/*_x64-setup.exe
+            src-tauri/target/release/bundle/nsis/*_x64-setup.exe.sig
+            src-tauri/target/release/bundle/nsis/*_x64-setup.exe.sha256
+
+  build-macos:
     runs-on: macos-latest
+    needs: verify-release
     steps:
-      - name: Checkout repository
+      - name: Checkout release source
         uses: actions/checkout@v7
         with:
           ref: ${{ inputs.macos_tag && format('refs/tags/{0}', inputs.macos_tag) || github.sha }}
+          persist-credentials: false
 
-      - name: Resolve and verify release tag
-        id: release
+      - name: Confirm verified source
+        shell: bash
         env:
-          GH_TOKEN: ${{ github.token }}
-          REQUESTED_TAG: ${{ inputs.macos_tag || (github.ref_type == 'tag' && github.ref_name) || '' }}
+          VERIFIED_SHA: ${{ needs.verify-release.outputs.source_sha }}
         run: |
-          version="$(jq -er '.version' src-tauri/tauri.conf.json)"
-          tag="v$version"
-          if [[ -n "$REQUESTED_TAG" && "$REQUESTED_TAG" != "$tag" ]]; then
-            echo "::error::Requested tag $REQUESTED_TAG does not match app version $version."
+          if [[ "$(git rev-parse HEAD)" != "$VERIFIED_SHA" ]]; then
+            echo "::error::Release source changed after verification."
             exit 1
           fi
-          gh release view "$tag" --json tagName --jq .tagName
-          echo "tag=$tag" >> "$GITHUB_OUTPUT"
-          echo "version=$version" >> "$GITHUB_OUTPUT"
-          # Older tags still support DMG backfill without generating updater artifacts.
-          updater="$(jq -sr '(.[0].bundle * .[1].bundle).createUpdaterArtifacts == true' \
-            src-tauri/tauri.conf.json src-tauri/tauri.macos.conf.json)"
-          echo "updater=$updater" >> "$GITHUB_OUTPUT"
 
       - name: Setup Node.js
         uses: actions/setup-node@v7
@@ -161,14 +212,15 @@ jobs:
         run: cargo test --locked --manifest-path src-tauri/Cargo.toml
 
       - name: Build and verify universal macOS installer
+        shell: bash
         env:
           APPLE_SIGNING_IDENTITY: '-'
-          VERSION: ${{ steps.release.outputs.version }}
-          BUILD_UPDATER: ${{ steps.release.outputs.updater }}
+          VERSION: ${{ needs.verify-release.outputs.version }}
+          BUILD_UPDATER: ${{ needs.verify-release.outputs.updater }}
           TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
           TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
         run: |
-          if [[ "$BUILD_UPDATER" == true && -z "$TAURI_SIGNING_PRIVATE_KEY" ]]; then
+          if [[ "$BUILD_UPDATER" == true && ! "$TAURI_SIGNING_PRIVATE_KEY" =~ [^[:space:]] ]]; then
             echo "::error::Missing TAURI_SIGNING_PRIVATE_KEY for macOS updater artifacts."
             exit 1
           fi
@@ -181,79 +233,225 @@ jobs:
             exit 1
           fi
           codesign --verify --deep --strict "$app"
-          if [[ "$BUILD_UPDATER" == true ]]; then
-            test -s macos/Vesper.app.tar.gz
-            test -s macos/Vesper.app.tar.gz.sig
-          fi
           cd dmg
           dmg="Vesper_${VERSION}_universal.dmg"
           hdiutil verify "$dmg"
           shasum -a 256 "$dmg" > "$dmg.sha256"
 
-      - name: Publish macOS installer to the existing release
-        working-directory: src-tauri/target/universal-apple-darwin/release/bundle/dmg
+      - name: Checkout current signature verifier for macOS backfill
+        if: inputs.macos_tag != '' && needs.verify-release.outputs.updater == 'true'
+        uses: actions/checkout@v7
+        with:
+          ref: ${{ github.workflow_sha }}
+          path: .release-tools
+          sparse-checkout: src-tauri/examples
+          persist-credentials: false
+
+      - name: Verify macOS updater signature
+        if: needs.verify-release.outputs.updater == 'true'
+        shell: bash
         env:
-          GH_TOKEN: ${{ github.token }}
-          RELEASE_TAG: ${{ steps.release.outputs.tag }}
-          VERSION: ${{ steps.release.outputs.version }}
+          MACOS_TAG: ${{ inputs.macos_tag }}
         run: |
+          if [[ -n "$MACOS_TAG" ]]; then
+            mkdir -p src-tauri/examples
+            cp .release-tools/src-tauri/examples/verify_updater_sig.rs src-tauri/examples/
+          fi
+          archive=src-tauri/target/universal-apple-darwin/release/bundle/macos/Vesper.app.tar.gz
+          test -s "$archive"
+          test -s "$archive.sig"
+          cargo run --locked --example verify_updater_sig --manifest-path src-tauri/Cargo.toml -- src-tauri/tauri.conf.json "$archive" "$archive.sig"
+
+      - name: Stage verified macOS artifacts
+        shell: bash
+        env:
+          VERSION: ${{ needs.verify-release.outputs.version }}
+          BUILD_UPDATER: ${{ needs.verify-release.outputs.updater }}
+        run: |
+          bundle=src-tauri/target/universal-apple-darwin/release/bundle
           dmg="Vesper_${VERSION}_universal.dmg"
-          assets="$(gh release view "$RELEASE_TAG" --json assets)"
-          if jq -e --arg name "$dmg" '.assets[] | select(.name == $name)' <<< "$assets" >/dev/null; then
-            if jq -e --arg name "$dmg.sha256" '.assets[] | select(.name == $name)' <<< "$assets" >/dev/null; then
-              echo "$dmg and its checksum are already published."
-              exit 0
-            fi
-            digest="$(jq -er --arg name "$dmg" '.assets[] | select(.name == $name) | .digest | select(test("^sha256:[a-f0-9]{64}$"))' <<< "$assets")"
-            printf '%s  %s\n' "${digest#sha256:}" "$dmg" > "$dmg.sha256"
-            gh release upload "$RELEASE_TAG" "$dmg.sha256"
-          else
-            gh release upload "$RELEASE_TAG" "$dmg"
-            gh release upload "$RELEASE_TAG" "$dmg.sha256"
+          mkdir macos-release
+          cp "$bundle/dmg/$dmg" "$bundle/dmg/$dmg.sha256" macos-release/
+          if [[ "$BUILD_UPDATER" == true ]]; then
+            cp "$bundle/macos/Vesper.app.tar.gz" "$bundle/macos/Vesper.app.tar.gz.sig" macos-release/
           fi
 
-      - name: Publish the signed macOS updater and extend latest.json
-        if: steps.release.outputs.updater == 'true'
-        working-directory: src-tauri/target/universal-apple-darwin/release/bundle/macos
-        env:
-          GH_TOKEN: ${{ github.token }}
-          RELEASE_TAG: ${{ steps.release.outputs.tag }}
-          VERSION: ${{ steps.release.outputs.version }}
-          RELEASE_URL: ${{ github.server_url }}/${{ github.repository }}/releases/download/${{ steps.release.outputs.tag }}
-        run: |
-          archive=Vesper.app.tar.gz
-          temp="$(mktemp -d)"
-          trap 'rm -rf "$temp"' EXIT
-          gh release download "$RELEASE_TAG" --pattern latest.json --output "$temp/current.json"
-          jq -e --arg version "$VERSION" '
-            (.version | ltrimstr("v")) == $version and
-            any(.platforms | keys[]; startswith("windows-"))
-          ' "$temp/current.json" >/dev/null
+      - name: Upload verified macOS artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: macos-release
+          if-no-files-found: error
+          path: macos-release/
 
-          assets="$(gh release view "$RELEASE_TAG" --json assets)"
-          has_asset() {
+  publish-release:
+    runs-on: ubuntu-latest
+    needs: [verify-release, build-windows, build-macos]
+    if: ${{ !cancelled() && needs.verify-release.result == 'success' && needs.build-macos.result == 'success' && (inputs.macos_tag != '' || needs.build-windows.result == 'success') }}
+    concurrency:
+      group: vesper-release-${{ needs.verify-release.outputs.tag }}
+      cancel-in-progress: false
+    defaults:
+      run:
+        shell: bash
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+      VERSION: ${{ needs.verify-release.outputs.version }}
+      RELEASE_TAG: ${{ needs.verify-release.outputs.tag }}
+      BUILD_UPDATER: ${{ needs.verify-release.outputs.updater }}
+      RELEASE_URL: ${{ github.server_url }}/${{ github.repository }}/releases/download/${{ needs.verify-release.outputs.tag }}
+    steps:
+      - name: Download verified Windows artifacts
+        if: inputs.macos_tag == ''
+        uses: actions/download-artifact@v4
+        with:
+          name: windows-release
+          path: windows-release
+
+      - name: Download verified macOS artifacts
+        uses: actions/download-artifact@v4
+        with:
+          name: macos-release
+          path: macos-release
+
+      - name: Upload and verify release assets
+        env:
+          MACOS_TAG: ${{ inputs.macos_tag }}
+          RELEASE_NOTES: ${{ needs.verify-release.outputs.notes }}
+          SOURCE_SHA: ${{ needs.verify-release.outputs.source_sha }}
+        run: |
+          shopt -s nullglob
+          dmg="Vesper_${VERSION}_universal.dmg"
+          archive=Vesper.app.tar.gz
+          mac=macos-release
+          mac_files=("$mac/$dmg" "$mac/$dmg.sha256")
+          if [[ "$BUILD_UPDATER" == true ]]; then
+            mac_files+=("$mac/$archive" "$mac/$archive.sig")
+          fi
+
+          require_files() {
+            for file in "$@"; do
+              if [[ ! -s "$file" ]]; then
+                echo "::error::Missing or empty release file: $file"
+                return 1
+              fi
+            done
+          }
+          uploaded() {
             jq -e --arg name "$1" 'any(.assets[]; .name == $name and .state == "uploaded")' <<< "$assets" >/dev/null
           }
+          verify_uploaded() {
+            assets="$(gh release view "$RELEASE_TAG" --json assets)"
+            for file in "$@"; do
+              if ! uploaded "${file##*/}"; then
+                echo "::error::Release asset is missing or not uploaded: ${file##*/}"
+                return 1
+              fi
+            done
+          }
 
-          if has_asset "$archive" && has_asset "$archive.sig"; then
-            # Honor the originally uploaded pair when retrying an interrupted release.
-            gh release download "$RELEASE_TAG" --pattern "$archive.sig" --output "$temp/signature"
-          else
-            # Never replace an incomplete pair if an existing manifest already links to it.
-            if jq -e 'any(.platforms | keys[]; startswith("darwin-"))' "$temp/current.json" >/dev/null; then
-              echo "::error::latest.json already advertises a macOS updater but its release assets are incomplete."
+          require_files "${mac_files[@]}"
+          if [[ -z "$MACOS_TAG" ]]; then
+            installers=(windows-release/*_x64-setup.exe)
+            if [[ "${#installers[@]}" != 1 ]]; then
+              echo "::error::Expected exactly one x64 NSIS installer."
               exit 1
             fi
-            gh release upload "$RELEASE_TAG" "$archive" "$archive.sig" --clobber
-            cp "$archive.sig" "$temp/signature"
+            win="${installers[0]}"
+            win_files=("$win" "$win.sig" "$win.sha256")
+            require_files "${win_files[@]}"
+
+            mac_signature=/dev/null
+            if [[ "$BUILD_UPDATER" == true ]]; then
+              mac_signature="$mac/$archive.sig"
+            fi
+            jq -n --arg version "v$VERSION" --arg notes "$RELEASE_NOTES" \
+              --arg pub_date "$(date -u +"%Y-%m-%dT%H:%M:%SZ")" \
+              --arg win_url "$RELEASE_URL/${win##*/}" --rawfile win_sig "$win.sig" \
+              --arg mac_url "$RELEASE_URL/$archive" --rawfile mac_sig "$mac_signature" \
+              --argjson updater "$BUILD_UPDATER" '
+              def entry($url; $sig): {url: $url, signature: ($sig | sub("[[:space:]]+$"; ""))};
+              entry($win_url; $win_sig) as $win
+              | entry($mac_url; $mac_sig) as $mac
+              | {version: $version, notes: $notes, pub_date: $pub_date, platforms: (
+                  {"windows-x86_64": $win, "windows-x86_64-nsis": $win}
+                  + (if $updater then {"darwin-aarch64": $mac, "darwin-x86_64": $mac} else {} end)
+                )}
+            ' > latest.json
+            jq -e --arg version "v$VERSION" --argjson updater "$BUILD_UPDATER" '
+              def nonblank: type == "string" and test("\\S");
+              (["windows-x86_64", "windows-x86_64-nsis"]
+                + (if $updater then ["darwin-aarch64", "darwin-x86_64"] else [] end) | sort) as $keys
+              | .version == $version
+                and (.notes | nonblank)
+                and (.platforms | keys == $keys and all(.[]; (.url | nonblank) and (.signature | nonblank)))
+            ' latest.json >/dev/null
+
+            if ! gh release view "$RELEASE_TAG" --json tagName >/dev/null; then
+              printf '%s\n' "$RELEASE_NOTES" > notes.md
+              gh release create "$RELEASE_TAG" --draft --target "$SOURCE_SHA" --title "Vesper v$VERSION" --notes-file notes.md
+            fi
+            gh release upload "$RELEASE_TAG" "${win_files[@]}" "${mac_files[@]}" --clobber
+            verify_uploaded "${win_files[@]}" "${mac_files[@]}"
+            gh release upload "$RELEASE_TAG" latest.json --clobber
+            verify_uploaded "${win_files[@]}" "${mac_files[@]}" latest.json
+          else
+            assets="$(gh release view "$RELEASE_TAG" --json assets)"
+            upload_archive=false
+            if [[ "$BUILD_UPDATER" == true ]]; then
+              gh release download "$RELEASE_TAG" --pattern latest.json --output current.json
+              jq -e --arg version "$VERSION" '
+                def nonblank: type == "string" and test("\\S");
+                (.version | ltrimstr("v")) == $version and
+                any(.platforms | to_entries[]; (.key | startswith("windows-"))
+                  and (.value.url | nonblank) and (.value.signature | nonblank))
+              ' current.json >/dev/null
+
+              signature_file="$mac/$archive.sig"
+              if uploaded "$archive" && uploaded "$archive.sig"; then
+                # Keep the original updater pair on reruns.
+                gh release download "$RELEASE_TAG" --pattern "$archive.sig" --output existing.sig
+                signature_file=existing.sig
+              else
+                if jq -e 'any(.platforms | keys[]; startswith("darwin-"))' current.json >/dev/null; then
+                  echo "::error::latest.json advertises a macOS updater but its release assets are incomplete."
+                  exit 1
+                fi
+                upload_archive=true
+              fi
+
+              jq -e --arg url "$RELEASE_URL/$archive" --rawfile sig "$signature_file" '
+                ($sig | sub("[[:space:]]+$"; "")) as $signature
+                | if ($signature | test("\\S")) then . else error("Missing macOS update signature") end
+                | {url: $url, signature: $signature} as $mac
+                | .platforms += {"darwin-aarch64": $mac, "darwin-x86_64": $mac}
+                | select(.platforms["darwin-aarch64"] == $mac and .platforms["darwin-x86_64"] == $mac)
+              ' current.json > latest.json
+            fi
+
+            if uploaded "$dmg"; then
+              if ! uploaded "$dmg.sha256"; then
+                digest="$(jq -er --arg name "$dmg" '.assets[] | select(.name == $name) | .digest | select(test("^sha256:[a-f0-9]{64}$"))' <<< "$assets")"
+                printf '%s  %s\n' "${digest#sha256:}" "$dmg" > "$mac/$dmg.sha256"
+                gh release upload "$RELEASE_TAG" "$mac/$dmg.sha256" --clobber
+              fi
+            else
+              gh release upload "$RELEASE_TAG" "$mac/$dmg" "$mac/$dmg.sha256" --clobber
+            fi
+            if [[ "$BUILD_UPDATER" == true ]]; then
+              if [[ "$upload_archive" == true ]]; then
+                gh release upload "$RELEASE_TAG" "$mac/$archive" "$mac/$archive.sig" --clobber
+              fi
+              verify_uploaded "${mac_files[@]}"
+              if ! cmp -s <(jq -S . current.json) <(jq -S . latest.json); then
+                gh release upload "$RELEASE_TAG" latest.json --clobber
+              fi
+              verify_uploaded "${mac_files[@]}" latest.json
+            else
+              verify_uploaded "${mac_files[@]}"
+            fi
           fi
 
-          jq --arg url "$RELEASE_URL/$archive" --rawfile sig "$temp/signature" '
-            ($sig | gsub("[[:space:]]+$"; "")) as $signature
-            | if $signature == "" then error("Missing macOS update signature") else . end
-            | {url: $url, signature: $signature} as $mac
-            | .platforms += {"darwin-aarch64": $mac, "darwin-x86_64": $mac}
-          ' "$temp/current.json" > "$temp/latest.json"
-          if ! cmp -s <(jq -S . "$temp/current.json") <(jq -S . "$temp/latest.json"); then
-            gh release upload "$RELEASE_TAG" "$temp/latest.json" --clobber
-          fi
+      - name: Publish verified draft release
+        if: github.event_name == 'workflow_dispatch' && inputs.macos_tag == '' && inputs.draft == false
+        run: gh release edit "$RELEASE_TAG" --draft=false

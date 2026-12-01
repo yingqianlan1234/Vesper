@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
+import { listen } from '@tauri-apps/api/event';
 import {
   DEFAULT_UPDATER_CONFIG,
   buildUpdateSummary,
@@ -271,8 +272,8 @@ export function useUpdater({ canAppUpdater, desktop, errorText, beforeInstall })
       })
       .catch(() => {});
 
-    import('@tauri-apps/api/event')
-      .then(async ({ listen }) => {
+    Promise.resolve()
+      .then(async () => {
         const eventName = desktop?.events?.updateProgress || 'vesper:app-update-progress';
         const un = await listen(eventName, e => {
           if (!active || !e?.payload) return;

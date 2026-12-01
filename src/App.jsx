@@ -1,5 +1,5 @@
 import { makeFmState } from './playback-state.js';
-import React, { useEffect, useRef, useState } from 'react';
+import React, { Suspense, lazy, useEffect, useRef, useState } from 'react';
 import * as defaultProviders from './providers.js';
 import { ListeningTracker as DefaultListeningTracker } from './listening.js';
 import {
@@ -22,7 +22,9 @@ import {
 import { RadioStage } from './components/RadioStage.jsx';
 import { FloatingDock } from './components/FloatingDock.jsx';
 import { LyricPanel } from './components/LyricPanel.jsx';
-import { SettingsPage } from './components/SettingsPage.jsx';
+const SettingsPage = lazy(() =>
+  import('./components/SettingsPage.jsx').then(mod => ({ default: mod.SettingsPage }))
+);
 import {
   QueueDrawer,
   QqAuthDialog,
@@ -38,6 +40,7 @@ import {
   summarizeCustomPlaylistSources,
   hydrateCustomTrack,
 } from './custom-playlists.js';
+import { FALLBACK_APP_VERSION } from './updater.js';
 import { useUpdater } from './hooks/useUpdater.js';
 import { useCustomPlaylists } from './hooks/useCustomPlaylists.js';
 import { useDesktopControls } from './hooks/useDesktopControls.js';
@@ -666,21 +669,28 @@ export function App({
     if (workRef.current[id].identityUnknown && !workRef.current[id].accountBusy) restore(id);
   };
 
+  const hasCloseDialog = Boolean(closeDialog);
+  const hasUpdaterDialog = Boolean(showUpdaterDialog);
+  const hasPickerTrack = Boolean(pickerTrack);
+  const hasQr = Boolean(qr);
+
   // 模态弹窗焦点陷阱与关闭返还焦点
   useEffect(() => {
-    const selector = showQueue
-      ? '.queue-dialog'
-      : showShortcuts
-        ? '.nr-shortcuts-dialog'
-        : showUpdaterDialog
-          ? '.nr-update-dialog'
-          : pickerTrack
-            ? '.nr-picker-dialog'
-            : qr
-              ? '.qr-dialog'
-              : qqWebOpen
-                ? '.qq-auth-dialog'
-                : null;
+    const selector = hasCloseDialog
+      ? '.lw-close-dialog'
+      : showQueue
+        ? '.queue-dialog'
+        : showShortcuts
+          ? '.nr-shortcuts-dialog'
+          : hasUpdaterDialog
+            ? '.nr-update-dialog'
+            : hasPickerTrack
+              ? '.nr-picker-dialog'
+              : hasQr
+                ? '.qr-dialog'
+                : qqWebOpen
+                  ? '.qq-auth-dialog'
+                  : null;
     if (!selector) return;
     const previous = document.activeElement;
     const box = document.querySelector(selector);
@@ -690,7 +700,7 @@ export function App({
           'button:not([disabled]),input:not([disabled]),[tabindex]:not([tabindex="-1"])'
         ) || []
       );
-    focusable()[0]?.focus();
+    (box?.querySelector('[data-close-cancel]:not([disabled])') || focusable()[0])?.focus();
     const trap = e => {
       if (e.key !== 'Tab') return;
       const items = focusable();
@@ -714,11 +724,12 @@ export function App({
       if (previous?.isConnected) previous.focus();
     };
   }, [
+    hasCloseDialog,
     showQueue,
     showShortcuts,
-    Boolean(showUpdaterDialog),
-    !!pickerTrack,
-    !!qr,
+    hasUpdaterDialog,
+    hasPickerTrack,
+    hasQr,
     qqWebOpen,
   ]);
 
@@ -1604,7 +1615,8 @@ export function App({
       </main>
 
       {view === 'settings' && (
-        <SettingsPage
+        <Suspense fallback={null}>
+          <SettingsPage
           activeSection={settingsSection}
           onSelectSection={setSettingsSection}
           onBackToLibrary={() => setView('library')}
@@ -1704,7 +1716,7 @@ export function App({
           }}
           canFeedback={canFeedback}
           feedbackContext={{
-            appVersion: updateConfig?.currentVersion || '1.5.1',
+            appVersion: updateConfig?.currentVersion || FALLBACK_APP_VERSION,
             activeProvider,
             neteaseQuality,
             qqQuality,
@@ -1712,11 +1724,13 @@ export function App({
           }}
           onSubmitFeedback={payload => desktop.feedbackSubmit(payload)}
         />
+        </Suspense>
       )}
 
       {(view === 'stage' || keepStage) && (
         <RadioStage
           exiting={view !== 'stage'}
+          entering={view === 'stage' && libraryVisible}
           song={waitingForStageFm ? null : song}
           playing={playing}
           buffering={buffering}

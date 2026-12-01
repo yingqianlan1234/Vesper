@@ -35,6 +35,11 @@ function loadSearchBatch(query, batchPage, batchSize) {
   return pendingSearches.get(key);
 }
 
+function isInvalidBatchError(error) {
+  if (error?.code === 'invalid-response') return true;
+  return /数据异常|数据不完整/.test(String(error?.message || ''));
+}
+
 async function search(query, {page = 1, pageSize = 5} = {}) {
   if (typeof query !== 'string' || !Number.isInteger(page) || page < 1 || page > 1000 ||
       !Number.isInteger(pageSize) || pageSize < 1 || pageSize > SEARCH_MAX_REQUEST_SIZE) {
@@ -43,7 +48,17 @@ async function search(query, {page = 1, pageSize = 5} = {}) {
   const pagesPerBatch = Math.min(SEARCH_PAGES_PER_BATCH, Math.floor(SEARCH_MAX_REQUEST_SIZE / pageSize));
   const batchPage = Math.floor((page - 1) / pagesPerBatch) + 1;
   const offset = ((page - 1) % pagesPerBatch) * pageSize;
-  const response = await loadSearchBatch(query, batchPage, pagesPerBatch * pageSize);
+  let response;
+  try {
+    response = await loadSearchBatch(query, batchPage, pagesPerBatch * pageSize);
+  } catch (error) {
+    if (pagesPerBatch > 1 && isInvalidBatchError(error)) {
+      const fallback = await invoke('qq_search', {query, page, pageSize});
+      if (!Array.isArray(fallback?.result?.songs)) throw Error('搜索结果数据不完整');
+      return {...fallback, page};
+    }
+    throw error;
+  }
   return {
     ...response,
     page,

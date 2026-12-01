@@ -20,6 +20,7 @@ export const RadioStage = memo(function RadioStage({
   playingQueue,
   lyricSlot,
   exiting = false,
+  entering = false,
   togglePlayback,
   play,
   skipTrack,
@@ -316,7 +317,7 @@ export const RadioStage = memo(function RadioStage({
   return (
     <section
       className={'lw-stage nr-radio-stage is-unified' + (exiting ? ' is-exiting' : '')}
-      inert={exiting}
+      inert={exiting || entering}
       aria-label="正在播放与歌词"
     >
       <div className="nr-radio-center">

@@ -18,6 +18,7 @@ import { PlaylistCover, SourceTag } from './Artwork.jsx';
 import { customTrackKey } from '../custom-playlists.js';
 import { computePlayNextTarget } from '../playback-state.js';
 import {
+  FALLBACK_APP_VERSION,
   formatBytes,
   isSwitchableSourceError,
   parseReleaseNotes,
@@ -1452,7 +1453,7 @@ export const AppUpdateDialog = memo(function AppUpdateDialog({
   const phase = state?.phase || 'idle';
   const info = state?.info || null;
   const progress = state?.progress || null;
-  const currentVersion = config?.currentVersion || '1.1.0';
+  const currentVersion = config?.currentVersion || FALLBACK_APP_VERSION;
   const source = config?.source === 'mirror' ? 'mirror' : 'github';
   const altSource = source === 'github' ? 'mirror' : 'github';
   const altLabel = altSource === 'mirror' ? '国内加速镜像' : 'GitHub 直连';

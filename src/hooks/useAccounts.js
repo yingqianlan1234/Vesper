@@ -1,6 +1,7 @@
 import { makeFmState } from '../playback-state.js';
 import { useEffect, useRef, useState } from 'react';
 import { invoke } from '@tauri-apps/api/core';
+import { listen } from '@tauri-apps/api/event';
 
 /**
  * 封装网易云与 QQ 音乐账号认证、启动会话恢复、扫码轮询、网页授权、退出清理与 QQ 诊断。
@@ -347,8 +348,8 @@ export function useAccounts({
   useEffect(() => {
     let stopped = false;
     let unlisten;
-    import('@tauri-apps/api/event')
-      .then(({ listen }) =>
+    Promise.resolve()
+      .then(() =>
         listen('qq-auth-cleanup-failed', () =>
           update('qqmusic', { message: 'QQ 授权临时数据未能清理，请检查本机应用数据' })
         )

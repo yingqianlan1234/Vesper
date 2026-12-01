@@ -1938,7 +1938,7 @@ html[data-ambient='off'] .nr-ambient-layer *,
   flex: 1;
   min-height: 0;
   display: grid;
-  grid-template-columns: minmax(360px, 0.94fr) minmax(380px, 1.06fr);
+  grid-template-columns: minmax(320px, 0.94fr) minmax(340px, 1.06fr);
   align-items: stretch;
   gap: 36px;
 }
@@ -5197,6 +5197,10 @@ html[data-ambient='off'] .nr-ambient-layer *,
     z-index: var(--z-drawer);
     padding: 0;
     overflow: visible;
+  }
+
+  .app[data-view='stage'] .library-bar {
+    z-index: 2;
   }
 
   .lw-side-toggle {

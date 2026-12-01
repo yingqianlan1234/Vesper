@@ -1,5 +1,5 @@
 import test from 'node:test';import assert from 'node:assert/strict';
-import {parseLrc,mergeTranslation,mergeRomaji} from './lyrics.js';import {manualIndex,nextIndex,makePlaybackState,queueMode} from './playback-state.js';import {installMediaSession,updateMediaSession} from './media-session.js';import {createLyricIndexStore} from './lyric-store.js';import {loadSearchHistory,clearSearchHistory,loadNeteaseQuality,loadQqQuality,saveQqQuality} from './utils/format.js';
+import {parseLrc,parseYrc,mergeTranslation,mergeRomaji} from './lyrics.js';import {manualIndex,nextIndex,makePlaybackState,queueMode} from './playback-state.js';import {installMediaSession,updateMediaSession} from './media-session.js';import {createLyricIndexStore} from './lyric-store.js';import {loadSearchHistory,clearSearchHistory,loadNeteaseQuality,loadQqQuality,saveQqQuality} from './utils/format.js';
 test('歌词解析多时间戳、排序及忽略无时间标记',()=>{assert.deepEqual(parseLrc('[00:03.50][00:01.00]合成\n[ar:xxx]\n[00:02]另句'),[{at:1,text:'合成'},{at:2,text:'另句'},{at:3.5,text:'合成'}]);assert.deepEqual(parseLrc(''),[])});
 test('列表循环、顺序和随机不立即重复',()=>{assert.equal(queueMode('repeat-one',{type:'fm'}),'sequential');assert.equal(queueMode('shuffle',{source:'fm'}),'sequential');assert.equal(nextIndex('list-loop',2,3),0);assert.equal(nextIndex('sequential',2,3),-1);assert.equal(nextIndex('repeat-one',2,3),2);assert.notEqual(nextIndex('shuffle',1,3,()=>0),1);assert.equal(manualIndex('list-loop',0,3,-1),2);assert.notEqual(manualIndex('shuffle',1,3,-1,()=>0),1);assert.equal(makePlaybackState({accountId:'1',mode:'list-loop',volume:1}).mode,'list-loop')});
 test('媒体会话状态和媒体键绑定均可降级',()=>{const handlers={};const session={setActionHandler:(a,f)=>handlers[a]=f};let n=0;const release=installMediaSession(session,{play:()=>n++});handlers.play();assert.equal(n,1);class Metadata{constructor(x){Object.assign(this,x)}}updateMediaSession(session,Metadata,{name:'合成',artists:[{name:'歌手'}]},true);assert.equal(session.playbackState,'playing');assert.equal(session.metadata.title,'合成');updateMediaSession(session,Metadata,{name:'合成',album:{name:'专辑'},al:{picUrl:'http://p1.music.126.net/test.jpg'}},true);assert.equal(session.metadata.artwork[0].src,'https://p1.music.126.net/test.jpg');updateMediaSession(session,Metadata,null,false);assert.equal(session.playbackState,'none');release();assert.equal(handlers.play,null);assert.doesNotThrow(()=>installMediaSession(null,{}));});
@@ -9,3 +9,28 @@ test('罗马音歌词只合并相近时间的行且不覆盖译文',()=>{const s
 test('LRC 支持 offset 偏移与冒号毫秒格式',()=>{assert.deepEqual(parseLrc('[offset:500]\n[00:02:50]甲行\n[00:05.125]乙行'),[{at:2,text:'甲行'},{at:4.625,text:'乙行'}]);assert.deepEqual(parseLrc('[offset:-200]\n[00:00.00]开头'),[{at:0.2,text:'开头'}]);});
 test('lyric-store 幂等写入、精准通知与退订隔离',()=>{const a=createLyricIndexStore(-1);const b=createLyricIndexStore(-1);const seen=[];const unsub=a.subscribe(v=>seen.push(v));assert.equal(a.getSnapshot(),-1);assert.equal(a.setIndex(-1),false);assert.equal(a.setIndex(2),true);assert.equal(a.setIndex(2),false);assert.equal(b.getSnapshot(),-1);assert.deepEqual(seen,[2]);unsub();assert.equal(a.setIndex(4),true);assert.deepEqual(seen,[2]);});
 test('localStorage 旧键 prism.* 自动迁移到 vesper.* 并清理旧键',()=>{const prevDescriptor=Object.getOwnPropertyDescriptor(globalThis,'localStorage');const store=new Map([['prism.searchHistory.netease',JSON.stringify(['夜车','山阴路'])],['prism.netease.quality','lossless']]);Object.defineProperty(globalThis,'localStorage',{configurable:true,value:{getItem:k=>store.has(k)?store.get(k):null,setItem:(k,v)=>store.set(k,String(v)),removeItem:k=>store.delete(k)}});try{assert.deepEqual(loadSearchHistory('netease'),['夜车','山阴路']);assert.equal(store.get('vesper.searchHistory.netease'),JSON.stringify(['夜车','山阴路']));assert.equal(store.has('prism.searchHistory.netease'),false);assert.equal(loadNeteaseQuality(),'lossless');assert.equal(store.get('vesper.netease.quality'),'lossless');assert.equal(store.has('prism.netease.quality'),false);assert.equal(loadQqQuality(),'standard');assert.equal(saveQqQuality('lossless'),'lossless');assert.equal(store.get('vesper.qqmusic.quality'),'lossless');assert.equal(loadQqQuality(),'lossless');assert.equal(saveQqQuality('hires'),'standard');assert.equal(store.get('vesper.qqmusic.quality'),'standard');clearSearchHistory('netease');assert.equal(store.has('vesper.searchHistory.netease'),false);}finally{if(prevDescriptor)Object.defineProperty(globalThis,'localStorage',prevDescriptor);else delete globalThis.localStorage;}});
+
+test('增强 LRC 保留停顿、空格及逐字时间，并统一应用 offset', () => {
+  const [line] = parseLrc('[offset:100]\n[00:01.10]<00:01.50>唱<00:02.00> here<00:03.00>');
+  assert.equal(line.text, '唱 here');
+  assert.equal(line.at, 1);
+  assert.deepEqual(line.words, [
+    { text: '唱', start: 1.4, end: 1.9 },
+    { text: ' here', start: 1.9, end: 2.9 },
+  ]);
+});
+
+test('网易逐字歌词按绝对起点和独立时长推进，保留字间休止', () => {
+  const [line] = parseYrc('{"t":0,"c":[]}\n[1000,3000](1200,250,0)慢(2100,900,0)慢来');
+  assert.equal(line.text, '慢慢来');
+  assert.deepEqual(line.words, [
+    { text: '慢', start: 1.2, end: 1.45 },
+    { text: '慢来', start: 2.1, end: 3 },
+  ]);
+  assert.deepEqual(parseYrc('[1000,4000]无逐字数据'), []);
+});
+
+test('复用副歌的增强 LRC 将逐字时间移到第二次演唱的位置', () => {
+  const [, repeat] = parseLrc('[00:01][00:11]<00:01>又<00:02>见<00:03>');
+  assert.deepEqual(repeat.words.map(({ start, end }) => [start, end]), [[11, 12], [12, 13]]);
+});

@@ -804,7 +804,7 @@ export const SettingsPage = memo(function SettingsPage({
             <div className="nr-settings-panel" role="region" aria-label="桌面歌词设置">
               <header className="nr-settings-head">
                 <h2>桌面歌词</h2>
-                <p>原生 Direct2D 桌面悬浮字幕，离手无痕，悬停呈现 9 项播控条。</p>
+                <p>将歌词置顶显示在其他窗口上方。移入歌词可使用播放和样式控件。</p>
               </header>
 
               <div className="nr-settings-card">

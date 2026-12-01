@@ -114,7 +114,7 @@ export const AppHeader = memo(function AppHeader({
   }, [hasCustomTitlebar]);
 
   const handleDragStart = e => {
-    if (!hasCustomTitlebar || e.button !== 0) return;
+    if (!hasCustomTitlebar || e.button !== 0 || e.detail > 1) return;
     if (e.target.closest('button,input,form,a,[role="button"],.nr-brand-tuner,.nr-top-search,.nr-account-cluster,.nr-win-controls')) {
       return;
     }
@@ -144,7 +144,6 @@ export const AppHeader = memo(function AppHeader({
   return (
     <header
       className="topbar"
-      data-tauri-drag-region={hasCustomTitlebar ? '' : undefined}
       onMouseDown={handleDragStart}
       onDoubleClick={handleHeaderDoubleClick}
     >

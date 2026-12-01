@@ -4,6 +4,9 @@
 mod background;
 #[cfg(windows)]
 mod desktop_lyric;
+#[cfg(target_os = "macos")]
+#[path = "desktop_lyric_macos.rs"]
+mod desktop_lyric;
 #[cfg(windows)]
 mod desktop_shortcuts;
 #[cfg(any(windows, target_os = "macos"))]
@@ -440,15 +443,20 @@ fn netease_search_payload(
 #[tauri::command]
 async fn netease_lyric(app: State<'_, App>, id: u64) -> Result<Value> {
     valid_id(id)?;
-    Ok(app
-        .request(
-            "song/lyric",
-            json!({"id":id,"tv":-1,"lv":-1,"rv":-1,"kv":-1,"_nmclfl":1}),
-            app.cookie()?.as_deref(),
-            false,
-        )
-        .await?
-        .0)
+    let cookie = app.cookie()?;
+    let params =
+        json!({"id":id,"tv":-1,"lv":-1,"rv":-1,"kv":-1,"yv":-1,"ytv":-1,"yrv":-1,"_nmclfl":1});
+    match app
+        .request("song/lyric/v1", params.clone(), cookie.as_deref(), false)
+        .await
+    {
+        Ok((data, _)) => Ok(data),
+        Err(e) if e.kind == "auth" => Err(e),
+        Err(_) => Ok(app
+            .request("song/lyric", params, cookie.as_deref(), false)
+            .await?
+            .0),
+    }
 }
 #[tauri::command]
 async fn netease_url(app: State<'_, App>, id: u64, level: Option<Value>) -> Result<Value> {
@@ -736,10 +744,10 @@ fn host_capabilities() -> Value {
     json!({
         "qqMusic": cfg!(any(windows, target_os = "macos")),
         "globalShortcuts": cfg!(windows),
-        "desktopLyric": cfg!(windows),
+        "desktopLyric": cfg!(any(windows, target_os = "macos")),
         "closeBehavior": cfg!(windows),
         "appUpdater": cfg!(any(windows, target_os = "macos")),
-        "customTitlebar": cfg!(windows),
+        "customTitlebar": cfg!(any(windows, target_os = "macos")),
         "localTrackCover": cfg!(any(windows, target_os = "macos")),
         "customPlaylistsStorage": true,
         "feedback": true,
@@ -914,11 +922,11 @@ fn main() {
             desktop_shortcuts::global_shortcuts_get,
             #[cfg(windows)]
             desktop_shortcuts::global_shortcuts_set,
-            #[cfg(windows)]
+            #[cfg(any(windows, target_os = "macos"))]
             desktop_lyric::desktop_lyric_get,
-            #[cfg(windows)]
+            #[cfg(any(windows, target_os = "macos"))]
             desktop_lyric::desktop_lyric_set,
-            #[cfg(windows)]
+            #[cfg(any(windows, target_os = "macos"))]
             desktop_lyric::desktop_lyric_update,
             #[cfg(windows)]
             background::close_behavior_get,

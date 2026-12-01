@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { invoke } from '@tauri-apps/api/core';
-import { parseLrc, mergeTranslation, mergeRomaji } from '../lyrics.js';
+import { parseSongLyrics } from '../lyrics.js';
 import { installMediaSession, updateMediaSession } from '../media-session.js';
 import {
   makeFmState,
@@ -446,16 +446,7 @@ export function usePlayback({
           return;
         }
         const data = result.data;
-        const rawLrc = typeof data === 'string' ? data : data?.lrc?.lyric || '';
-        const base = parseLrc(rawLrc);
-        const withTrans = mergeTranslation(
-          base,
-          parseLrc(typeof data === 'string' ? '' : data?.tlyric?.lyric || '')
-        );
-        const parsed = mergeRomaji(
-          withTrans,
-          parseLrc(typeof data === 'string' ? '' : data?.romalrc?.lyric || '')
-        );
+        const parsed = parseSongLyrics(data);
         replaceLyrics(parsed, position);
         setLyricStatus(parsed.length ? 'ready' : data?.nolyric ? 'instrumental' : 'empty');
       })

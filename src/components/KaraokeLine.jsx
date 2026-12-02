@@ -1,89 +1,92 @@
-import React, { useLayoutEffect, useMemo, useRef } from 'react';
+import React, { useLayoutEffect, useRef } from 'react';
 
-const segmenter = typeof Intl.Segmenter === 'function'
-  ? new Intl.Segmenter(undefined, { granularity: 'grapheme' })
-  : null;
+const covered = 'inset(0 100% 0 0)';
+const revealed = 'inset(0 0% 0 0)';
 
-function glyphs(text) {
-  return segmenter ? Array.from(segmenter.segment(text), part => part.segment) : Array.from(text);
-}
-
-// Split only the active line. Whitespace and grapheme clusters keep their original text.
-export function KaraokeLine({ line, nextAt, audio }) {
+// Each overlay uses the boundaries of one sung syllable or word from the source.
+// Only currently sung tokens change on each video frame; the audio clock owns their progress.
+export function KaraokeLine({ line, audio }) {
   const root = useRef(null);
-  const runs = useMemo(() => (line.words || [{ text: line.text, start: line.at }]).map(word => ({
-    ...word, glyphs: glyphs(word.text),
-  })), [line]);
 
   useLayoutEffect(() => {
-    const player = audio?.current;
-    if (!player || !root.current) return;
-    const spans = root.current.querySelectorAll('[data-glyph]');
-    const painted = new Int16Array(spans.length).fill(-1);
+    const media = audio.current;
+    if (!media || !root.current) return;
+    const motion = window.matchMedia?.('(prefers-reduced-motion: reduce)');
+    const tracks = Array.from(root.current.querySelectorAll('.nr-sung-fill'), (element, i) => {
+      const { start, end = start } = line.words[i];
+      // A paused Web Animation lets WebKit reveal an already drawn layer.
+      // Its timeline is sampled explicitly: media "playing" can precede audible playback.
+      const animation = element.animate?.([{ clipPath: covered }, { clipPath: revealed }], {
+        duration: 1000, fill: 'both',
+      });
+      animation?.pause();
+      return { element, animation, start, end, fraction: -1 };
+    }).sort((a, b) => a.start - b.start);
+
+    const singing = new Set();
+    let next = 0;
+    let previousTime = -Infinity;
     let frame = 0;
     let waiting = false;
-    let previousTime = NaN;
-    let previousEnd = NaN;
-    const motion = window.matchMedia?.('(prefers-reduced-motion: reduce)');
-    const stop = () => {
-      if (frame) window.cancelAnimationFrame(frame);
+    const reveal = (track, fraction) => {
+      if (track.fraction === fraction) return;
+      track.fraction = fraction;
+      if (track.animation) track.animation.currentTime = fraction * 1000;
+      else track.element.style.clipPath = 'inset(0 ' + ((1 - fraction) * 100) + '% 0 0)';
+    };
+    const reset = () => {
+      next = 0;
+      singing.clear();
+      tracks.forEach(track => reveal(track, 0));
+    };
+    const sample = () => {
       frame = 0;
-    };
-    const paint = () => {
-      stop();
-      if (document.hidden) return;
-      const time = player.currentTime;
-      const end = nextAt ?? (Number.isFinite(player.duration) && player.duration > line.at
-        ? player.duration : line.at + Math.max(2, spans.length * 0.24));
-      if (previousTime !== time || previousEnd !== end) {
-        let index = 0;
-        for (let k = 0; k < runs.length; k++) {
-          const run = runs[k];
-          const until = run.end ?? runs[k + 1]?.start ?? end;
-          const fraction = until > run.start ? (time - run.start) / (until - run.start) : Number(time >= run.start);
-          const position = fraction * run.glyphs.length;
-          for (let j = 0; j < run.glyphs.length; j++) {
-            const amount = Math.max(0, Math.min(1, position - j));
-            const fill = motion?.matches ? (amount > 0 ? 100 : 0) : Math.round(amount * 100);
-            if (painted[index] !== fill) {
-              spans[index].style.setProperty('--fill', fill + '%');
-              if ((fill > 0 && fill < 100) !== (painted[index] > 0 && painted[index] < 100)) {
-                spans[index].toggleAttribute('data-singing', fill > 0 && fill < 100);
-              }
-              painted[index] = fill;
-            }
-            index++;
-          }
+      const time = media.currentTime;
+      if (time < previousTime) reset();
+      previousTime = time;
+      while (next < tracks.length && tracks[next].start <= time) singing.add(tracks[next++]);
+      for (const track of singing) {
+        if (time >= track.end || motion?.matches) {
+          reveal(track, 1);
+          singing.delete(track);
+        } else {
+          reveal(track, (time - track.start) / (track.end - track.start));
         }
-        previousTime = time;
-        previousEnd = end;
       }
-      if (!player.paused && !player.ended && !waiting && time < end && window.requestAnimationFrame) {
-        frame = window.requestAnimationFrame(paint);
+      if ((singing.size || next < tracks.length) && !media.paused && !media.seeking &&
+          !media.ended && !waiting && !document.hidden && window.requestAnimationFrame) {
+        frame = window.requestAnimationFrame(sample);
       }
     };
-    const resume = () => { waiting = false; paint(); };
-    const hold = () => { waiting = true; paint(); };
-    const motionChanged = () => { previousTime = NaN; paint(); };
-    const events = { playing: resume, waiting: hold, seeking: paint, seeked: paint, timeupdate: paint,
-      pause: paint, ended: paint, ratechange: paint, durationchange: paint };
-    for (const [event, fn] of Object.entries(events)) player.addEventListener(event, fn);
-    document.addEventListener('visibilitychange', paint);
+    const sync = () => {
+      if (frame) window.cancelAnimationFrame(frame);
+      sample();
+    };
+    const resume = () => { waiting = false; sync(); };
+    const hold = () => { waiting = true; sync(); };
+    const motionChanged = () => { reset(); sync(); };
+    const events = { timeupdate: sync, playing: resume, waiting: hold, seeking: sync,
+      seeked: resume, pause: sync, ended: sync, ratechange: sync };
+    for (const [event, handler] of Object.entries(events)) media.addEventListener(event, handler);
+    document.addEventListener('visibilitychange', sync);
     motion?.addEventListener?.('change', motionChanged);
-    paint();
+    reset();
+    sync();
     return () => {
-      stop();
-      for (const [event, fn] of Object.entries(events)) player.removeEventListener(event, fn);
-      document.removeEventListener('visibilitychange', paint);
+      if (frame) window.cancelAnimationFrame(frame);
+      for (const [event, handler] of Object.entries(events)) media.removeEventListener(event, handler);
+      document.removeEventListener('visibilitychange', sync);
       motion?.removeEventListener?.('change', motionChanged);
+      tracks.forEach(({ animation }) => animation?.cancel());
     };
-  }, [audio, line, nextAt, runs]);
+  }, [audio, line]);
 
-  const chars = runs.flatMap(run => run.glyphs);
   return (
     <span className="nr-lyric-main nr-karaoke" aria-hidden="true" ref={root}>
-      {chars.map((char, i) => (
-        <span key={i} data-glyph="" style={{ '--hue': Math.round(187 + 142 * i / Math.max(1, chars.length - 1)) }}>{char}</span>
+      {line.words.map((word, i) => (
+        <span className="nr-sung-word" key={i} style={{ '--hue': 187 + 142 * i / Math.max(1, line.words.length - 1) }}>
+          {word.text}<span className="nr-sung-fill" data-text={word.text} />
+        </span>
       ))}
     </span>
   );

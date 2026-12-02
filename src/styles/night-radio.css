@@ -3098,23 +3098,30 @@ html[data-ambient='off'] .nr-ambient-layer *,
   --lyric-lightness: 43%;
 }
 
-.nr-karaoke [data-glyph] {
-  --sung: hsl(var(--hue) 86% var(--lyric-lightness));
-  background-image: linear-gradient(to right, var(--sung), var(--glint, var(--sung))), linear-gradient(var(--nr-muted), var(--nr-muted));
-  background-size: var(--fill, 0%) 100%, 100% 100%;
-  background-repeat: no-repeat;
-  background-clip: text;
-  -webkit-background-clip: text;
-  color: transparent;
+.nr-sung-word {
+  position: relative;
+  display: inline-block;
+  max-width: 100%;
+  white-space: pre-wrap;
+  vertical-align: top;
+  color: var(--nr-muted);
 }
 
-.nr-karaoke [data-singing] {
-  --glint: color-mix(in srgb, var(--sung) 55%, var(--nr-ink));
-  filter: drop-shadow(0 0 3px color-mix(in srgb, var(--sung) 38%, transparent));
+.nr-sung-fill {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  clip-path: inset(0 100% 0 0);
+  color: hsl(var(--hue) 86% var(--lyric-lightness));
+  text-shadow: 0 0 0.18em color-mix(in srgb, currentColor 35%, transparent);
+}
+
+.nr-sung-fill::before {
+  content: attr(data-text);
 }
 
 @media (forced-colors: active) {
-  .nr-karaoke [data-glyph] { color: CanvasText; }
+  .nr-sung-fill { color: Highlight; }
 }
 
 .nr-lyric-romaji {

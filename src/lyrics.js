@@ -100,6 +100,7 @@ export function mergeRomaji(lines, romaji) {
 }
 
 export function parseSongLyrics(data) {
+  if (data?.timedLines?.length) return data.timedLines;
   if (typeof data === 'string') return parseLrc(data);
   const timed = parseYrc(data?.yrc?.lyric);
   const base = timed.length ? timed : parseLrc(data?.lrc?.lyric);

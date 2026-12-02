@@ -1894,6 +1894,7 @@ pub async fn qq_web_lyric(
     caller: WebviewWindow,
     state: State<'_, QqWebAuth>,
     mid: String,
+    word_timed: Option<bool>,
 ) -> Result<Value> {
     main_only(&caller)?;
     if !valid_mid(&mid) {
@@ -1901,7 +1902,7 @@ pub async fn qq_web_lyric(
     }
     let (generation, session) = account_snapshot(&state)?;
     require_generation(&state, generation)?;
-    let request = json!({"comm":{"ct":24,"cv":0},"lyric":{"module":"music.musichallSong.PlayLyricInfo","method":"GetPlayLyricInfo","param":{"songMID":mid}}});
+    let request = json!({"comm":{"ct":24,"cv":0},"lyric":{"module":"music.musichallSong.PlayLyricInfo","method":"GetPlayLyricInfo","param":{"songMID":mid,"qrc":u8::from(word_timed.unwrap_or(false))}}});
     let response = state
         .client
         .post(API_URL)
@@ -1928,6 +1929,11 @@ pub async fn qq_web_lyric(
         .pointer("/lyric/data/lyric")
         .and_then(Value::as_str)
         .unwrap_or("");
+    if word_timed == Some(true)
+        && data.pointer("/lyric/data/qrc").and_then(Value::as_i64) == Some(1)
+    {
+        return Ok(json!({"qrcHex":encoded}));
+    }
     let decoded = base64::engine::general_purpose::STANDARD
         .decode(encoded)
         .ok()

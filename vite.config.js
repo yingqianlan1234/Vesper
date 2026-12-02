@@ -6,6 +6,7 @@ const { version } = JSON.parse(readFileSync(new URL('./package.json', import.met
 
 export default defineConfig({
   plugins: [react()],
+  build: { license: { fileName: 'third-party-licenses.md' } },
   define: {
     __APP_VERSION__: JSON.stringify(version),
   },

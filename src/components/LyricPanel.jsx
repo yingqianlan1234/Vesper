@@ -206,14 +206,14 @@ export const LyricPanel = memo(function LyricPanel({
               type="button"
               className={'lyric-line' + (i === activeIndex ? ' current-line' : '')}
               aria-current={i === activeIndex ? 'true' : undefined}
-              aria-label={i === activeIndex && audio
+              aria-label={i === activeIndex && audio && l.words?.length
                 ? [l.text, showRomaji && l.romaji, showTrans && l.translation].filter(Boolean).join('，')
                 : undefined}
               data-depth={activeIndex < 0 ? 3 : Math.min(3, Math.abs(i - activeIndex))}
               onClick={() => onSeek(l.at)}
             >
-              {i === activeIndex && audio
-                ? <KaraokeLine line={l} nextAt={lyrics[i + 1]?.at} audio={audio} />
+              {i === activeIndex && audio && l.words?.length > 0
+                ? <KaraokeLine line={l} audio={audio} />
                 : <span className="nr-lyric-main">{l.text}</span>}
               {showRomaji && l.romaji && Math.abs(i - activeIndex) <= 2 && (
                 <small className="nr-lyric-romaji">{l.romaji}</small>

@@ -6,6 +6,7 @@ import {qqLocalHandle} from './utils/format.js';
 const calls=[];
 globalThis.window={__TAURI_INTERNALS__:{invoke:async(command,args)=>{
  calls.push({command,args});
+ if(command==='qq_web_lyric')return {lrc:{lyric:'[00:00]合成'}};
  if(command==='qq_search')return {result:{songs:[],songCount:null},page:args.page,hasMore:null};
  return {command,args};
 }}};
@@ -169,7 +170,7 @@ test('QQ 社区适配器映射固定 IPC 参数',async()=>{
  await qq.search('合成查询',{page:2,pageSize:5});
  assert.deepEqual(calls.at(-1),{command:'qq_search',args:{query:'合成查询',page:1,pageSize:25}});
  for(const [name,command] of [['login','qq_web_login_open'],['loginComplete','qq_web_login_complete'],['loginCancel','qq_web_login_cancel'],['logout','qq_web_logout'],['getUserProfile','qq_web_account'],['restoreSession','qq_web_account']]){await qq[name]();assert.equal(calls.at(-1).command,command);}
- await qq.getPlaylists({page:2});assert.deepEqual(calls.at(-1),{command:'qq_web_playlists',args:{page:2}});await qq.getPlaylistTracks('123',{page:3});assert.deepEqual(calls.at(-1),{command:'qq_web_playlist_tracks',args:{id:'123',page:3}});await qq.getLyrics('MID1');assert.deepEqual(calls.at(-1),{command:'qq_web_lyric',args:{mid:'MID1'}});await qq.resolvePlayback('MID1','MEDIA1');assert.deepEqual(calls.at(-1),{command:'qq_web_resolve',args:{mid:'MID1',mediaMid:'MEDIA1'}});await qq.resolvePlayback('MID1','MEDIA1',{level:'lossless'});assert.deepEqual(calls.at(-1),{command:'qq_web_resolve',args:{mid:'MID1',mediaMid:'MEDIA1',level:'lossless'}});
+ await qq.getPlaylists({page:2});assert.deepEqual(calls.at(-1),{command:'qq_web_playlists',args:{page:2}});await qq.getPlaylistTracks('123',{page:3});assert.deepEqual(calls.at(-1),{command:'qq_web_playlist_tracks',args:{id:'123',page:3}});await qq.getLyrics('MID1');assert.deepEqual(calls.at(-1),{command:'qq_web_lyric',args:{mid:'MID1',wordTimed:true}});await qq.resolvePlayback('MID1','MEDIA1');assert.deepEqual(calls.at(-1),{command:'qq_web_resolve',args:{mid:'MID1',mediaMid:'MEDIA1'}});await qq.resolvePlayback('MID1','MEDIA1',{level:'lossless'});assert.deepEqual(calls.at(-1),{command:'qq_web_resolve',args:{mid:'MID1',mediaMid:'MEDIA1',level:'lossless'}});
  await qq.getRecommendations('playlists');assert.deepEqual(calls.at(-1),{command:'qq_recommended_playlists',args:{}});
  await qq.getRecommendations('newsong');assert.deepEqual(calls.at(-1),{command:'qq_recommended_new_songs',args:{}});
  await qq.getRecommendations('daily');assert.deepEqual(calls.at(-1),{command:'qq_daily_songs',args:{}});
@@ -296,4 +297,16 @@ test('桌面功能能力位、事件名与 P2-A IPC 命令参数映射正确',as
  const feedbackPayload={category:'bug',title:'反馈标题',description:'反馈描述内容超过十个字',includeEnv:true};
  await desktop.feedbackSubmit(feedbackPayload);
  assert.deepEqual(calls.at(-1),{command:'feedback_submit',args:{payload:feedbackPayload}});
+});
+
+test('QQ 原始 QRC 使用实际词界，保留休止和 XML 实体，片头信息只作行显示', async () => {
+ const { encryptQrc } = await import('qrc-decoder');
+ const { decodeQqWords } = await import('./qq-lyrics.js');
+ const { parseSongLyrics } = await import('./lyrics.js');
+ const hex = encryptQrc('<QrcInfos><Lyric_1 LyricType="1" LyricContent="[ti:测试]\n[offset:100]\n[100,800]测试 - 歌手(100,800)\n[1000,2000]A &amp; (1100,350)B(2200,650)\n"/></QrcInfos>');
+ const parsed = parseSongLyrics({ timedLines: decodeQqWords(hex) });
+ assert.equal(parsed[0].words, undefined);
+ assert.deepEqual(parsed[1], { at: .9, text: 'A & B', words: [
+   { text: 'A & ', start: 1, end: 1.35 }, { text: 'B', start: 2.1, end: 2.75 },
+ ] });
 });

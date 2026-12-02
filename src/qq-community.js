@@ -66,10 +66,27 @@ async function search(query, {page = 1, pageSize = 5} = {}) {
   };
 }
 
+async function getLyrics(id) {
+  const mid = String(id);
+  try {
+    const response = await invoke('qq_web_lyric', { mid, wordTimed: true });
+    if (response?.qrcHex) {
+      const { decodeQqWords } = await import('./qq-lyrics.js');
+      const timedLines = decodeQqWords(response.qrcHex);
+      if (timedLines.length) return { timedLines };
+    } else if (response?.lrc?.lyric) {
+      return response;
+    }
+  } catch (error) {
+    if (error?.code && error.code !== 'upstream') throw error;
+  }
+  return invoke('qq_web_lyric', { mid });
+}
+
 export const qq=Object.freeze({capabilities:capabilities.qqmusic,recommendationCapabilities:recommendationCapabilities.qqmusic,
  login:()=>invoke('qq_web_login_open'),logout:()=>invoke('qq_web_logout'),restoreSession:()=>invoke('qq_web_account'),getUserProfile:()=>invoke('qq_web_account'),
  loginComplete:()=>invoke('qq_web_login_complete'),loginCancel:()=>invoke('qq_web_login_cancel'),
  getPrivateFm:({firstPlay=true}={})=>invoke('qq_private_fm',{firstPlay}),
  search,
- getPlaylists:({page=1}={})=>invoke('qq_web_playlists',{page}),getPlaylistTracks:(id,{page=1}={})=>invoke('qq_web_playlist_tracks',{id:String(id),page}),getLyrics:id=>invoke('qq_web_lyric',{mid:String(id)}),
+ getPlaylists:({page=1}={})=>invoke('qq_web_playlists',{page}),getPlaylistTracks:(id,{page=1}={})=>invoke('qq_web_playlist_tracks',{id:String(id),page}),getLyrics,
  resolvePlayback:(id,mediaMid,opts)=>invoke('qq_web_resolve',{mid:String(id),mediaMid:mediaMid||null,...(opts?.level?{level:opts.level}:{})}),getRecommendations:async kind=>{if(!Object.hasOwn(qqRecommendationCommands,kind))throw unsupported('该 QQ 推荐类型');return invoke(qqRecommendationCommands[kind]);},reportListening:no('QQ 收听上报')});

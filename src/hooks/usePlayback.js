@@ -167,11 +167,15 @@ export function usePlayback({
     /interrupted by a call to pause|interrupted by a new load request/i.test(String(e?.message || ''));
 
   const syncLyric = position => {
-    let index = -1;
     const list = lyricsRef.current;
-    for (let i = 0; i < list.length; i++) {
-      if (list[i].at <= position + 0.02) index = i;
+    let lo = 0;
+    let hi = list.length;
+    while (lo < hi) {
+      const mid = Math.floor((lo + hi) / 2);
+      if (list[mid].at <= position) lo = mid + 1;
+      else hi = mid;
     }
+    const index = lo - 1;
     if (index !== lyricIndexRef.current) {
       lyricIndexRef.current = index;
       lyricIndexStore.setIndex(index);
@@ -1466,48 +1470,39 @@ export function usePlayback({
     };
   }, []);
 
-  // 单次下一句精准唤醒定时器（亚 30ms 节拍同步，零轮询，隐藏/暂停即撤销）
+  // Wake on the next lyric boundary, rechecking the media clock after stalls and seeks.
   useEffect(() => {
-    if (!playing || !lyrics.length) return undefined;
-    let timer = null;
-    const delayMsBound = ms => (Number.isFinite(ms) ? ms : 1000);
-    const scheduleNext = () => {
-      if (timer) {
-        clearTimeout(timer);
-        timer = null;
-      }
-      if (typeof document !== 'undefined' && document.hidden) return;
-      const a = audio.current;
-      if (!a) return;
-      const idx = lyricIndexStore.getSnapshot();
-      const next = lyrics[idx + 1];
-      if (!next) return;
-      const rate = a.playbackRate || playbackRate || 1;
-      const deltaMs = Math.ceil(((next.at - (a.currentTime || 0)) / rate) * 1000) + 12;
-      if (deltaMs <= 0) {
-        syncLyric(a.currentTime || 0);
-        return;
-      }
-      timer = setTimeout(() => {
-        timer = null;
-        if (audio.current) syncLyric(audio.current.currentTime || 0);
-      }, Math.min(delayMsBound(deltaMs), 60000));
+    const media = audio.current;
+    if (!playing || !lyrics.length || !media) return undefined;
+    let timer;
+    let waiting = false;
+    const clear = () => clearTimeout(timer);
+    const schedule = () => {
+      clear();
+      if (document.hidden || waiting || media.paused || media.seeking) return;
+      const next = lyrics[lyricIndexStore.getSnapshot() + 1];
+      if (!next || media.playbackRate <= 0) return;
+      const delay = 1000 * (next.at - media.currentTime) / (media.playbackRate || 1);
+      timer = setTimeout(refresh, Math.max(12, Math.min(60000, delay)));
     };
-    scheduleNext();
-    const unsubLyric = lyricIndexStore.subscribe(scheduleNext);
-    const onVisible = () => {
-      if (typeof document !== 'undefined' && !document.hidden && audio.current) {
-        syncLyric(audio.current.currentTime || 0);
-        scheduleNext();
-      }
+    const refresh = () => {
+      syncLyric(media.currentTime);
+      schedule();
     };
-    document?.addEventListener?.('visibilitychange', onVisible);
+    const resume = () => { waiting = false; refresh(); };
+    const hold = () => { waiting = true; clear(); };
+    const events = { playing: resume, waiting: hold, seeking: clear, seeked: resume, ratechange: refresh };
+    const unsub = lyricIndexStore.subscribe(schedule);
+    for (const [event, handler] of Object.entries(events)) media.addEventListener(event, handler);
+    document.addEventListener('visibilitychange', refresh);
+    refresh();
     return () => {
-      unsubLyric();
-      if (timer) clearTimeout(timer);
-      document?.removeEventListener?.('visibilitychange', onVisible);
+      clear();
+      unsub();
+      for (const [event, handler] of Object.entries(events)) media.removeEventListener(event, handler);
+      document.removeEventListener('visibilitychange', refresh);
     };
-  }, [playing, lyrics, playbackRate, song]);
+  }, [playing, lyrics, lyricIndexStore, song]);
 
   useEffect(() => {
     if (showQueue) {

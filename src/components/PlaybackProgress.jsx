@@ -55,6 +55,7 @@ export const PlaybackProgress = memo(function PlaybackProgress({ audio, restored
         value={Math.min(elapsed, duration || 0)}
         disabled={!duration}
         onPointerUp={onSeekEnd}
+        onKeyUp={onSeekEnd}
         onChange={e => {
           const next = Number(e.target.value);
           onSeek(next);

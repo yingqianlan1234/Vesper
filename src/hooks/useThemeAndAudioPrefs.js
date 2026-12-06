@@ -158,6 +158,9 @@ export function useThemeAndAudioPrefs({
       if (cancelFadeRef.current) {
         cancelFadeRef.current = null;
         fadeActiveRef.current = false;
+        if (audio.current && !audio.current.muted) {
+          audio.current.volume = Math.max(0, Math.min(1, Number(targetVol) || 0));
+        }
       }
     }, 180);
   };

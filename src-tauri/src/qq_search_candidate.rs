@@ -3,6 +3,7 @@ use serde_json::{json, Value};
 use std::time::Duration;
 
 const SEARCH_URL: &str = "https://c.y.qq.com/soso/fcgi-bin/client_search_cp";
+const SUGGEST_URL: &str = "https://c.y.qq.com/splcloud/fcgi-bin/smartbox_new.fcg";
 
 #[derive(Debug, PartialEq, Eq)]
 pub(crate) enum SearchError {
@@ -45,18 +46,60 @@ pub(crate) async fn search(
     page_size: u32,
 ) -> Result<(u16, Value), SearchError> {
     validate(query, page, page_size)?;
+    let request = isolated_get(SEARCH_URL, Duration::from_secs(15))?
+        .query(&[("w", query), ("format", "json")])
+        .query(&[("p", page), ("n", page_size)]);
+    let (status, body) = read_body(request, 1024 * 1024).await?;
+    map_search(&body, page, page_size).map(|value| (status, value))
+}
+
+pub(crate) async fn suggest(query: &str) -> Result<Value, SearchError> {
+    let trimmed = query.trim();
+    if trimmed.is_empty() || trimmed.chars().count() > 100 {
+        return Err(SearchError::InvalidInput);
+    }
+    let request = isolated_get(SUGGEST_URL, Duration::from_secs(6))?
+        .query(&[("is_xml", "0"), ("format", "json"), ("key", trimmed)]);
+    let (_, body) = read_body(request, 256 * 1024).await?;
+    let raw = serde_json::from_slice(&body).map_err(|_| SearchError::InvalidResponse)?;
+    parse_suggest(&raw)
+}
+
+pub(crate) fn parse_suggest(raw: &Value) -> Result<Value, SearchError> {
+    check_code(raw)?;
+    Ok(crate::suggest_items(raw, &[
+        ("/data/song/itemlist", "song", 4),
+        ("/data/singer/itemlist", "artist", 2),
+        ("/data/album/itemlist", "album", 2),
+    ], |kind, row, name| {
+        let singer = row["singer"].as_str().unwrap_or("").trim();
+        let sub = match kind {
+            "artist" => "歌手",
+            "album" if singer.is_empty() => "专辑",
+            _ => singer,
+        };
+        let query = if kind == "song" && !singer.is_empty() {
+            format!("{name} {singer}")
+        } else {
+            name.to_owned()
+        };
+        (sub.to_owned(), query)
+    }))
+}
+
+fn isolated_get(url: &str, timeout: Duration) -> Result<reqwest::RequestBuilder, SearchError> {
     let client = reqwest::Client::builder()
         .no_proxy()
-        .timeout(Duration::from_secs(15))
+        .timeout(timeout)
         .redirect(reqwest::redirect::Policy::none())
         .retry(reqwest::retry::never())
         .build()
         .map_err(|_| SearchError::Network)?;
-    let mut response = client
-        .get(SEARCH_URL)
-        .header(reqwest::header::REFERER, "https://y.qq.com/")
-        .query(&[("w", query), ("format", "json")])
-        .query(&[("p", page), ("n", page_size)])
+    Ok(client.get(url).header(reqwest::header::REFERER, "https://y.qq.com/"))
+}
+
+async fn read_body(request: reqwest::RequestBuilder, max_bytes: usize) -> Result<(u16, Vec<u8>), SearchError> {
+    let mut response = request
         .send()
         .await
         .map_err(|e| {
@@ -70,10 +113,9 @@ pub(crate) async fn search(
     if !(200..300).contains(&status) {
         return Err(SearchError::Http(status));
     }
-    const MAX_BYTES: usize = 1024 * 1024;
     if response
         .content_length()
-        .is_some_and(|n| n > MAX_BYTES as u64)
+        .is_some_and(|n| n > max_bytes as u64)
     {
         return Err(SearchError::TooLarge);
     }
@@ -85,16 +127,15 @@ pub(crate) async fn search(
             SearchError::Network
         }
     })? {
-        if chunk.len() > MAX_BYTES - body.len() {
+        if chunk.len() > max_bytes - body.len() {
             return Err(SearchError::TooLarge);
         }
         body.extend_from_slice(&chunk);
     }
-    map_search(&body, page, page_size).map(|value| (status, value))
+    Ok((status, body))
 }
 
-fn map_search(body: &[u8], page: u32, page_size: u32) -> Result<Value, SearchError> {
-    let root: Value = serde_json::from_slice(body).map_err(|_| SearchError::InvalidResponse)?;
+fn check_code(root: &Value) -> Result<(), SearchError> {
     let code = root
         .get("code")
         .and_then(Value::as_i64)
@@ -102,6 +143,12 @@ fn map_search(body: &[u8], page: u32, page_size: u32) -> Result<Value, SearchErr
     if code != 0 {
         return Err(SearchError::Business(code));
     }
+    Ok(())
+}
+
+fn map_search(body: &[u8], page: u32, page_size: u32) -> Result<Value, SearchError> {
+    let root: Value = serde_json::from_slice(body).map_err(|_| SearchError::InvalidResponse)?;
+    check_code(&root)?;
     let song = root.pointer("/data/song");
     let items = song
         .and_then(|song| song.get("list"))
@@ -138,6 +185,38 @@ fn map_search(body: &[u8], page: u32, page_size: u32) -> Result<Value, SearchErr
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn suggest_applies_quotas_and_deduplicates_queries() {
+        let raw = json!({"code":0,"data":{
+            "song":{"itemlist":[{"name":"A","singer":"One"},{"name":"a one"},{"name":"B"},
+                                {"name":"C"},{"name":"D"},{"name":"extra"}]},
+            "singer":{"itemlist":[{"name":"b"},{"name":"E"},{"name":"F"},{"name":"extra"}]},
+            "album":{"itemlist":[{"name":"G","singer":"Two"},{"name":"H"},{"name":"extra"}]}
+        }});
+        let expected = [
+            ("song","A","One","A One"), ("song","B","","B"),
+            ("song","C","","C"), ("song","D","","D"),
+            ("artist","E","歌手","E"), ("artist","F","歌手","F"),
+            ("album","G","Two","G"), ("album","H","专辑","H")
+        ].map(|(kind,text,sub,query)| json!({ "kind":kind,"text":text,"sub":sub,"query":query }));
+        assert_eq!(parse_suggest(&raw), Ok(json!({"items":expected})));
+    }
+
+    #[test]
+    fn suggest_checks_business_code_and_handles_empty_results() {
+        assert_eq!(parse_suggest(&json!({})), Err(SearchError::InvalidResponse));
+        assert_eq!(parse_suggest(&json!({"code":4})), Err(SearchError::Business(4)));
+        assert_eq!(parse_suggest(&json!({"code":0})), Ok(json!({"items":[]})));
+    }
+
+    #[test]
+    fn suggest_rejects_empty_and_overlong_input() {
+        tauri::async_runtime::block_on(async {
+            for query in ["", "  ", &"字".repeat(101)] {
+                assert_eq!(suggest(query).await, Err(SearchError::InvalidInput));
+            }
+        });
+    }
     fn wrap(song: Value) -> Vec<u8> {
         serde_json::to_vec(&json!({"code":0,"subcode":0,"data":{"song":song}})).unwrap()
     }

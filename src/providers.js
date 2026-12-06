@@ -73,6 +73,7 @@ export const netease = Object.freeze({
  search:(query,{offset,searchType}={})=>invoke('netease_search',{
   query,...(offset===undefined?{}:{offset}),...(searchType===undefined?{}:{searchType})
  }),
+ searchSuggest:query=>invoke('netease_search_suggest',{query}),
  getPlaylists:()=>invoke('netease_playlists'),getPlaylistTracks:(id,options={})=>invoke('netease_playlist',options.page?{id,page:options.page}:{id}),
  getLyrics:id=>invoke('netease_lyric',{id}),
  resolvePlayback:(id,options)=>invoke('netease_url',options?.level===undefined?{id}:{id,level:options.level}),

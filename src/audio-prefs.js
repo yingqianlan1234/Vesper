@@ -78,6 +78,7 @@ export function runSmoothFadeIn(audioEl, targetVolume, enabled, durationMs = 140
     !enabled ||
     !audioEl ||
     target <= 0.02 ||
+    (typeof document !== 'undefined' && document.hidden) ||
     typeof globalThis.requestAnimationFrame !== 'function' ||
     typeof globalThis.cancelAnimationFrame !== 'function' ||
     (typeof globalThis.matchMedia === 'function' &&

@@ -1,6 +1,7 @@
 import React, { memo, useEffect, useRef, useState } from 'react';
 import { getCurrentWindow } from '@tauri-apps/api/window';
 import { Icon } from './Icons.jsx';
+import { SearchBox } from './SearchBox.jsx';
 
 function isTauriRuntime() {
   return Boolean(
@@ -31,6 +32,18 @@ export const AppHeader = memo(function AppHeader({
   searchInput,
   query,
   setQuery,
+  isSearchFocused = false,
+  onFocusSearch,
+  onCloseSearch,
+  suggestItems = [],
+  suggestLoading = false,
+  suggestActiveIndex = -1,
+  setSuggestActiveIndex,
+  onSelectSuggestion,
+  onSearchCompositionStart,
+  onSearchCompositionEnd,
+  searchHistory = [],
+  onClearHistory,
   profile,
   identityUnknown,
   accountBusy,
@@ -206,19 +219,27 @@ export const AppHeader = memo(function AppHeader({
       <div className="nr-top-center">
         {libraryVisible &&
           (songs.length > 0 || recommendLists !== null || isListLoading || (activeProvider === 'local' && query)) && (
-          <form className="nr-top-search" onSubmit={search} inert={view !== 'library'}>
-            <Icon name="search" className="nr-icon nr-search-ico" />
-            <input
-              ref={searchInput}
-              value={query}
-              onChange={e => setQuery(e.target.value)}
-              placeholder={activeProvider === 'local' ? '筛选本地歌曲、歌手、专辑' : '搜索歌曲、歌手'}
-              aria-label={activeProvider === 'local' ? '筛选本地歌曲、歌手、专辑' : '搜索歌曲、歌手'}
-            />
-            <button type="submit" aria-label={activeProvider === 'local' ? '筛选' : '搜索'}>
-              {activeProvider === 'local' ? '筛选' : '搜索'}
-            </button>
-          </form>
+          <SearchBox
+            variant="top"
+            activeProvider={activeProvider}
+            query={query}
+            setQuery={setQuery}
+            inputRef={searchInput}
+            inert={view !== 'library'}
+            onSubmit={search}
+            isFocused={isSearchFocused}
+            onFocusSearch={onFocusSearch}
+            onCloseSearch={onCloseSearch}
+            suggestItems={suggestItems}
+            suggestLoading={suggestLoading}
+            activeIndex={suggestActiveIndex}
+            setActiveIndex={setSuggestActiveIndex}
+            onSelectSuggestion={onSelectSuggestion}
+            onCompositionStart={onSearchCompositionStart}
+            onCompositionEnd={onSearchCompositionEnd}
+            onClearHistory={onClearHistory}
+            hasHistory={Array.isArray(searchHistory) && searchHistory.length > 0}
+          />
         )}
       </div>
 

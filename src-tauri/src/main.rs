@@ -67,6 +67,13 @@ type Result<T> = std::result::Result<T, Error>;
 fn err(kind: &'static str, message: &'static str) -> Error {
     Error { kind, message }
 }
+#[cfg(any(windows, target_os = "macos"))]
+fn vespermedia_error_status(error: &Error) -> u16 {
+    match error.kind {
+        "timeout" | "network" | "upstream" => 503,
+        _ => 403,
+    }
+}
 fn business_error(path: &str, code: i64) -> Error {
     match code {
         301 | 302 | 401 => err("auth", "登录状态已失效"),
@@ -398,6 +405,10 @@ async fn qq_search(query: String, page: u32, page_size: u32) -> Result<Value> {
         .map(|(_, data)| data)
         .map_err(qq_search_error)
 }
+#[tauri::command]
+async fn qq_search_suggest(query: String) -> Result<Value> {
+    qq_search_candidate::suggest(&query).await.map_err(qq_search_error)
+}
 fn qq_search_error(e: qq_search_candidate::SearchError) -> Error {
     let (kind, message) = qq_search_candidate::error_message(e);
     err(kind, message)
@@ -415,6 +426,65 @@ async fn netease_search(
         .await?
         .0)
 }
+#[tauri::command]
+async fn netease_search_suggest(app: State<'_, App>, query: String) -> Result<Value> {
+    let trimmed = query.trim();
+    if trimmed.is_empty() || trimmed.chars().count() > 100 {
+        return Err(err("validation", "搜索关键词无效"));
+    }
+    let raw = app
+        .request("search/suggest/web", json!({"s": trimmed}), app.cookie()?.as_deref(), false)
+        .await?.0;
+    Ok(parse_netease_suggest(&raw))
+}
+
+// Apply each provider's quotas after skipping empty names and duplicate queries.
+fn suggest_items(
+    raw: &Value,
+    groups: &[(&str, &str, usize)],
+    details: impl Fn(&str, &Value, &str) -> (String, String),
+) -> Value {
+    let mut items = Vec::new();
+    let mut seen = std::collections::HashSet::new();
+    for &(path, kind, limit) in groups {
+        let Some(rows) = raw.pointer(path).and_then(Value::as_array) else { continue };
+        items.extend(rows.iter().filter_map(|row| {
+            let text = row["name"].as_str()?.trim();
+            if text.is_empty() {
+                return None;
+            }
+            let (sub, query) = details(kind, row, text);
+            seen.insert(query.to_lowercase()).then(|| json!({
+                "kind": kind, "text": text, "sub": sub, "query": query
+            }))
+        }).take(limit));
+    }
+    json!({"items": items})
+}
+
+fn parse_netease_suggest(raw: &Value) -> Value {
+    suggest_items(raw, &[
+        ("/result/songs", "song", 4),
+        ("/result/artists", "artist", 2),
+        ("/result/albums", "album", 1),
+        ("/result/playlists", "playlist", 1),
+    ], |kind, row, name| {
+        let sub = match kind {
+            "song" => {
+                let artists: Vec<_> = row["artists"].as_array().into_iter().flatten()
+                    .filter_map(|artist| artist["name"].as_str().map(str::trim))
+                    .filter(|name| !name.is_empty()).collect();
+                let query = artists.first().map_or_else(|| name.to_owned(), |a| format!("{name} {a}"));
+                return (artists.join("/"), query);
+            }
+            "artist" => "歌手",
+            "album" => row["artist"]["name"].as_str().map(str::trim).filter(|s| !s.is_empty()).unwrap_or("专辑"),
+            _ => "歌单",
+        };
+        (sub.to_owned(), name.to_owned())
+    })
+}
+
 fn netease_search_payload(
     query: &str,
     offset: Option<&Value>,
@@ -827,9 +897,15 @@ fn main() {
     let builder = builder
         .register_asynchronous_uri_scheme_protocol("vespermedia", |ctx, request, responder| {
             use tauri::http::{header, Method, Response};
-            let forbidden = || Response::builder().status(403).body(Vec::new()).unwrap();
+            let error_response = |status: u16| {
+                Response::builder()
+                    .status(status)
+                    .header(header::CACHE_CONTROL, "no-store")
+                    .body(Vec::new())
+                    .unwrap()
+            };
             if ctx.webview_label() != "main" || request.method() != Method::GET {
-                responder.respond(forbidden());
+                responder.respond(error_response(403));
                 return;
             }
             let app = ctx.app_handle().clone();
@@ -842,7 +918,9 @@ fn main() {
             tauri::async_runtime::spawn(async move {
                 let state = app.state::<qq_web_auth::QqWebAuth>();
                 let result = qq_web_auth::stream_chunk(&state, &handle, range.as_deref()).await;
-                responder.respond(result.unwrap_or_else(|_| forbidden()));
+                responder.respond(
+                    result.unwrap_or_else(|e| error_response(vespermedia_error_status(&e))),
+                );
             });
         })
         .manage(qq_web_auth::QqWebAuth::new());
@@ -970,7 +1048,9 @@ fn main() {
             playback_storage::playback_state_load,
             playback_storage::playback_state_save,
             qq_search,
+            qq_search_suggest,
             netease_search,
+            netease_search_suggest,
             netease_lyric,
             netease_url,
             netease_library::netease_like,
@@ -997,6 +1077,42 @@ fn main() {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn netease_suggest_applies_quotas_and_deduplicates_queries() {
+        let raw = json!({"result":{
+            "songs":[{"name":"A","artists":[{"name":"One"},{"name":"Two"}]},{"name":"a one"},
+                     {"name":"B"},{"name":"C"},{"name":"D"},{"name":"extra"}],
+            "artists":[{"name":"b"},{"name":"E"},{"name":"F"},{"name":"extra"}],
+            "albums":[{"name":"G","artist":{"name":"Three"}},{"name":"extra"}],
+            "playlists":[{"name":"H"},{"name":"extra"}]
+        }});
+        let expected = [
+            ("song","A","One/Two","A One"), ("song","B","","B"),
+            ("song","C","","C"), ("song","D","","D"),
+            ("artist","E","歌手","E"), ("artist","F","歌手","F"),
+            ("album","G","Three","G"), ("playlist","H","歌单","H")
+        ].map(|(kind,text,sub,query)| json!({ "kind":kind,"text":text,"sub":sub,"query":query }));
+        assert_eq!(parse_netease_suggest(&raw), json!({"items":expected}));
+    }
+
+    #[test]
+    fn netease_suggest_handles_empty_results_and_missing_artist() {
+        for raw in [Value::Null, json!({"result":{}}), json!({"result":{"songs":[{},{"name":" "}]}})] {
+            assert_eq!(parse_netease_suggest(&raw), json!({"items":[]}));
+        }
+        let album = parse_netease_suggest(&json!({"result":{"albums":[{"name":"G"}]}}));
+        assert_eq!(album["items"][0]["sub"], "专辑");
+    }
+    #[cfg(any(windows, target_os = "macos"))]
+    #[test]
+    fn vespermedia_maps_errors_to_http_status() {
+        for kind in ["timeout", "network", "upstream"] {
+            assert_eq!(vespermedia_error_status(&err(kind, "")), 503, "{kind}");
+        }
+        for kind in ["validation", "permission", "auth", "cancelled", "storage"] {
+            assert_eq!(vespermedia_error_status(&err(kind, "")), 403, "{kind}");
+        }
+    }
     #[test]
     fn legacy_app_data_migration_copies_only_missing_top_level_json_once() {
         use std::fs;

@@ -4,10 +4,28 @@ import { Icon } from './Icons.jsx';
 
 const DISCOVER_TITLES = new Set(['每日推荐', '推荐新歌', '为你推荐的歌单', '推荐歌单', '发现音乐']);
 
-export const RecommendationNav = memo(function RecommendationNav({ openFm, openRecent, recommend, ws, isFmPlaying, discoverKind, canFm, canRecent }) {
+export const RecommendationNav = memo(function RecommendationNav({
+  openFm,
+  openRecent,
+  recommend,
+  ws,
+  isFmPlaying,
+  discoverKind,
+  canFm,
+  canRecent,
+  hasCustomSelection = false,
+}) {
   const isDiscoverActive =
-    ws?.trackOrigin === 'recommendation' ||
-    (ws?.trackOrigin !== 'recent' && ws?.trackOrigin !== 'playlist' && DISCOVER_TITLES.has(ws?.title));
+    !hasCustomSelection &&
+    (ws?.trackOrigin === 'recommendation' ||
+      (ws?.trackOrigin !== 'recent' &&
+        ws?.trackOrigin !== 'playlist' &&
+        DISCOVER_TITLES.has(ws?.title) &&
+        !isFmPlaying));
+  const isRecentActive = !hasCustomSelection && ws?.trackOrigin === 'recent';
+  const hasOtherNavActive =
+    hasCustomSelection || isDiscoverActive || isRecentActive || ws?.trackOrigin === 'playlist';
+  const isFmBackground = Boolean(isFmPlaying && hasOtherNavActive);
 
   return (
     <nav className="nr-side-quick" aria-label="电台与发现">
@@ -23,17 +41,22 @@ export const RecommendationNav = memo(function RecommendationNav({ openFm, openR
       </button>}
       {canFm && <button
         type="button"
-        className={'playlist nr-quick-btn' + (isFmPlaying ? ' is-active' : '')}
+        className={
+          'playlist nr-quick-btn' +
+          (isFmPlaying ? ' is-active' : '') +
+          (isFmBackground ? ' is-fm-bg' : '')
+        }
         onClick={openFm}
       >
         <span className="nr-quick-ico" aria-hidden="true">
           <Icon name="radio" className="nr-icon is-sm" />
         </span>
         <span className="nr-pl-name">私人 FM</span>
+        {isFmBackground && <span className="nr-fm-live-dot" aria-hidden="true" />}
       </button>}
       {canRecent && <button
         type="button"
-        className={'playlist nr-quick-btn' + (ws?.trackOrigin === 'recent' ? ' is-active' : '')}
+        className={'playlist nr-quick-btn' + (isRecentActive ? ' is-active' : '')}
         onClick={openRecent}
       >
         <span className="nr-quick-ico" aria-hidden="true">
@@ -211,6 +234,7 @@ export const LibraryBar = memo(function LibraryBar({
                   discoverKind={discoverKind}
                   canFm={canFm}
                   canRecent={canRecent}
+                  hasCustomSelection={Boolean(activeCustomPlaylistId)}
                 />
               </div>
             )}
@@ -227,7 +251,9 @@ export const LibraryBar = memo(function LibraryBar({
                     onClick={() => openList(l)}
                     className={
                       'playlist' +
-                      (ws?.trackOrigin === 'playlist' && String(ws?.qqPlaylist?.id) === String(l.id)
+                      (!activeCustomPlaylistId &&
+                      ws?.trackOrigin === 'playlist' &&
+                      String(ws?.qqPlaylist?.id) === String(l.id)
                         ? ' is-active'
                         : '')
                     }

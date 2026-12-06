@@ -1829,48 +1829,26 @@ async fn stream_chunk_inner(
         (stream.url, stream.mime, stream.generation, slot)
     };
     let (start, end) = bounded_range(range)?;
-    let mut response = state
-        .client
-        .get(&url)
-        .header("Range", format!("bytes={start}-{end}"))
-        .header("Referer", "https://y.qq.com/")
-        .send()
-        .await
-        .map_err(|e| {
-            if e.is_timeout() {
-                err("timeout", "QQ 音频读取超时")
-            } else {
-                err("network", "QQ 音频读取失败")
-            }
-        })?;
-    if response.status() != reqwest::StatusCode::PARTIAL_CONTENT {
-        return Err(err("upstream", "QQ 音频不支持分段播放"));
-    }
-    let cr = response
-        .headers()
-        .get(reqwest::header::CONTENT_RANGE)
-        .and_then(|v| v.to_str().ok())
-        .filter(|s| s.len() <= 80)
-        .ok_or(err("upstream", "QQ 音频分段信息异常"))?
-        .to_owned();
-    let expected = content_range_len(&cr, start, end)?;
-    if response.content_length().is_some_and(|n| n > 512 * 1024) {
-        return Err(err("upstream", "QQ 音频分段过大"));
-    }
-    let mut bytes = Vec::new();
-    while let Some(chunk) = response
-        .chunk()
-        .await
-        .map_err(|_| err("network", "QQ 音频读取失败"))?
-    {
-        if chunk.len() > 512 * 1024 - bytes.len() {
-            return Err(err("upstream", "QQ 音频分段过大"));
+    let fetch = || fetch_stream_range(state, &url, start, end);
+    let (cr, bytes) = match fetch().await {
+        Err(e) if matches!(e.kind, "timeout" | "network") => {
+            let check_session = || {
+                require_generation(state, generation)?;
+                let inner = state
+                    .inner
+                    .lock()
+                    .map_err(|_| err("storage", "QQ 会话不可用"))?;
+                acquire_stream(&inner, handle).map(|_| ())
+            };
+            check_session()?;
+            tauri::async_runtime::spawn_blocking(|| std::thread::sleep(Duration::from_millis(200)))
+                .await
+                .map_err(|_| err("cancelled", "QQ 音频重试已取消"))?;
+            check_session()?;
+            fetch().await?
         }
-        bytes.extend_from_slice(&chunk);
-    }
-    if bytes.len() != expected {
-        return Err(err("upstream", "QQ 音频分段长度异常"));
-    }
+        result => result?,
+    };
     require_generation(state, generation)?;
     {
         let mut s = state
@@ -1888,6 +1866,54 @@ async fn stream_chunk_inner(
         .header("Cache-Control", "no-store")
         .body(bytes)
         .map_err(|_| err("upstream", "QQ 音频响应失败"))
+}
+
+async fn fetch_stream_range(
+    state: &QqWebAuth,
+    url: &str,
+    start: u64,
+    end: u64,
+) -> Result<(String, Vec<u8>)> {
+    let read_error = |e: reqwest::Error| {
+        if e.is_timeout() {
+            err("timeout", "QQ 音频读取超时")
+        } else {
+            err("network", "QQ 音频读取失败")
+        }
+    };
+    let mut response = state
+        .client
+        .get(url)
+        .header("Range", format!("bytes={start}-{end}"))
+        .header("Referer", "https://y.qq.com/")
+        .send()
+        .await
+        .map_err(read_error)?;
+    if response.status() != reqwest::StatusCode::PARTIAL_CONTENT {
+        return Err(err("upstream", "QQ 音频不支持分段播放"));
+    }
+    let cr = response
+        .headers()
+        .get(reqwest::header::CONTENT_RANGE)
+        .and_then(|v| v.to_str().ok())
+        .filter(|s| s.len() <= 80)
+        .ok_or(err("upstream", "QQ 音频分段信息异常"))?
+        .to_owned();
+    let expected = content_range_len(&cr, start, end)?;
+    if response.content_length().is_some_and(|n| n > 512 * 1024) {
+        return Err(err("upstream", "QQ 音频分段过大"));
+    }
+    let mut bytes = Vec::new();
+    while let Some(chunk) = response.chunk().await.map_err(read_error)? {
+        if chunk.len() > 512 * 1024 - bytes.len() {
+            return Err(err("upstream", "QQ 音频分段过大"));
+        }
+        bytes.extend_from_slice(&chunk);
+    }
+    if bytes.len() != expected {
+        return Err(err("upstream", "QQ 音频分段长度异常"));
+    }
+    Ok((cr, bytes))
 }
 #[tauri::command]
 pub async fn qq_web_lyric(
@@ -2629,17 +2655,41 @@ mod tests {
     }
     #[test]
     fn synthetic_local_stream_returns_only_bounded_bytes() {
+        check_local_stream(&[COMPLETE_RANGE], true);
+    }
+
+    const COMPLETE_RANGE: &[u8] = b"HTTP/1.1 206 Partial Content\r\nContent-Length: 4\r\nContent-Range: bytes 0-3/4\r\nConnection: close\r\n\r\ntest";
+
+    #[test]
+    fn stream_chunk_retries_a_truncated_response() {
+        let truncated = &COMPLETE_RANGE[..COMPLETE_RANGE.len() - 2];
+        check_local_stream(&[truncated, COMPLETE_RANGE], true);
+    }
+
+    #[test]
+    fn stream_chunk_does_not_retry_forbidden() {
+        check_local_stream(
+            &[b"HTTP/1.1 403 Forbidden\r\nContent-Length: 0\r\nConnection: close\r\n\r\n"],
+            false,
+        );
+    }
+
+    fn check_local_stream(responses: &[&'static [u8]], success: bool) {
         use std::io::{Read, Write};
         let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
         let port = listener.local_addr().unwrap().port();
+        let pending = listener.try_clone().unwrap();
+        let responses = responses.to_vec();
         let worker = std::thread::spawn(move || {
-            let (mut socket, _) = listener.accept().unwrap();
-            let mut request = [0u8; 2048];
-            let n = socket.read(&mut request).unwrap();
-            assert!(String::from_utf8_lossy(&request[..n])
-                .to_ascii_lowercase()
-                .contains("range: bytes=0-3"));
-            socket.write_all(b"HTTP/1.1 206 Partial Content\r\nContent-Length: 4\r\nContent-Range: bytes 0-3/4\r\nConnection: close\r\n\r\ntest").unwrap();
+            for response in responses {
+                let (mut socket, _) = listener.accept().unwrap();
+                let mut request = [0u8; 2048];
+                let n = socket.read(&mut request).unwrap();
+                assert!(String::from_utf8_lossy(&request[..n])
+                    .to_ascii_lowercase()
+                    .contains("range: bytes=0-3"));
+                socket.write_all(response).unwrap();
+            }
         });
         let handle = "A".repeat(40);
         let state = QqWebAuth {
@@ -2656,17 +2706,30 @@ mod tests {
                 }),
                 ..Default::default()
             })),
-            client: reqwest::Client::builder().no_proxy().build().unwrap(),
+            client: reqwest::Client::builder()
+                .no_proxy()
+                .timeout(Duration::from_secs(2))
+                .build()
+                .unwrap(),
             cleanup_failed: Arc::new(AtomicBool::new(false)),
         };
-        let response =
-            tauri::async_runtime::block_on(stream_chunk(&state, &handle, Some("bytes=0-3")))
-                .unwrap();
-        assert_eq!(response.status(), 206);
-        assert_eq!(response.headers()["content-type"], "audio/mpeg");
-        assert_eq!(response.body(), b"test");
-        assert!(!String::from_utf8_lossy(response.body()).contains("synthetic"));
+        let result =
+            tauri::async_runtime::block_on(stream_chunk(&state, &handle, Some("bytes=0-3")));
+        if success {
+            let response = result.unwrap();
+            assert_eq!(response.status(), 206);
+            assert_eq!(response.headers()["content-type"], "audio/mpeg");
+            assert_eq!(response.body(), b"test");
+            assert!(!String::from_utf8_lossy(response.body()).contains("synthetic"));
+        } else {
+            assert_eq!(result.unwrap_err().kind, "upstream");
+        }
         worker.join().unwrap();
+        pending.set_nonblocking(true).unwrap();
+        assert_eq!(
+            pending.accept().unwrap_err().kind(),
+            std::io::ErrorKind::WouldBlock
+        );
         state.inner.lock().unwrap().generation += 1;
         assert!(tauri::async_runtime::block_on(stream_chunk(&state, &handle, None)).is_err());
     }

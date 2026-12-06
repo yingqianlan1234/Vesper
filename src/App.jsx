@@ -50,6 +50,7 @@ import { useLibraryBrowse } from './hooks/useLibraryBrowse.js';
 import { usePlayback } from './hooks/usePlayback.js';
 import { useAccounts } from './hooks/useAccounts.js';
 import { usePageTransitions } from './hooks/usePageTransitions.js';
+import { useSearchSuggest } from './hooks/useSearchSuggest.js';
 
 const makeWorkspace = () => ({
   query: '',
@@ -237,6 +238,14 @@ export function App({
     cancelPlaylistFill,
     skipTrack,
     togglePlayback,
+    seekTo,
+    commitPendingSeek,
+    noteAudioProgress,
+    noteAudioPlaying,
+    noteAudioStallEvent,
+    noteAudioSeeked,
+    handleAudioError,
+    playWantedRef,
     adjustVolume,
     cycleMode,
     editQueue,
@@ -664,6 +673,42 @@ export function App({
   const hasUpdaterDialog = Boolean(showUpdaterDialog);
   const hasPickerTrack = Boolean(pickerTrack);
   const hasQr = Boolean(qr);
+  const searchOverlayBlocking = Boolean(
+    hasCloseDialog ||
+      confirmClear ||
+      showQueue ||
+      showShortcuts ||
+      hasUpdaterDialog ||
+      hasPickerTrack ||
+      hasQr ||
+      qqWebOpen ||
+      confirmRecent
+  );
+
+  const {
+    searchFocus,
+    items: suggestItems,
+    loading: suggestLoading,
+    activeIndex: suggestActiveIndex,
+    setActiveIndex: setSuggestActiveIndex,
+    openSearchFocus,
+    closeSearchFocus,
+    selectSuggestion,
+    submitSearch,
+    onCompositionStart: onSearchCompositionStart,
+    onCompositionEnd: onSearchCompositionEnd,
+  } = useSearchSuggest({
+    activeProvider,
+    view,
+    query,
+    setQuery,
+    search,
+    searchHistory: searchHistory[activeProvider],
+    localTracks: localTracksRef.current,
+    getProvider,
+    latestRequest,
+    overlayBlocking: searchOverlayBlocking,
+  });
 
   // 模态弹窗焦点陷阱与关闭返还焦点
   useEffect(() => {
@@ -756,6 +801,10 @@ export function App({
           e.preventDefault();
         } else if (confirmRecent) {
           setConfirmRecent(false);
+          e.preventDefault();
+        } else if (searchFocus !== 'off') {
+          closeSearchFocus();
+          searchInput.current?.blur?.();
           e.preventDefault();
         } else if (showNowDetails && view === 'library') {
           setShowNowDetails(false);
@@ -976,6 +1025,7 @@ export function App({
       data-view={view}
       data-library-visible={libraryVisible}
       data-stage-visible={view === 'stage' || keepStage}
+      data-search-focus={searchFocus}
       data-details={showNowDetails ? 'open' : 'closed'}
       data-playing={playing ? 'true' : 'false'}
       style={{ '--lw-accent': accentFor(song) }}
@@ -988,6 +1038,16 @@ export function App({
           <span className="nr-orb is-cool" />
         </div>
       </div>
+      <div
+        className="nr-search-scrim"
+        data-open={searchFocus !== 'off' ? 'true' : 'false'}
+        aria-hidden="true"
+        onMouseDown={e => {
+          e.preventDefault();
+          closeSearchFocus();
+          searchInput.current?.blur?.();
+        }}
+      />
       <AppHeader
         capabilities={capabilities}
         platformFlavor={platformFlavor}
@@ -1000,10 +1060,22 @@ export function App({
         switchProvider={switchProvider}
         songs={songs}
         recommendLists={recommendLists}
-        search={search}
+        search={submitSearch}
         searchInput={searchInput}
         query={query}
         setQuery={setQuery}
+        isSearchFocused={searchFocus === 'top'}
+        onFocusSearch={openSearchFocus}
+        onCloseSearch={closeSearchFocus}
+        suggestItems={suggestItems}
+        suggestLoading={suggestLoading}
+        suggestActiveIndex={suggestActiveIndex}
+        setSuggestActiveIndex={setSuggestActiveIndex}
+        onSelectSuggestion={selectSuggestion}
+        onSearchCompositionStart={onSearchCompositionStart}
+        onSearchCompositionEnd={onSearchCompositionEnd}
+        searchHistory={searchHistory[activeProvider]}
+        onClearHistory={() => clearProviderSearchHistory(activeProvider)}
         profile={profile}
         identityUnknown={identityUnknown}
         accountBusy={accountBusy}
@@ -1058,7 +1130,12 @@ export function App({
         openList={openList}
         listStatus={listStatus}
         ws={ws}
-        isFmPlaying={Boolean(song?.provider === activeProvider && playingQueue?.type === 'fm')}
+        isFmPlaying={Boolean(
+          song?.provider === activeProvider &&
+            playingQueue?.type === 'fm' &&
+            !restoredProgress &&
+            (playing || buffering)
+        )}
         onMore={() =>
           loadLists('qqmusic', account.current.qqmusic.current(), ws.listPage + 1, true)
         }
@@ -1478,7 +1555,7 @@ export function App({
                 message={message}
                 messageRole={messageRole}
                 activeProvider={activeProvider}
-                search={search}
+                search={submitSearch}
                 searchInput={searchInput}
                 query={query}
                 setQuery={setQuery}
@@ -1488,6 +1565,16 @@ export function App({
                 searchHistory={searchHistory[activeProvider]}
                 onPickHistory={term => search(null, 1, term)}
                 onClearHistory={() => clearProviderSearchHistory(activeProvider)}
+                isSearchFocused={searchFocus === 'empty'}
+                onFocusSearch={openSearchFocus}
+                onCloseSearch={closeSearchFocus}
+                suggestItems={suggestItems}
+                suggestLoading={suggestLoading}
+                suggestActiveIndex={suggestActiveIndex}
+                setSuggestActiveIndex={setSuggestActiveIndex}
+                onSelectSuggestion={selectSuggestion}
+                onSearchCompositionStart={onSearchCompositionStart}
+                onSearchCompositionEnd={onSearchCompositionEnd}
               />
             )}
 
@@ -1734,18 +1821,7 @@ export function App({
               audio={audio}
               indexStore={lyricIndexStore}
               status={lyricStatus}
-              onSeek={at => {
-                if (
-                  audio.current &&
-                  !saved.current.resume &&
-                  !qqSaved.current.resume &&
-                  !localSaved.current.resume
-                ) {
-                  audio.current.currentTime = at;
-                  syncLyric(at);
-                  scheduleSave();
-                }
-              }}
+              onSeek={at => seekTo(at, { commit: true })}
             />
           }
           play={play}
@@ -1783,26 +1859,8 @@ export function App({
           setShowNowDetails(false);
           setView(v => (v === 'stage' ? 'library' : 'stage'));
         }}
-        onSeekEnd={() => scheduleSave(true)}
-        onSeek={value => {
-          if (
-            (saved.current.resume && song?.provider === 'netease') ||
-            (qqSaved.current.resume && song?.provider === 'qqmusic') ||
-            (localSaved.current.resume && song?.provider === 'local')
-          ) {
-            const pending =
-              song.provider === 'netease'
-                ? saved.current.resume
-                : song.provider === 'qqmusic'
-                  ? qqSaved.current.resume
-                  : localSaved.current.resume;
-            pending.position = value;
-            setRestoredProgress(p => (p ? { ...p, position: value } : p));
-            scheduleSave();
-          } else {
-            audio.current.currentTime = value;
-          }
-        }}
+        onSeekEnd={commitPendingSeek}
+        onSeek={value => seekTo(value, { commit: false })}
         skipTrack={skipTrack}
         togglePlayback={togglePlayback}
         mode={mode}
@@ -1861,6 +1919,7 @@ export function App({
         ref={audio}
         onTimeUpdate={e => {
           const a = e.currentTarget;
+          noteAudioProgress(a.currentTime);
           if (['netease', 'qqmusic', 'local'].includes(songRef.current?.provider)) scheduleSave();
           if (!a.paused && !a.seeking) {
             listening.current.progress(a.currentTime, performance.now(), a.playbackRate);
@@ -1885,10 +1944,12 @@ export function App({
           setPlaying(true);
           recordRecent();
           const a = e.currentTarget;
+          noteAudioPlaying(a.currentTime);
           syncLyric(a.currentTime);
           if (!a.seeking) listening.current.resume(a.currentTime, performance.now(), a.playbackRate);
         }}
         onWaiting={e => {
+          noteAudioStallEvent();
           setBuffering(true);
           sampleListening(e.currentTarget);
           listening.current.interrupt('buffering');
@@ -1896,6 +1957,7 @@ export function App({
         }}
         onStalled={e => {
           if (e.currentTarget.readyState < 3) {
+            noteAudioStallEvent();
             setBuffering(true);
             sampleListening(e.currentTarget);
             listening.current.interrupt('buffering');
@@ -1909,6 +1971,7 @@ export function App({
         onSeeked={e => {
           scheduleSave();
           const a = e.currentTarget;
+          noteAudioSeeked(a.currentTime, !a.paused && a.readyState >= 3);
           syncLyric(a.currentTime);
           if (desktopLyricRef.current.enabled) triggerDesktopLyricSync();
           if (!a.paused && a.readyState >= 3) {
@@ -1948,6 +2011,7 @@ export function App({
           if (diagnosticsOn.current) setLastDiagnostic(listening.current.diagnosticSnapshot());
           setPlaying(false);
           if (sleepRef.current.mode === 'track') {
+            playWantedRef.current = false;
             sleepRef.current.mode = 'off';
             setSleepMode('off');
             const curProvider = songRef.current?.provider || activeRef.current;
@@ -1964,7 +2028,7 @@ export function App({
             mq.tracks[mq.index]?.provider === current.provider &&
             mq.tracks[mq.index]?.id === current.id
           ) {
-            advanceQueue(mq, 1, true);
+            if (!advanceQueue(mq, 1, true)) playWantedRef.current = false;
             return;
           }
           const queue = workRef.current[current.provider].queue;
@@ -1972,15 +2036,21 @@ export function App({
             !queue ||
             queue.accountId !== current.accountId ||
             queue.tracks[queue.index]?.id !== current.id
-          )
+          ) {
+            playWantedRef.current = false;
             return;
-          if (!advanceQueue(queue, 1, true)) scheduleSave(true);
+          }
+          if (!advanceQueue(queue, 1, true)) {
+            playWantedRef.current = false;
+            scheduleSave(true);
+          }
         }}
-        onError={() => {
+        onError={e => {
           stopSmoothFade();
+          listening.current.interrupt();
+          if (handleAudioError(e.currentTarget)) return;
           setBuffering(false);
           setPlaying(false);
-          listening.current.interrupt();
           const current = songRef.current;
           if (current) {
             if (mixedQueueRef.current) setCustomPlaylistNotice('音频加载失败，请重试或切下一首');

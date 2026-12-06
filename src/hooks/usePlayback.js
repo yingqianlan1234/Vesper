@@ -19,6 +19,23 @@ import {
 import { qqLocalHandle } from '../utils/format.js';
 import { hydrateCustomTrack } from '../custom-playlists.js';
 import { createLyricIndexStore } from '../lyric-store.js';
+import {
+  STALL_WATCHDOG_INTERVAL_MS,
+  STALL_TIMEOUT_MS,
+  SEEK_STALL_TIMEOUT_MS,
+  PLAY_START_TIMEOUT_MS,
+  MAX_AUTO_RECOVERIES_PER_TRACK,
+  AUTO_RECOVERY_WINDOW_MS,
+  MIN_AUTO_RECOVERY_GAP_MS,
+  SEEK_RECOVERY_DEBOUNCE_MS,
+  isAudioStreamBroken,
+  clampResumePosition,
+  createRecoveryTracker,
+  resetRecoveryTracker,
+  canRecordAutoRecovery,
+  recordAutoRecovery,
+  shouldTriggerStallRecovery,
+} from '../playback-recovery.js';
 
 const MAX_AUTO_PLAYLIST_TRACKS = 1000;
 const MAX_AUTO_PLAYLIST_SNAPSHOT_BYTES = 4 * 1024 * 1024 - 1024;
@@ -81,8 +98,20 @@ export function usePlayback({
   const providerSettings = useRef({ netease: null, qqmusic: null, local: null });
 
   const [song, setSong] = useState(null);
-  const [playing, setPlaying] = useState(false);
-  const [buffering, setBuffering] = useState(false);
+  const [playing, setPlayingRaw] = useState(false);
+  const [buffering, setBufferingRaw] = useState(false);
+  const playingRef = useRef(false);
+  const bufferingRef = useRef(false);
+  const setPlaying = value => {
+    const next = typeof value === 'function' ? Boolean(value(playingRef.current)) : Boolean(value);
+    playingRef.current = next;
+    setPlayingRaw(next);
+  };
+  const setBuffering = value => {
+    const next = typeof value === 'function' ? Boolean(value(bufferingRef.current)) : Boolean(value);
+    bufferingRef.current = next;
+    setBufferingRaw(next);
+  };
   const [restoredProgress, setRestoredProgress] = useState(null);
   const [trackQuality, setTrackQuality] = useState(null);
   const [lyrics, setLyrics] = useState([]);
@@ -107,6 +136,146 @@ export function usePlayback({
   const playlistFill = useRef(latestRequest());
   const fillingPlaylist = useRef(null);
   const diagnosticTick = useRef(null);
+
+  const streamBrokenRef = useRef(false);
+  const recoveringRef = useRef(false);
+  const playWantedRef = useRef(false);
+  const recoveryTrackerRef = useRef(createRecoveryTracker());
+  const progressWatchRef = useRef({ time: 0, at: 0, seekAt: 0, targetTime: null });
+  const pendingSeekTimerRef = useRef(null);
+  const pendingSeekTargetRef = useRef(null);
+  const playTimeoutRef = useRef(null);
+
+  const getRecoveryTimings = () => {
+    const override =
+      typeof globalThis !== 'undefined' && globalThis.__VESPER_RECOVERY_TIMINGS__
+        ? globalThis.__VESPER_RECOVERY_TIMINGS__
+        : null;
+    return {
+      intervalMs: override?.intervalMs ?? STALL_WATCHDOG_INTERVAL_MS,
+      stallTimeoutMs: override?.stallTimeoutMs ?? STALL_TIMEOUT_MS,
+      seekStallTimeoutMs: override?.seekStallTimeoutMs ?? SEEK_STALL_TIMEOUT_MS,
+      playStartTimeoutMs: override?.playStartTimeoutMs ?? PLAY_START_TIMEOUT_MS,
+      maxAttempts: override?.maxAttempts ?? MAX_AUTO_RECOVERIES_PER_TRACK,
+      windowMs: override?.windowMs ?? AUTO_RECOVERY_WINDOW_MS,
+      minGapMs: override?.minGapMs ?? MIN_AUTO_RECOVERY_GAP_MS,
+      seekDebounceMs: override?.seekDebounceMs ?? SEEK_RECOVERY_DEBOUNCE_MS,
+    };
+  };
+
+  const clearPlayTimeout = () => {
+    if (playTimeoutRef.current) {
+      clearTimeout(playTimeoutRef.current);
+      playTimeoutRef.current = null;
+    }
+  };
+
+  const clearPendingSeek = () => {
+    if (pendingSeekTimerRef.current) {
+      clearTimeout(pendingSeekTimerRef.current);
+      pendingSeekTimerRef.current = null;
+    }
+    pendingSeekTargetRef.current = null;
+  };
+
+  const resetPlaybackWatch = (trackKey = '', initialTime = 0) => {
+    clearPendingSeek();
+    clearPlayTimeout();
+    streamBrokenRef.current = false;
+    recoveringRef.current = false;
+    progressWatchRef.current = { time: initialTime || 0, at: Date.now(), seekAt: 0, targetTime: null };
+    if (trackKey !== recoveryTrackerRef.current.key) {
+      resetRecoveryTracker(recoveryTrackerRef.current, trackKey);
+    }
+  };
+
+  const playAudioWithTimeout = (target, isStillValid) => {
+    clearPlayTimeout();
+    const { playStartTimeoutMs } = getRecoveryTimings();
+    const playPromise = target.play();
+    if (!playStartTimeoutMs || playStartTimeoutMs <= 0) return playPromise;
+    return new Promise((resolve, reject) => {
+      let settled = false;
+      const timer = setTimeout(() => {
+        if (settled) return;
+        settled = true;
+        if (playTimeoutRef.current === timer) playTimeoutRef.current = null;
+        if (!isStillValid || isStillValid()) {
+          reject(Error('音频播放启动超时'));
+        } else {
+          resolve();
+        }
+      }, playStartTimeoutMs);
+      timer?.unref?.();
+      playTimeoutRef.current = timer;
+      Promise.resolve(playPromise).then(
+        val => {
+          if (settled) return;
+          settled = true;
+          clearTimeout(timer);
+          if (playTimeoutRef.current === timer) playTimeoutRef.current = null;
+          resolve(val);
+        },
+        err => {
+          if (settled) return;
+          settled = true;
+          clearTimeout(timer);
+          if (playTimeoutRef.current === timer) playTimeoutRef.current = null;
+          reject(err);
+        }
+      );
+    });
+  };
+
+  const resolveTrackStream = async (providerClient, id, targetSong) => {
+    const deps = playbackDepsRef.current;
+    const qualityLevel = deps.qualityRef?.current;
+    const qqQualityLevel = deps.qqQualityRef?.current;
+    const url =
+      id === 'netease'
+        ? await providerClient.resolvePlayback(
+            targetSong.id,
+            capabilities[id].playbackQuality && qualityLevel && qualityLevel !== 'standard'
+              ? { level: qualityLevel }
+              : undefined
+          )
+        : id === 'local'
+          ? await providerClient.resolvePlayback(targetSong.id)
+          : await providerClient.resolvePlayback(
+              targetSong.id,
+              targetSong.mediaMid,
+              capabilities[id].playbackQuality && qqQualityLevel && qqQualityLevel !== 'standard'
+                ? { level: qqQualityLevel }
+                : undefined
+            );
+    let streamUrl = '';
+    let info = null;
+    if (id === 'local') {
+      streamUrl = url?.url || '';
+      if (!streamUrl) throw Error('未获取到本地音频地址');
+      if (url?.contentType?.startsWith('audio/ogg;') && audio.current?.canPlayType(url.contentType) === '') {
+        throw Error('当前系统不支持这首 Ogg 音频的编码');
+      }
+    } else {
+      info = url?.data?.[0];
+      if (!info?.url || (info.code != null && info.code !== 200) || (url.code != null && url.code !== 200)) {
+        throw Error('未获取到播放资源，请稍后重试');
+      }
+      streamUrl = info.url;
+    }
+    const trialBanner = info?.freeTrialInfo ? '当前为试听片段' : '';
+    const trial = info?.freeTrialInfo;
+    const isTrial = !!(trial && Number(trial.end) > Number(trial.start));
+    const nextTrackQuality =
+      (id === 'netease' || id === 'qqmusic') && (info?.level || info?.br || isTrial)
+        ? {
+            level: typeof info.level === 'string' ? info.level : null,
+            br: Number.isFinite(Number(info.br)) && Number(info.br) > 0 ? Number(info.br) : null,
+            isTrial,
+          }
+        : null;
+    return { streamUrl, trialBanner, nextTrackQuality };
+  };
 
   const cancelPlaylistFill = (provider, playlistId) => {
     const fill = fillingPlaylist.current;
@@ -632,8 +801,14 @@ export function usePlayback({
       playback.current.next();
       pendingPlay.current = null;
     }
+    if (recoveringRef.current && songRef.current?.provider === id) {
+      playback.current.next();
+      recoveringRef.current = false;
+    }
     if (songRef.current?.provider === id) {
       playback.current.next();
+      playWantedRef.current = false;
+      resetPlaybackWatch('', 0);
       audio.current.pause();
       audio.current.removeAttribute('src');
       audio.current.load();
@@ -653,6 +828,10 @@ export function usePlayback({
 
   const play = async (s, queueSnapshot, { autoOpenStage = false, shuffleState, advance } = {}) => {
     if (!advance) cancelQueueAdvance();
+    clearPendingSeek();
+    clearPlayTimeout();
+    streamBrokenRef.current = false;
+    recoveringRef.current = false;
     const deps = playbackDepsRef.current;
     deps.stopSmoothFade?.({ restoreVolume: false });
     const id = s.provider;
@@ -777,52 +956,14 @@ export function usePlayback({
               data => ({ data }),
               () => ({ failed: true })
             );
-      const qualityLevel = deps.qualityRef?.current;
-      const qqQualityLevel = deps.qqQualityRef?.current;
-      const url =
-        id === 'netease'
-          ? await p.resolvePlayback(
-              targetSong.id,
-              capabilities[id].playbackQuality && qualityLevel && qualityLevel !== 'standard'
-                ? { level: qualityLevel }
-                : undefined
-            )
-          : id === 'local'
-            ? await p.resolvePlayback(targetSong.id)
-            : await p.resolvePlayback(
-                targetSong.id,
-                targetSong.mediaMid,
-                capabilities[id].playbackQuality && qqQualityLevel && qqQualityLevel !== 'standard'
-                  ? { level: qqQualityLevel }
-                  : undefined
-              );
+      const { streamUrl, trialBanner: resolvedBanner, nextTrackQuality } = await resolveTrackStream(
+        p,
+        id,
+        targetSong
+      );
       if (!valid()) return;
-      let streamUrl = '';
-      let info = null;
-      if (id === 'local') {
-        streamUrl = url?.url || '';
-        if (!streamUrl) throw Error('未获取到本地音频地址');
-        if (url?.contentType?.startsWith('audio/ogg;') && audio.current?.canPlayType(url.contentType) === '') {
-          throw Error('当前系统不支持这首 Ogg 音频的编码');
-        }
-      } else {
-        info = url?.data?.[0];
-        if (!info?.url || (info.code != null && info.code !== 200) || (url.code != null && url.code !== 200))
-          throw Error('未获取到播放资源，请稍后重试');
-        streamUrl = info.url;
-      }
       resolving = false;
-      trialBanner = info?.freeTrialInfo ? '当前为试听片段' : '';
-      const trial = info?.freeTrialInfo;
-      const isTrial = !!(trial && Number(trial.end) > Number(trial.start));
-      const nextTrackQuality =
-        (id === 'netease' || id === 'qqmusic') && (info?.level || info?.br || isTrial)
-          ? {
-              level: typeof info.level === 'string' ? info.level : null,
-              br: Number.isFinite(Number(info.br)) && Number(info.br) > 0 ? Number(info.br) : null,
-              isTrial,
-            }
-          : null;
+      trialBanner = resolvedBanner;
       const previousSong = songRef.current;
       if (previousSong && !prior) {
         prior = {
@@ -891,6 +1032,8 @@ export function usePlayback({
         localSaved.current.resume = null;
       }
       const changeSource = songRef.current?.provider !== id;
+      playWantedRef.current = true;
+      resetPlaybackWatch(`${id}:${targetSong.id}`, resume);
       songRef.current = targetSong;
       if (changeSource && !isMixed) {
         const target = providerSettings.current[id];
@@ -963,9 +1106,6 @@ export function usePlayback({
           localSaved.current.cleared = false;
         }
       }
-      audio.current.src = streamUrl;
-      syncLyric(resume);
-      if (playbackRate !== 1) audio.current.playbackRate = playbackRate;
       if (resume > 0) {
         const target = audio.current;
         target.addEventListener(
@@ -973,10 +1113,7 @@ export function usePlayback({
           () => {
             if (valid() && songRef.current === targetSong) {
               try {
-                target.currentTime = Math.min(
-                  resume,
-                  Number.isFinite(target.duration) ? target.duration : resume
-                );
+                target.currentTime = clampResumePosition(resume, target.duration);
               } catch {
                 update(id, { message: '无法恢复播放进度' });
               }
@@ -985,9 +1122,18 @@ export function usePlayback({
           { once: true }
         );
       }
+      audio.current.src = streamUrl;
+      syncLyric(resume);
+      if (playbackRate !== 1) audio.current.playbackRate = playbackRate;
       deps.triggerSmoothFade?.(settings.current.volume);
-      await audio.current.play();
+      await playAudioWithTimeout(audio.current, valid);
       if (valid()) {
+        progressWatchRef.current = {
+          time: Number.isFinite(audio.current.currentTime) ? audio.current.currentTime : resume,
+          at: Date.now(),
+          seekAt: 0,
+          targetTime: null,
+        };
         if (!isMixed) scheduleSave(true);
         const fmRefillThreshold = id === 'qqmusic' ? 3 : 2;
         if (snapshot.type === 'fm' && snapshot.tracks.length - snapshot.index <= fmRefillThreshold && !fm.current[id]?.error) {
@@ -1149,6 +1295,303 @@ export function usePlayback({
     }
   };
 
+  const setStreamMessage = (id, text) => {
+    const deps = playbackDepsRef.current;
+    if (mixedQueueRef.current) deps.setCustomPlaylistNotice?.(text);
+    else update(id, { message: text });
+  };
+
+  const recoverCurrentStream = async ({
+    position,
+    autoplay = true,
+    reason = 'auto',
+    manual = false,
+  } = {}) => {
+    const current = songRef.current;
+    const a = audio.current;
+    if (!current || !a) return false;
+    if (pendingPlay.current) return false;
+    if (!manual && recoveringRef.current) return false;
+    const id = current.provider;
+    const w = workRef.current[id];
+    if (!w) return false;
+    if (id !== 'local' && (w.identityUnknown || current.accountId !== (w.profile?.userId || null))) {
+      return false;
+    }
+    if (!capabilities[id]?.resolvePlayback) return false;
+
+    const timings = getRecoveryTimings();
+    const trackKey = `${id}:${current.id}`;
+    const now = Date.now();
+    if (!manual) {
+      if (!canRecordAutoRecovery(recoveryTrackerRef.current, trackKey, now, timings)) {
+        streamBrokenRef.current = true;
+        setBuffering(false);
+        return false;
+      }
+      recordAutoRecovery(recoveryTrackerRef.current, trackKey, now, timings);
+    } else {
+      resetRecoveryTracker(recoveryTrackerRef.current, trackKey);
+      clearPendingSeek();
+    }
+
+    const token = playback.current.next();
+    const generation = identity.current[id].current();
+    const valid = () =>
+      playback.current.isCurrent(token) &&
+      identity.current[id].isCurrent(generation) &&
+      songRef.current === current;
+
+    recoveringRef.current = true;
+    if (autoplay) playWantedRef.current = true;
+    setBuffering(true);
+    const deps = playbackDepsRef.current;
+    deps.stopSmoothFade?.({ restoreVolume: false });
+
+    const rawPos = Number.isFinite(position)
+      ? position
+      : (progressWatchRef.current.targetTime ?? a.currentTime ?? 0);
+    const resumePos = Math.max(0, Number.isFinite(rawPos) ? rawPos : 0);
+    setStreamMessage(id, '音频流中断，正在重新连接…');
+
+    let trialBanner = '';
+    let seekApplied = false;
+    try {
+      const p = await getProvider(id);
+      if (!valid()) return true;
+      const resolved = await resolveTrackStream(p, id, current);
+      if (!valid()) return true;
+      trialBanner = resolved.trialBanner;
+      setTrackQuality(resolved.nextTrackQuality);
+
+      a.addEventListener(
+        'loadedmetadata',
+        () => {
+          if (!valid()) return;
+          if (resumePos > 0) {
+            try {
+              const clamped = clampResumePosition(resumePos, a.duration);
+              a.currentTime = clamped;
+              seekApplied = true;
+              syncLyric(clamped);
+            } catch {}
+          }
+        },
+        { once: true }
+      );
+      a.src = resolved.streamUrl;
+      a.load();
+      if (playbackRate !== 1) a.playbackRate = playbackRate;
+      syncLyric(resumePos);
+
+      if (autoplay) {
+        deps.triggerSmoothFade?.(settings.current.volume);
+        await playAudioWithTimeout(a, valid);
+        if (!valid()) return true;
+        if (resumePos > 0 && !seekApplied && a.readyState >= 1) {
+          try {
+            const clamped = clampResumePosition(resumePos, a.duration);
+            a.currentTime = clamped;
+            seekApplied = true;
+            syncLyric(clamped);
+          } catch {}
+        }
+      }
+      if (valid()) {
+        streamBrokenRef.current = false;
+        progressWatchRef.current = {
+          time: Number.isFinite(a.currentTime) ? a.currentTime : resumePos,
+          at: Date.now(),
+          seekAt: 0,
+          targetTime: null,
+        };
+        if (!autoplay) setBuffering(false);
+        setStreamMessage(id, trialBanner);
+      }
+    } catch (e) {
+      if (valid()) {
+        deps.stopSmoothFade?.();
+        if (isPlayInterruptedError(e)) {
+          setBuffering(false);
+          setPlaying(false);
+        } else {
+          streamBrokenRef.current = true;
+          setBuffering(false);
+          setPlaying(false);
+          setStreamMessage(
+            id,
+            mixedQueueRef.current
+              ? '音频加载失败，请点击播放重试或切下一首'
+              : reason === 'stalled'
+                ? '音频流长时间无响应，请点击播放重试或切下一首'
+                : '音频加载失败，请重试'
+          );
+          if (id === 'qqmusic') void deps.refreshQqDiagnostic?.();
+        }
+      }
+    } finally {
+      if (playback.current.isCurrent(token)) {
+        recoveringRef.current = false;
+      }
+    }
+    return true;
+  };
+
+  const commitPendingSeek = () => {
+    const target = pendingSeekTargetRef.current;
+    if (target == null) {
+      scheduleSave(true);
+      return;
+    }
+    clearPendingSeek();
+    const a = audio.current;
+    const current = songRef.current;
+    if (!a || !current) return;
+    const shouldPlay = playingRef.current || bufferingRef.current || playWantedRef.current || !a.paused;
+    void recoverCurrentStream({
+      position: target,
+      autoplay: shouldPlay,
+      reason: 'manual-seek',
+      manual: true,
+    });
+    scheduleSave(true);
+  };
+
+  const seekTo = (value, { commit = true } = {}) => {
+    const current = songRef.current;
+    if (!current) return;
+    if (
+      !mixedQueueRef.current &&
+      ((saved.current.resume && current.provider === 'netease') ||
+        (qqSaved.current.resume && current.provider === 'qqmusic') ||
+        (localSaved.current.resume && current.provider === 'local'))
+    ) {
+      if (!commit) {
+        const pending =
+          current.provider === 'netease'
+            ? saved.current.resume
+            : current.provider === 'qqmusic'
+              ? qqSaved.current.resume
+              : localSaved.current.resume;
+        pending.position = value;
+        setRestoredProgress(p => (p ? { ...p, position: value } : p));
+        scheduleSave();
+      }
+      return;
+    }
+    const a = audio.current;
+    if (!a) return;
+    const now = Date.now();
+    const broken =
+      isAudioStreamBroken(a, streamBrokenRef.current) ||
+      recoveringRef.current ||
+      (bufferingRef.current &&
+        a.readyState < 3 &&
+        progressWatchRef.current.at > 0 &&
+        now - progressWatchRef.current.at >= 2500);
+    if (broken) {
+      pendingSeekTargetRef.current = value;
+      progressWatchRef.current.targetTime = value;
+      syncLyric(value);
+      if (commit) {
+        clearPendingSeek();
+        const shouldPlay = playingRef.current || bufferingRef.current || playWantedRef.current || !a.paused;
+        void recoverCurrentStream({
+          position: value,
+          autoplay: shouldPlay,
+          reason: 'manual-seek',
+          manual: true,
+        });
+        scheduleSave();
+      } else {
+        if (pendingSeekTimerRef.current) clearTimeout(pendingSeekTimerRef.current);
+        const { seekDebounceMs } = getRecoveryTimings();
+        pendingSeekTimerRef.current = setTimeout(() => {
+          pendingSeekTimerRef.current = null;
+          const queued = pendingSeekTargetRef.current;
+          if (queued == null || songRef.current !== current) return;
+          pendingSeekTargetRef.current = null;
+          const curAudio = audio.current;
+          if (!curAudio) return;
+          const shouldPlay =
+            playingRef.current || bufferingRef.current || playWantedRef.current || !curAudio.paused;
+          void recoverCurrentStream({
+            position: queued,
+            autoplay: shouldPlay,
+            reason: 'manual-seek',
+            manual: true,
+          });
+        }, seekDebounceMs);
+        pendingSeekTimerRef.current?.unref?.();
+      }
+      return;
+    }
+
+    a.currentTime = value;
+    progressWatchRef.current.seekAt = now;
+    progressWatchRef.current.targetTime = value;
+    syncLyric(value);
+    if (commit) scheduleSave();
+  };
+
+  const noteAudioProgress = time => {
+    const t = Number.isFinite(time) ? time : 0;
+    const watch = progressWatchRef.current;
+    if (Math.abs(t - watch.time) >= 0.05) {
+      watch.time = t;
+      watch.at = Date.now();
+      watch.seekAt = 0;
+      watch.targetTime = null;
+      streamBrokenRef.current = false;
+    } else if (!watch.at) {
+      watch.at = Date.now();
+    }
+  };
+
+  const noteAudioPlaying = time => {
+    const t = Number.isFinite(time) ? time : 0;
+    streamBrokenRef.current = false;
+    playWantedRef.current = true;
+    progressWatchRef.current = { time: t, at: Date.now(), seekAt: 0, targetTime: null };
+  };
+
+  const noteAudioStallEvent = () => {
+    if (!progressWatchRef.current.at) {
+      progressWatchRef.current.at = Date.now();
+    }
+  };
+
+  const noteAudioSeeked = (time, readyAndPlaying) => {
+    const t = Number.isFinite(time) ? time : 0;
+    progressWatchRef.current.time = t;
+    progressWatchRef.current.at = Date.now();
+    if (readyAndPlaying) {
+      progressWatchRef.current.seekAt = 0;
+      progressWatchRef.current.targetTime = null;
+      streamBrokenRef.current = false;
+    }
+  };
+
+  const handleAudioError = a => {
+    if (pendingPlay.current) return false;
+    const current = songRef.current;
+    if (!current || !a?.getAttribute?.('src')) return false;
+    streamBrokenRef.current = true;
+    const wasActive = playingRef.current || bufferingRef.current || playWantedRef.current || !a.paused;
+    if (!wasActive) return false;
+    const pos = progressWatchRef.current.targetTime ?? a.currentTime;
+    const trackKey = `${current.provider}:${current.id}`;
+    const timings = getRecoveryTimings();
+    if (
+      !recoveringRef.current &&
+      canRecordAutoRecovery(recoveryTrackerRef.current, trackKey, Date.now(), timings)
+    ) {
+      void recoverCurrentStream({ position: pos, autoplay: true, reason: 'error', manual: false });
+      return true;
+    }
+    return false;
+  };
+
   const advanceQueue = (queue, delta, automatic = false, startIndex) => {
     const mode = queueMode(settings.current.mode, queue);
     const round = { providers: new Set(queue.tracks.map(track => track.provider)) };
@@ -1260,9 +1703,19 @@ export function usePlayback({
     const current = songRef.current;
     if (!current) return;
     const deps = playbackDepsRef.current;
-    if (!audio.current.paused) {
+    const a = audio.current;
+    if (!a.paused || recoveringRef.current) {
+      playWantedRef.current = false;
+      clearPendingSeek();
+      clearPlayTimeout();
+      if (recoveringRef.current) {
+        playback.current.next();
+        recoveringRef.current = false;
+        setBuffering(false);
+        setPlaying(false);
+      }
       deps.stopSmoothFade?.();
-      audio.current.pause();
+      a.pause();
       return;
     }
     if (
@@ -1270,16 +1723,22 @@ export function usePlayback({
         ((saved.current.resume && current.provider === 'netease') ||
           (qqSaved.current.resume && current.provider === 'qqmusic') ||
           (localSaved.current.resume && current.provider === 'local'))) ||
-      !audio.current.getAttribute('src')
+      !a.getAttribute('src')
     ) {
       if (pendingPlay.current) return;
       const q = mixedQueueRef.current || workRef.current[current.provider].queue;
       if (q) play(current, q);
       return;
     }
+    if (isAudioStreamBroken(a, streamBrokenRef.current)) {
+      if (pendingPlay.current) return;
+      const pos = progressWatchRef.current.targetTime ?? a.currentTime;
+      void recoverCurrentStream({ position: pos, autoplay: true, reason: 'manual-play', manual: true });
+      return;
+    }
+    playWantedRef.current = true;
     deps.triggerSmoothFade?.(settings.current.volume);
-    audio.current
-      .play()
+    playAudioWithTimeout(a, () => songRef.current === current)
       .then(() => {
         if (
           songRef.current === current &&
@@ -1295,7 +1754,18 @@ export function usePlayback({
           setBuffering(false);
           return;
         }
-        update(current.provider, { message: '播放失败：' + errorText(e) });
+        streamBrokenRef.current = true;
+        const pos = progressWatchRef.current.targetTime ?? a.currentTime;
+        void recoverCurrentStream({
+          position: pos,
+          autoplay: true,
+          reason: 'play-error',
+          manual: true,
+        }).then(handled => {
+          if (!handled && songRef.current === current) {
+            update(current.provider, { message: '播放失败：' + errorText(e) });
+          }
+        });
       });
   };
 
@@ -1339,6 +1809,8 @@ export function usePlayback({
       next = { ...q, tracks, index };
     }
     if (removesCurrent) {
+      playWantedRef.current = false;
+      resetPlaybackWatch('', 0);
       listening.current.settle();
       listening.current.clear();
       audio.current.pause();
@@ -1397,6 +1869,8 @@ export function usePlayback({
       next = { ...mq, tracks, index };
     }
     if (removesCurrent) {
+      playWantedRef.current = false;
+      resetPlaybackWatch('', 0);
       playbackDepsRef.current.stopSmoothFade?.();
       listening.current.settle();
       listening.current.clear();
@@ -1467,8 +1941,52 @@ export function usePlayback({
     return () => {
       window.removeEventListener('pagehide', flush);
       cancelPlaylistFill();
+      clearPendingSeek();
+      clearPlayTimeout();
     };
   }, []);
+
+  // 播放卡死看门狗：检测到长时间进度停滞或拖动缓冲卡住时自动重新解析音频流并从断点续播
+  useEffect(() => {
+    if (!song || (!playing && !buffering)) return undefined;
+    const { intervalMs, stallTimeoutMs, seekStallTimeoutMs } = getRecoveryTimings();
+    const timer = setInterval(() => {
+      const a = audio.current;
+      const curSong = songRef.current;
+      if (!a || !curSong || a.paused || a.ended || pendingPlay.current || recoveringRef.current) return;
+      const watch = progressWatchRef.current;
+      const triggered = shouldTriggerStallRecovery({
+        paused: a.paused,
+        ended: a.ended,
+        seeking: a.seeking,
+        buffering: bufferingRef.current,
+        readyState: a.readyState,
+        currentTime: a.currentTime,
+        lastTime: watch.time,
+        lastProgressAt: watch.at,
+        seekAt: watch.seekAt,
+        now: Date.now(),
+        stallTimeoutMs,
+        seekStallTimeoutMs,
+      });
+      if (!triggered) return;
+      streamBrokenRef.current = true;
+      const resumeAt = watch.targetTime ?? a.currentTime;
+      void recoverCurrentStream({
+        position: resumeAt,
+        autoplay: true,
+        reason: 'stalled',
+        manual: false,
+      }).then(handled => {
+        if (!handled && songRef.current === curSong && !pendingPlay.current) {
+          setBuffering(false);
+          setStreamMessage(curSong.provider, '音频流长时间无响应，请点击播放重试或切下一首');
+        }
+      });
+    }, intervalMs);
+    timer?.unref?.();
+    return () => clearInterval(timer);
+  }, [playing, buffering, song]);
 
   // Wake on the next lyric boundary, rechecking the media clock after stalls and seeks.
   useEffect(() => {
@@ -1564,6 +2082,7 @@ export function usePlayback({
     setShowQueue,
     confirmClear,
     setConfirmClear,
+    playWantedRef,
     syncLyric,
     replaceLyrics,
     loadLyricsFor,
@@ -1578,6 +2097,14 @@ export function usePlayback({
     cancelPlaylistFill,
     skipTrack,
     togglePlayback,
+    seekTo,
+    commitPendingSeek,
+    recoverCurrentStream,
+    noteAudioProgress,
+    noteAudioPlaying,
+    noteAudioStallEvent,
+    noteAudioSeeked,
+    handleAudioError,
     adjustVolume,
     cycleMode,
     editQueue,

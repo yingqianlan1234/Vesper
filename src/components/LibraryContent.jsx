@@ -2,6 +2,7 @@ import React, { memo, useSyncExternalStore } from 'react';
 import { artist, album, time, lyricalLines } from '../utils/format.js';
 import { PlaylistCover, SongArtwork, SourceTag, InlineNotice } from './Artwork.jsx';
 import { Icon } from './Icons.jsx';
+import { SearchBox } from './SearchBox.jsx';
 import { customTrackKey } from '../custom-playlists.js';
 
 const noopSubscribe = () => () => {};
@@ -436,6 +437,16 @@ export const EmptyState = memo(function EmptyState({
   searchHistory,
   onPickHistory,
   onClearHistory,
+  isSearchFocused = false,
+  onFocusSearch,
+  onCloseSearch,
+  suggestItems = [],
+  suggestLoading = false,
+  suggestActiveIndex = -1,
+  setSuggestActiveIndex,
+  onSelectSuggestion,
+  onSearchCompositionStart,
+  onSearchCompositionEnd,
 }) {
   const cards = Array.isArray(lists) ? lists : [];
   const metaOf = l => {
@@ -471,19 +482,26 @@ export const EmptyState = memo(function EmptyState({
                   : '搜索歌曲或歌手，选一首开始今晚的波段。'}
         </p>
 
-        <form className="empty-search" onSubmit={search}>
-          <Icon name="search" className="nr-icon nr-search-ico" />
-          <input
-            ref={searchInput}
-            value={query}
-            onChange={e => setQuery(e.target.value)}
-            placeholder="搜索歌曲、歌手"
-            aria-label="搜索歌曲、歌手"
-          />
-          <button type="submit" aria-label="搜索">
-            搜索
-          </button>
-        </form>
+        <SearchBox
+          variant="empty"
+          activeProvider={activeProvider}
+          query={query}
+          setQuery={setQuery}
+          inputRef={searchInput}
+          onSubmit={search}
+          isFocused={isSearchFocused}
+          onFocusSearch={onFocusSearch}
+          onCloseSearch={onCloseSearch}
+          suggestItems={suggestItems}
+          suggestLoading={suggestLoading}
+          activeIndex={suggestActiveIndex}
+          setActiveIndex={setSuggestActiveIndex}
+          onSelectSuggestion={onSelectSuggestion}
+          onCompositionStart={onSearchCompositionStart}
+          onCompositionEnd={onSearchCompositionEnd}
+          onClearHistory={onClearHistory}
+          hasHistory={Array.isArray(searchHistory) && searchHistory.length > 0}
+        />
 
         {Array.isArray(searchHistory) && searchHistory.length > 0 && (
           <div className="nr-history-row" aria-label="最近搜索">

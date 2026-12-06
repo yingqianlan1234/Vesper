@@ -407,7 +407,9 @@ async fn qq_search(query: String, page: u32, page_size: u32) -> Result<Value> {
 }
 #[tauri::command]
 async fn qq_search_suggest(query: String) -> Result<Value> {
-    qq_search_candidate::suggest(&query).await.map_err(qq_search_error)
+    qq_search_candidate::suggest(&query)
+        .await
+        .map_err(qq_search_error)
 }
 fn qq_search_error(e: qq_search_candidate::SearchError) -> Error {
     let (kind, message) = qq_search_candidate::error_message(e);
@@ -433,8 +435,14 @@ async fn netease_search_suggest(app: State<'_, App>, query: String) -> Result<Va
         return Err(err("validation", "搜索关键词无效"));
     }
     let raw = app
-        .request("search/suggest/web", json!({"s": trimmed}), app.cookie()?.as_deref(), false)
-        .await?.0;
+        .request(
+            "search/suggest/web",
+            json!({"s": trimmed}),
+            app.cookie()?.as_deref(),
+            false,
+        )
+        .await?
+        .0;
     Ok(parse_netease_suggest(&raw))
 }
 
@@ -447,42 +455,64 @@ fn suggest_items(
     let mut items = Vec::new();
     let mut seen = std::collections::HashSet::new();
     for &(path, kind, limit) in groups {
-        let Some(rows) = raw.pointer(path).and_then(Value::as_array) else { continue };
-        items.extend(rows.iter().filter_map(|row| {
-            let text = row["name"].as_str()?.trim();
-            if text.is_empty() {
-                return None;
-            }
-            let (sub, query) = details(kind, row, text);
-            seen.insert(query.to_lowercase()).then(|| json!({
-                "kind": kind, "text": text, "sub": sub, "query": query
-            }))
-        }).take(limit));
+        let Some(rows) = raw.pointer(path).and_then(Value::as_array) else {
+            continue;
+        };
+        items.extend(
+            rows.iter()
+                .filter_map(|row| {
+                    let text = row["name"].as_str()?.trim();
+                    if text.is_empty() {
+                        return None;
+                    }
+                    let (sub, query) = details(kind, row, text);
+                    seen.insert(query.to_lowercase()).then(|| {
+                        json!({
+                            "kind": kind, "text": text, "sub": sub, "query": query
+                        })
+                    })
+                })
+                .take(limit),
+        );
     }
     json!({"items": items})
 }
 
 fn parse_netease_suggest(raw: &Value) -> Value {
-    suggest_items(raw, &[
-        ("/result/songs", "song", 4),
-        ("/result/artists", "artist", 2),
-        ("/result/albums", "album", 1),
-        ("/result/playlists", "playlist", 1),
-    ], |kind, row, name| {
-        let sub = match kind {
-            "song" => {
-                let artists: Vec<_> = row["artists"].as_array().into_iter().flatten()
-                    .filter_map(|artist| artist["name"].as_str().map(str::trim))
-                    .filter(|name| !name.is_empty()).collect();
-                let query = artists.first().map_or_else(|| name.to_owned(), |a| format!("{name} {a}"));
-                return (artists.join("/"), query);
-            }
-            "artist" => "歌手",
-            "album" => row["artist"]["name"].as_str().map(str::trim).filter(|s| !s.is_empty()).unwrap_or("专辑"),
-            _ => "歌单",
-        };
-        (sub.to_owned(), name.to_owned())
-    })
+    suggest_items(
+        raw,
+        &[
+            ("/result/songs", "song", 4),
+            ("/result/artists", "artist", 2),
+            ("/result/albums", "album", 1),
+            ("/result/playlists", "playlist", 1),
+        ],
+        |kind, row, name| {
+            let sub = match kind {
+                "song" => {
+                    let artists: Vec<_> = row["artists"]
+                        .as_array()
+                        .into_iter()
+                        .flatten()
+                        .filter_map(|artist| artist["name"].as_str().map(str::trim))
+                        .filter(|name| !name.is_empty())
+                        .collect();
+                    let query = artists
+                        .first()
+                        .map_or_else(|| name.to_owned(), |a| format!("{name} {a}"));
+                    return (artists.join("/"), query);
+                }
+                "artist" => "歌手",
+                "album" => row["artist"]["name"]
+                    .as_str()
+                    .map(str::trim)
+                    .filter(|s| !s.is_empty())
+                    .unwrap_or("专辑"),
+                _ => "歌单",
+            };
+            (sub.to_owned(), name.to_owned())
+        },
+    )
 }
 
 fn netease_search_payload(
@@ -1087,17 +1117,26 @@ mod tests {
             "playlists":[{"name":"H"},{"name":"extra"}]
         }});
         let expected = [
-            ("song","A","One/Two","A One"), ("song","B","","B"),
-            ("song","C","","C"), ("song","D","","D"),
-            ("artist","E","歌手","E"), ("artist","F","歌手","F"),
-            ("album","G","Three","G"), ("playlist","H","歌单","H")
-        ].map(|(kind,text,sub,query)| json!({ "kind":kind,"text":text,"sub":sub,"query":query }));
+            ("song", "A", "One/Two", "A One"),
+            ("song", "B", "", "B"),
+            ("song", "C", "", "C"),
+            ("song", "D", "", "D"),
+            ("artist", "E", "歌手", "E"),
+            ("artist", "F", "歌手", "F"),
+            ("album", "G", "Three", "G"),
+            ("playlist", "H", "歌单", "H"),
+        ]
+        .map(|(kind, text, sub, query)| json!({ "kind":kind,"text":text,"sub":sub,"query":query }));
         assert_eq!(parse_netease_suggest(&raw), json!({"items":expected}));
     }
 
     #[test]
     fn netease_suggest_handles_empty_results_and_missing_artist() {
-        for raw in [Value::Null, json!({"result":{}}), json!({"result":{"songs":[{},{"name":" "}]}})] {
+        for raw in [
+            Value::Null,
+            json!({"result":{}}),
+            json!({"result":{"songs":[{},{"name":" "}]}}),
+        ] {
             assert_eq!(parse_netease_suggest(&raw), json!({"items":[]}));
         }
         let album = parse_netease_suggest(&json!({"result":{"albums":[{"name":"G"}]}}));

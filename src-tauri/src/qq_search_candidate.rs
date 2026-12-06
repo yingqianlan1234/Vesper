@@ -58,8 +58,11 @@ pub(crate) async fn suggest(query: &str) -> Result<Value, SearchError> {
     if trimmed.is_empty() || trimmed.chars().count() > 100 {
         return Err(SearchError::InvalidInput);
     }
-    let request = isolated_get(SUGGEST_URL, Duration::from_secs(6))?
-        .query(&[("is_xml", "0"), ("format", "json"), ("key", trimmed)]);
+    let request = isolated_get(SUGGEST_URL, Duration::from_secs(6))?.query(&[
+        ("is_xml", "0"),
+        ("format", "json"),
+        ("key", trimmed),
+    ]);
     let (_, body) = read_body(request, 256 * 1024).await?;
     let raw = serde_json::from_slice(&body).map_err(|_| SearchError::InvalidResponse)?;
     parse_suggest(&raw)
@@ -67,24 +70,28 @@ pub(crate) async fn suggest(query: &str) -> Result<Value, SearchError> {
 
 pub(crate) fn parse_suggest(raw: &Value) -> Result<Value, SearchError> {
     check_code(raw)?;
-    Ok(crate::suggest_items(raw, &[
-        ("/data/song/itemlist", "song", 4),
-        ("/data/singer/itemlist", "artist", 2),
-        ("/data/album/itemlist", "album", 2),
-    ], |kind, row, name| {
-        let singer = row["singer"].as_str().unwrap_or("").trim();
-        let sub = match kind {
-            "artist" => "歌手",
-            "album" if singer.is_empty() => "专辑",
-            _ => singer,
-        };
-        let query = if kind == "song" && !singer.is_empty() {
-            format!("{name} {singer}")
-        } else {
-            name.to_owned()
-        };
-        (sub.to_owned(), query)
-    }))
+    Ok(crate::suggest_items(
+        raw,
+        &[
+            ("/data/song/itemlist", "song", 4),
+            ("/data/singer/itemlist", "artist", 2),
+            ("/data/album/itemlist", "album", 2),
+        ],
+        |kind, row, name| {
+            let singer = row["singer"].as_str().unwrap_or("").trim();
+            let sub = match kind {
+                "artist" => "歌手",
+                "album" if singer.is_empty() => "专辑",
+                _ => singer,
+            };
+            let query = if kind == "song" && !singer.is_empty() {
+                format!("{name} {singer}")
+            } else {
+                name.to_owned()
+            };
+            (sub.to_owned(), query)
+        },
+    ))
 }
 
 fn isolated_get(url: &str, timeout: Duration) -> Result<reqwest::RequestBuilder, SearchError> {
@@ -95,20 +102,22 @@ fn isolated_get(url: &str, timeout: Duration) -> Result<reqwest::RequestBuilder,
         .retry(reqwest::retry::never())
         .build()
         .map_err(|_| SearchError::Network)?;
-    Ok(client.get(url).header(reqwest::header::REFERER, "https://y.qq.com/"))
+    Ok(client
+        .get(url)
+        .header(reqwest::header::REFERER, "https://y.qq.com/"))
 }
 
-async fn read_body(request: reqwest::RequestBuilder, max_bytes: usize) -> Result<(u16, Vec<u8>), SearchError> {
-    let mut response = request
-        .send()
-        .await
-        .map_err(|e| {
-            if e.is_timeout() {
-                SearchError::Timeout
-            } else {
-                SearchError::Network
-            }
-        })?;
+async fn read_body(
+    request: reqwest::RequestBuilder,
+    max_bytes: usize,
+) -> Result<(u16, Vec<u8>), SearchError> {
+    let mut response = request.send().await.map_err(|e| {
+        if e.is_timeout() {
+            SearchError::Timeout
+        } else {
+            SearchError::Network
+        }
+    })?;
     let status = response.status().as_u16();
     if !(200..300).contains(&status) {
         return Err(SearchError::Http(status));
@@ -194,18 +203,26 @@ mod tests {
             "album":{"itemlist":[{"name":"G","singer":"Two"},{"name":"H"},{"name":"extra"}]}
         }});
         let expected = [
-            ("song","A","One","A One"), ("song","B","","B"),
-            ("song","C","","C"), ("song","D","","D"),
-            ("artist","E","歌手","E"), ("artist","F","歌手","F"),
-            ("album","G","Two","G"), ("album","H","专辑","H")
-        ].map(|(kind,text,sub,query)| json!({ "kind":kind,"text":text,"sub":sub,"query":query }));
+            ("song", "A", "One", "A One"),
+            ("song", "B", "", "B"),
+            ("song", "C", "", "C"),
+            ("song", "D", "", "D"),
+            ("artist", "E", "歌手", "E"),
+            ("artist", "F", "歌手", "F"),
+            ("album", "G", "Two", "G"),
+            ("album", "H", "专辑", "H"),
+        ]
+        .map(|(kind, text, sub, query)| json!({ "kind":kind,"text":text,"sub":sub,"query":query }));
         assert_eq!(parse_suggest(&raw), Ok(json!({"items":expected})));
     }
 
     #[test]
     fn suggest_checks_business_code_and_handles_empty_results() {
         assert_eq!(parse_suggest(&json!({})), Err(SearchError::InvalidResponse));
-        assert_eq!(parse_suggest(&json!({"code":4})), Err(SearchError::Business(4)));
+        assert_eq!(
+            parse_suggest(&json!({"code":4})),
+            Err(SearchError::Business(4))
+        );
         assert_eq!(parse_suggest(&json!({"code":0})), Ok(json!({"items":[]})));
     }
 

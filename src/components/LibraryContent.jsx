@@ -1,4 +1,4 @@
-import React, { memo, useSyncExternalStore } from 'react';
+import React, { memo, useMemo, useSyncExternalStore } from 'react';
 import { artist, album, time, lyricalLines } from '../utils/format.js';
 import { PlaylistCover, SongArtwork, SourceTag, InlineNotice } from './Artwork.jsx';
 import { Icon } from './Icons.jsx';
@@ -35,84 +35,44 @@ export const SearchCategoryBar = memo(function SearchCategoryBar({ searchType, d
 });
 
 export const SearchCategoryResults = memo(function SearchCategoryResults({ searchType, items, onOpenPlaylist, onSearchKeyword }) {
-  if (searchType === 1000) {
-    return (
-      <div className="lw-card-grid nr-search-grid">
-        {items.map(pl => (
-          <button
-            key={pl.id}
-            type="button"
-            className="lw-card"
-            title={pl.name}
-            aria-label={`打开歌单：${pl.name}`}
-            onClick={() => onOpenPlaylist(pl)}
-          >
-            <span className="lw-card-cover">
-              <PlaylistCover className="lw-card-img" url={pl.coverImgUrl} />
-              <span className="lw-card-play" aria-hidden="true">
-                <Icon name="next" />
-              </span>
-            </span>
-            <b className="lw-card-name">{pl.name}</b>
-            <small className="lw-card-meta">
-              {[pl.creator?.nickname || '未知创建者', pl.trackCount != null ? `${pl.trackCount} 首` : '']
-                .filter(Boolean)
-                .join(' · ')}
-            </small>
-          </button>
-        ))}
-      </div>
-    );
-  }
-
-  if (searchType === 10) {
-    return (
-      <div className="lw-card-grid nr-search-grid">
-        {items.map(al => {
-          const who = al.artist?.name || (al.artists || []).map(a => a.name).join(' / ');
-          return (
-            <button
-              key={al.id}
-              type="button"
-              className="lw-card"
-              title={al.name}
-              aria-label={`搜索专辑：${al.name}`}
-              onClick={() => onSearchKeyword(al.name)}
-            >
-              <span className="lw-card-cover">
-                <PlaylistCover className="lw-card-img" url={al.picUrl} />
-              </span>
-              <b className="lw-card-name">{al.name}</b>
-              <small className="lw-card-meta">
-                {[who || '未知歌手', al.size != null ? `${al.size} 首` : ''].filter(Boolean).join(' · ')}
-              </small>
-            </button>
-          );
-        })}
-      </div>
-    );
-  }
-
+  const isPlaylist = searchType === 1000;
+  const isAlbum = searchType === 10;
+  const isArtist = !isPlaylist && !isAlbum;
+  const action = isPlaylist ? '打开歌单' : isAlbum ? '搜索专辑' : '搜索歌手';
   return (
-    <div className="lw-card-grid nr-artist-grid">
-      {items.map(ar => (
-        <button
-          key={ar.id}
-          type="button"
-          className="lw-card nr-artist-card"
-          title={ar.name}
-          aria-label={`搜索歌手：${ar.name}`}
-          onClick={() => onSearchKeyword(ar.name)}
-        >
-          <span className="lw-card-cover nr-artist-cover">
-            <PlaylistCover className="lw-card-img" url={ar.img1v1Url || ar.picUrl} />
-          </span>
-          <b className="lw-card-name">{ar.name}</b>
-          <small className="lw-card-meta">
-            {ar.albumSize != null ? `${ar.albumSize} 张专辑` : '网易云歌手'}
-          </small>
-        </button>
-      ))}
+    <div className={`lw-card-grid ${isArtist ? 'nr-artist-grid' : 'nr-search-grid'}`}>
+      {items.map(item => {
+        const cover = isPlaylist ? item.coverImgUrl : (isArtist && item.img1v1Url) || item.picUrl;
+        let meta;
+        if (isArtist) {
+          meta = item.albumSize != null ? `${item.albumSize} 张专辑` : '网易云歌手';
+        } else {
+          const count = isPlaylist ? item.trackCount : item.size;
+          const credit = isPlaylist
+            ? item.creator?.nickname || '未知创建者'
+            : item.artist?.name || (item.artists || []).map(a => a.name).join(' / ') || '未知歌手';
+          meta = count != null ? `${credit} · ${count} 首` : credit;
+        }
+        return (
+          <button
+            key={item.id}
+            type="button"
+            className={'lw-card' + (isArtist ? ' nr-artist-card' : '')}
+            title={item.name}
+            aria-label={`${action}：${item.name}`}
+            onClick={() => (isPlaylist ? onOpenPlaylist(item) : onSearchKeyword(item.name))}
+          >
+            <span className={'lw-card-cover' + (isArtist ? ' nr-artist-cover' : '')}>
+              <PlaylistCover className="lw-card-img" url={cover} />
+              {isPlaylist && (
+                <span className="lw-card-play" aria-hidden="true"><Icon name="next" /></span>
+              )}
+            </span>
+            <b className="lw-card-name">{item.name}</b>
+            <small className="lw-card-meta">{meta}</small>
+          </button>
+        );
+      })}
     </div>
   );
 });
@@ -158,6 +118,8 @@ export const SongList = memo(function SongList({
         <span>时长</span>
       </div>
       {visibleSongs.map((s, i) => {
+        const artistName = artist(s);
+        const albumName = album(s).name;
         const isPlayingRow =
           song?.id === s.id && song?.provider === s.provider && song?.accountId === s.accountId;
         const isPickedRow =
@@ -244,14 +206,14 @@ export const SongList = memo(function SongList({
                       </span>
                     )}
                   </span>
-                  <small title={artist(s)}>{artist(s)}</small>
+                  <small title={artistName}>{artistName}</small>
                 </span>
               </span>
-              <span className="nr-col-artist" title={artist(s)}>
-                {artist(s)}
+              <span className="nr-col-artist" title={artistName}>
+                {artistName}
               </span>
-              <span className="nr-col-album" title={album(s).name}>
-                {album(s).name}
+              <span className="nr-col-album" title={albumName}>
+                {albumName}
               </span>
               <span className="nr-col-dur">
                 {s.duration || s.dt ? time((s.duration || s.dt) / 1000) : '—'}
@@ -603,12 +565,12 @@ export const NowPanel = memo(function NowPanel({
     lyricIndexStore ? lyricIndexStore.subscribe : noopSubscribe,
     lyricIndexStore ? lyricIndexStore.getSnapshot : fallbackLyricSnapshot
   );
+  const lwLyrics = useMemo(() => lyricalLines(lyrics), [lyrics]);
   const previewLines = (() => {
     if (!lyricIndexStore || !Array.isArray(lyrics)) {
       return Array.isArray(lwPreview) ? lwPreview : [];
     }
     const line = lyrics[storeIndex];
-    const lwLyrics = lyricalLines(lyrics);
     const lwCur = lwLyrics.findIndex(l => line && l.at >= line.at);
     return lwCur >= 0 ? lwLyrics.slice(lwCur, lwCur + 2) : lwLyrics.slice(0, 2);
   })();

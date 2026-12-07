@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
-import { artist, normalizeLocalTrack } from '../utils/format.js';
+import { normalizeLocalTrack } from '../utils/format.js';
 import { clearLocalCoverCache, setLocalCoverFetcher } from '../local-cover-cache.js';
 
 /**
@@ -30,6 +30,7 @@ export function useLocalLibrary({
   const [localTruncated, setLocalTruncated] = useState(false);
   const [localUnavailableIds, setLocalUnavailableIds] = useState([]);
   const [localBusy, setLocalBusy] = useState(false);
+  const [tracksById] = useState(() => new Map());
   const localTracksRef = useRef([]);
   const localInitRef = useRef({ started: false, ready: false });
 
@@ -50,61 +51,51 @@ export function useLocalLibrary({
     term = workRef.current.local.query,
     extraPatch = {}
   ) => {
-    const clean = String(term || '').trim().toLowerCase();
-    const visible = allTracks.filter(t => {
-      if (folderId && t.folderId !== folderId) return false;
-      if (!clean) return true;
-      const hay = [t.name, artist(t), t.album?.name].filter(Boolean).join(' ').toLowerCase();
-      return hay.includes(clean);
-    });
+    const searchQuery = String(term || '').trim();
+    const clean = searchQuery.toLowerCase();
+    const visible = allTracks.filter(track =>
+      (!folderId || track.folderId === folderId) && (!clean || (track.searchText || '').includes(clean))
+    );
     const folderObj = folderId ? localFoldersRef.current.find(f => f.id === folderId) : null;
     update('local', {
       songs: visible,
       query: term ?? '',
-      searchQuery: String(term || '').trim(),
+      searchQuery,
       title: folderObj ? folderObj.name : '全部本地歌曲',
       ...extraPatch,
     });
   };
 
-  const loadLocalTracksPage = async ({ offset = 0, limit = 100, append = false } = {}) => {
-    const page = await local.getTracks({ offset, limit });
-    const items = Array.isArray(page?.tracks)
-      ? page.tracks.map(normalizeLocalTrack).filter(Boolean)
-      : [];
-    let merged;
-    if (append) {
-      const seen = new Set(localTracksRef.current.map(t => t.id));
-      merged = [...localTracksRef.current, ...items.filter(t => !seen.has(t.id))];
-    } else {
-      merged = items;
-    }
-    localTracksRef.current = merged;
-    setLocalTotal(Number(page?.total) || merged.length);
-    setLocalHasMore(Boolean(page?.hasMore));
-    applyLocalView(merged, localActiveFolderRef.current, workRef.current.local.query);
-    return { page, merged };
+  const publishLocalTracks = extraPatch => {
+    localTracksRef.current = [...tracksById.values()];
+    applyLocalView(localTracksRef.current, undefined, undefined, extraPatch);
   };
 
-  const restoreLocalQueue = async () => {
+  const loadLocalTracksPage = async (offset = 0, limit = 100) => {
+    const page = await local.getTracks({ offset, limit });
+    if (offset === 0) tracksById.clear();
+    const items = Array.isArray(page?.tracks) ? page.tracks : [];
+    for (const raw of items) {
+      const track = normalizeLocalTrack(raw);
+      if (track && !tracksById.has(track.id)) tracksById.set(track.id, track);
+    }
+    const hasMore = Boolean(page?.hasMore && tracksById.size > offset);
+    setLocalTotal(Number(page?.total) || tracksById.size);
+    setLocalHasMore(hasMore);
+    return hasMore;
+  };
+
+  const restoreLocalQueue = async hasMore => {
     if (!capabilities?.local?.persistQueue || !local?.getQueue) return;
+    const initialSize = tracksById.size;
     try {
       const savedQueue = await local.getQueue();
       const ids = Array.isArray(savedQueue?.ids) ? savedQueue.ids.map(String) : [];
       if (!ids.length) return;
-      const missing = () => ids.some(id => !localTracksRef.current.some(t => t.id === id));
-      let hasMore = true;
-      while (missing() && hasMore) {
-        const res = await loadLocalTracksPage({
-          offset: localTracksRef.current.length,
-          limit: 200,
-          append: true,
-        });
-        hasMore = Boolean(res.page?.hasMore);
-        if (!res.page?.tracks?.length) break;
+      while (hasMore && ids.some(id => !tracksById.has(id))) {
+        hasMore = await loadLocalTracksPage(tracksById.size, 200);
       }
-      const byId = new Map(localTracksRef.current.map(t => [t.id, t]));
-      const tracks = ids.map(id => byId.get(id)).filter(Boolean);
+      const tracks = ids.map(id => tracksById.get(id)).filter(Boolean);
       if (!tracks.length) return;
       const savedIdx = Number.isInteger(savedQueue?.index) ? savedQueue.index : 0;
       const index = Math.max(0, Math.min(savedIdx, tracks.length - 1));
@@ -139,10 +130,14 @@ export function useLocalLibrary({
         }
         update('local', { message: '已恢复本地播放进度，点击播放继续' });
       }
-    } catch {}
+    } catch {
+      // 仍可浏览恢复过程中读取到的曲目。
+    } finally {
+      if (tracksById.size !== initialSize) publishLocalTracks();
+    }
   };
 
-  const scanAndReloadLocal = async ({ messageOverride = '' } = {}) => {
+  const scanAndReloadLocal = async () => {
     const scanRes = await local.scan();
     clearLocalCoverCache();
     setLocalTruncated(Boolean(scanRes?.truncated));
@@ -150,19 +145,17 @@ export function useLocalLibrary({
       ? scanRes.unavailableFolderIds
       : [];
     setLocalUnavailableIds(unavailable);
-    await loadLocalTracksPage({ offset: 0, limit: 100, append: false });
-    let statusMsg = messageOverride;
-    if (!statusMsg) {
-      if (unavailable.length && scanRes?.truncated) {
-        statusMsg = '部分文件夹暂不可用，且本地曲库已达到 5,000 首上限';
-      } else if (unavailable.length) {
-        statusMsg = `有 ${unavailable.length} 个本地文件夹暂不可用，请检查磁盘或路径`;
-      } else if (scanRes?.truncated) {
-        statusMsg = '本地曲库已达到 5,000 首扫描上限，其余文件未计入';
-      }
+    const hasMore = await loadLocalTracksPage();
+    let message = '';
+    if (unavailable.length && scanRes?.truncated) {
+      message = '部分文件夹暂不可用，且本地曲库已达到 5,000 首上限';
+    } else if (unavailable.length) {
+      message = `有 ${unavailable.length} 个本地文件夹暂不可用，请检查磁盘或路径`;
+    } else if (scanRes?.truncated) {
+      message = '本地曲库已达到 5,000 首扫描上限，其余文件未计入';
     }
-    update('local', { message: statusMsg });
-    return scanRes;
+    publishLocalTracks({ message });
+    return hasMore;
   };
 
   const initLocalLibrary = async () => {
@@ -174,9 +167,9 @@ export function useLocalLibrary({
       localFoldersRef.current = folders;
       setLocalFolders(folders);
       if (folders.length > 0) {
-        await scanAndReloadLocal();
-        await restoreLocalQueue();
+        await restoreLocalQueue(await scanAndReloadLocal());
       } else {
+        tracksById.clear();
         localTracksRef.current = [];
         setLocalTotal(0);
         setLocalHasMore(false);
@@ -226,6 +219,7 @@ export function useLocalLibrary({
       if (folders.length > 0) {
         await scanAndReloadLocal();
       } else {
+        tracksById.clear();
         localTracksRef.current = [];
         setLocalTotal(0);
         setLocalHasMore(false);
@@ -252,21 +246,18 @@ export function useLocalLibrary({
     }
   };
 
-  const selectLocalFolder = folderId => {
+  const selectLocalFolder = (folderId, term) => {
     localActiveFolderRef.current = folderId;
     setLocalActiveFolderId(folderId);
-    applyLocalView(localTracksRef.current, folderId, workRef.current.local.query);
+    applyLocalView(localTracksRef.current, folderId, term);
   };
 
   const loadMoreLocalTracks = async () => {
     if (!canLocalLibrary || localBusy || !localHasMore) return;
     setLocalBusy(true);
     try {
-      await loadLocalTracksPage({
-        offset: localTracksRef.current.length,
-        limit: 100,
-        append: true,
-      });
+      await loadLocalTracksPage(tracksById.size);
+      publishLocalTracks();
     } catch (e) {
       update('local', { message: errorText(e) });
     } finally {

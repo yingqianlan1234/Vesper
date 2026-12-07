@@ -1,5 +1,5 @@
 import { makeFmState } from './playback-state.js';
-import React, { Suspense, lazy, useEffect, useRef, useState } from 'react';
+import React, { Suspense, lazy, useEffect, useMemo, useRef, useState } from 'react';
 import * as defaultProviders from './providers.js';
 import { ListeningTracker as DefaultListeningTracker } from './listening.js';
 import {
@@ -894,8 +894,11 @@ export function App({
   const neteaseSignedIn = !!(
     workspaces.netease.profile?.userId && !workspaces.netease.identityUnknown
   );
-  const ownedPlaylists = workspaces.netease.lists.filter(l =>
-    isOwnedPlaylist(l, workspaces.netease.profile?.userId)
+  const neteaseLists = workspaces.netease.lists;
+  const neteaseUser = workspaces.netease.profile?.userId;
+  const ownedPlaylists = useMemo(
+    () => neteaseLists.filter(list => isOwnedPlaylist(list, neteaseUser)),
+    [neteaseLists, neteaseUser]
   );
   const canRemoveFromPlaylist =
     activeProvider === 'netease' &&
@@ -1093,8 +1096,7 @@ export function App({
           setConfirmDeleteCustom(false);
           if (view !== 'library') setView('library');
           if (activeProvider === 'local') {
-            selectLocalFolder(null);
-            applyLocalView(localTracksRef.current, null, '');
+            selectLocalFolder(null, '');
             return;
           }
           recommendationPending.current = false;
@@ -1920,7 +1922,8 @@ export function App({
         onTimeUpdate={e => {
           const a = e.currentTarget;
           noteAudioProgress(a.currentTime);
-          if (['netease', 'qqmusic', 'local'].includes(songRef.current?.provider)) scheduleSave();
+          const provider = songRef.current?.provider;
+          if (provider) scheduleSave(false, provider);
           if (!a.paused && !a.seeking) {
             listening.current.progress(a.currentTime, performance.now(), a.playbackRate);
           }

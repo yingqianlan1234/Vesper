@@ -293,14 +293,17 @@ export function clipLyricField(value, max = 480) {
 // P2-B 本地曲目标准化为通用曲目对象
 export function normalizeLocalTrack(raw) {
   if (!raw || typeof raw !== 'object') return null;
+  const name = raw.title || '未知曲目';
+  const albumName = raw.album || '';
   return {
     id: String(raw.id),
     folderId: String(raw.folderId || ''),
-    name: raw.title || '未知曲目',
+    name,
     artists: raw.artist ? [{ name: raw.artist }] : [],
-    album: { name: raw.album || '' },
+    album: { name: albumName },
     duration: Number(raw.durationMs) || 0,
     provider: 'local',
     accountId: 'local',
+    searchText: [name, raw.artist, albumName].filter(Boolean).join(' ').toLowerCase(),
   };
 }

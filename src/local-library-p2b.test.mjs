@@ -15,8 +15,10 @@ for (const n of ['MutationObserver', 'HTMLElement', 'Event', 'KeyboardEvent', 'M
 let paused = true;
 const calls = [];
 let folders = [{ id: 'f1', name: '夜晚常听' }];
+const fillerCount = 99;
 let allLocalTracks = [
   { id: 'loc-1', folderId: 'f1', title: '雨夜归途', artist: '林间电台', album: '深夜信号', durationMs: 210000 },
+  ...Array.from({ length: fillerCount }, (_, i) => ({ id: `filler-${i}`, folderId: 'f1', title: `曲目 ${i}` })),
   { id: 'loc-2', folderId: 'f1', title: '海边收音机', artist: '晚风乐队', album: '蓝调时刻', durationMs: 195000 },
 ];
 let savedQueue = { ids: ['loc-1', 'loc-2'], index: 0, position: 42 };
@@ -85,8 +87,8 @@ window.__TAURI_INTERNALS__ = {
         const added = { id: 'f2', name: '无损合集' };
         folders = [...folders, added];
         allLocalTracks = [
+          { id: 'loc-3', folderId: 'f2', title: '清晨广播', artist: 'Radio FM', album: '早安', durationMs: 240000 },
           ...allLocalTracks,
-          { id: 'loc-3', folderId: 'f2', title: '清晨广播', artist: '城市之声', album: '早安', durationMs: 240000 },
         ];
         return added;
       }
@@ -167,6 +169,14 @@ try {
     '恢复本地播放位置 42 秒'
   );
   assert.equal(paused, true, '恢复后默认停留在暂停状态');
+  assert.deepEqual(
+    calls.filter(c => c.cmd === 'local_library_tracks_get').map(c => c.args),
+    [{ offset: 0, limit: 100 }, { offset: 100, limit: 200 }],
+    '队列恢复读取第二页中的曲目'
+  );
+  const savedTrackNames = [...document.querySelectorAll('.song .lw-track-title-row b')].map(el => el.textContent);
+  assert.equal(savedTrackNames.length, fillerCount + 2);
+  assert.equal(savedTrackNames.at(-1), '海边收音机');
 
   const audio = document.querySelector('audio');
   document.querySelector('.play-toggle').click();
@@ -194,17 +204,23 @@ try {
   await wait(() => document.querySelectorAll('.song').length === 1 && document.body.textContent.includes('清晨广播'), '按目录筛选');
 
   const filterInput = document.querySelector('input[placeholder="筛选本地歌曲、歌手、专辑"]');
-  Object.getOwnPropertyDescriptor(dom.window.HTMLInputElement.prototype, 'value').set.call(filterInput, '广播');
+  Object.getOwnPropertyDescriptor(dom.window.HTMLInputElement.prototype, 'value').set.call(filterInput, '未匹配');
+  filterInput.dispatchEvent(new dom.window.Event('input', { bubbles: true }));
+  await wait(() => document.querySelectorAll('.song').length === 0, '关键词排除无关曲目');
+  Object.getOwnPropertyDescriptor(dom.window.HTMLInputElement.prototype, 'value').set.call(filterInput, 'RADIO');
   filterInput.dispatchEvent(new dom.window.Event('input', { bubbles: true }));
   await wait(() => document.querySelectorAll('.song').length === 1, '关键词筛选');
   Object.getOwnPropertyDescriptor(dom.window.HTMLInputElement.prototype, 'value').set.call(filterInput, '');
   filterInput.dispatchEvent(new dom.window.Event('input', { bubbles: true }));
 
   buttonIncludes('全部本地歌曲').click();
-  await wait(() => document.querySelectorAll('.song').length === 3, '切回全部本地歌曲');
+  await wait(() => document.querySelectorAll('.song').length === 100, '切回全部本地歌曲');
+
+  buttonIncludes('加载更多').click();
+  await wait(() => document.querySelectorAll('.song').length === fillerCount + 3, '加载更多后保持顺序且不重复');
 
   document.querySelector('[aria-label="移除文件夹 无损合集"]').click();
-  await wait(() => document.querySelectorAll('.song').length === 2, '移除目录后同步更新列表');
+  await wait(() => document.querySelectorAll('.song').length === 100 && !document.body.textContent.includes('清晨广播'), '移除目录后同步更新列表');
 
   // 4. 切换回网易云浏览时保持本地音频持续播放与「来源：本地音乐」标记
   buttonByText('网易云').click();

@@ -45,8 +45,9 @@ export function parseYrc(value) {
 
 export function parseLrc(value) {
   if (typeof value !== 'string') return [];
+  const rows = value.split(/\r?\n/);
   let offsetSeconds = 0;
-  for (const raw of value.split(/\r?\n/)) {
+  for (const raw of rows) {
     const offsetMatch = raw.match(/^\s*\[offset\s*:\s*([+-]?\d+)\s*\]\s*$/i);
     if (offsetMatch) {
       const ms = Number(offsetMatch[1]);
@@ -55,7 +56,7 @@ export function parseLrc(value) {
   }
   const tagPattern = /\[(\d+):(\d{1,2})(?:([.:])(\d+))?\]/g;
   const lines = [];
-  for (const raw of value.split(/\r?\n/)) {
+  for (const raw of rows) {
     const stamps = [...raw.matchAll(tagPattern)];
     if (!stamps.length) continue;
     const text = raw.replace(tagPattern, '').trim();

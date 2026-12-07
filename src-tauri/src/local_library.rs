@@ -139,8 +139,38 @@ struct Track {
 #[derive(Default)]
 struct Catalog {
     tracks: BTreeMap<String, Track>,
+    ordered_ids: Vec<String>,
     truncated: bool,
     unavailable_folder_ids: Vec<String>,
+}
+
+impl Catalog {
+    fn sort_tracks(&mut self) {
+        let mut tracks: Vec<_> = self.tracks.values().map(|track| &track.info).collect();
+        tracks.sort_unstable_by(|a, b| (&a.title, &a.id).cmp(&(&b.title, &b.id)));
+        self.ordered_ids = tracks.into_iter().map(|track| track.id.clone()).collect();
+    }
+
+    fn remove_folder(&mut self, id: &str) {
+        self.tracks.retain(|_, track| track.info.folder_id != id);
+        self.ordered_ids.retain(|id| self.tracks.contains_key(id));
+        self.unavailable_folder_ids
+            .retain(|folder_id| folder_id != id);
+    }
+
+    fn page(&self, offset: usize, limit: usize, scanned: bool) -> TrackPage {
+        let total = self.ordered_ids.len();
+        TrackPage {
+            total,
+            has_more: offset + limit < total,
+            scanned,
+            tracks: self.ordered_ids[offset.min(total)..]
+                .iter()
+                .take(limit)
+                .map(|id| self.tracks[id].info.clone())
+                .collect(),
+        }
+    }
 }
 
 struct Lease {
@@ -406,6 +436,7 @@ fn scan_folders(folders: &[Folder]) -> Catalog {
             }
         }
     }
+    catalog.sort_tracks();
     catalog
 }
 
@@ -500,14 +531,7 @@ pub(crate) fn local_library_folder_remove(
     save_config(&state.dir.join("folders.json"), &folders)?;
     library.folders = folders;
     library.revision += 1;
-    library
-        .catalog
-        .tracks
-        .retain(|_, track| track.info.folder_id != id);
-    library
-        .catalog
-        .unavailable_folder_ids
-        .retain(|folder_id| folder_id != &id);
+    library.catalog.remove_folder(&id);
     library
         .leases
         .retain(|lease| library.catalog.tracks.contains_key(&lease.id));
@@ -590,25 +614,7 @@ pub(crate) fn local_library_tracks_get(
     }
     let guard = state.lock()?;
     let library = guard.as_ref().unwrap();
-    let mut tracks: Vec<_> = library
-        .catalog
-        .tracks
-        .values()
-        .map(|track| &track.info)
-        .collect();
-    tracks.sort_unstable_by(|a, b| (&a.title, &a.id).cmp(&(&b.title, &b.id)));
-    let total = tracks.len();
-    Ok(TrackPage {
-        total,
-        has_more: offset + limit < total,
-        scanned: library.scanned,
-        tracks: tracks
-            .into_iter()
-            .skip(offset)
-            .take(limit)
-            .cloned()
-            .collect(),
-    })
+    Ok(library.catalog.page(offset, limit, library.scanned))
 }
 
 fn registered_track(library: &Library, id: &str) -> Result<Track> {
@@ -1131,6 +1137,37 @@ mod tests {
             .unwrap()
             .get("path")
             .is_none());
+    }
+
+    #[test]
+    fn pages_keep_title_and_id_order_after_removing_a_folder() {
+        let first = Fixture::new();
+        let second = Fixture::new();
+        let first_folder = first.folder();
+        let mut second_folder = second.folder();
+        second_folder.id = "b".repeat(32);
+        let first_track = first.0.join("first.wav");
+        let second_track = second.0.join("second.wav");
+        fs::write(&first_track, wav(true)).unwrap();
+        fs::write(&second_track, wav(true)).unwrap();
+        fs::write(second.0.join("Zulu.wav"), wav(false)).unwrap();
+        let first_id = track_id(&first_folder, &first_track);
+        let second_id = track_id(&second_folder, &second_track);
+        let mut ids = [&first_id, &second_id];
+        ids.sort_unstable();
+        let mut catalog = scan_folders(&[first_folder.clone(), second_folder]);
+        let first_page = catalog.page(0, 2, true);
+        assert_eq!(first_page.total, 3);
+        assert!(first_page.has_more);
+        assert_eq!([&first_page.tracks[0].id, &first_page.tracks[1].id], ids);
+        assert_eq!(catalog.page(2, 2, true).tracks[0].title, "Zulu");
+        assert!(catalog.page(9, 2, true).tracks.is_empty());
+
+        catalog.remove_folder(&first_folder.id);
+        let page = catalog.page(0, 2, true);
+        assert_eq!(page.tracks[0].id, second_id);
+        assert_eq!(page.total, 2);
+        assert!(!page.has_more);
     }
 
     #[test]

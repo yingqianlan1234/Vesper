@@ -257,17 +257,17 @@ fn sanitize_cover(raw: &str) -> Option<String> {
     if let Some(size) = size {
         url.query_pairs_mut().append_pair("param", &size);
     }
-    let safe = url.to_string();
-    valid_cover(&safe).then_some(safe)
+    (url.as_str().len() <= 2048 && valid_parsed_cover(&url)).then(|| url.into())
 }
 // 普通队列的封面：允许 ?param 查询串（真实封面 URL 带它），仅限 https 网易图域名。
 pub(crate) fn valid_cover(raw: &str) -> bool {
     if raw.len() > 2048 {
         return false;
     }
-    let Ok(u) = reqwest::Url::parse(raw) else {
-        return false;
-    };
+    reqwest::Url::parse(raw).is_ok_and(|url| valid_parsed_cover(&url))
+}
+
+fn valid_parsed_cover(u: &reqwest::Url) -> bool {
     let Some(host) = u.host_str() else {
         return false;
     };
@@ -364,13 +364,12 @@ fn decode(raw: &[u8]) -> std::result::Result<Snapshot, &'static str> {
                 return Err("invalid");
             }
             for t in &q.tracks {
-                if t.cover_url.as_ref().is_some_and(|url| {
-                    if kind == "fm" {
-                        !valid_fm_cover(url)
-                    } else {
-                        !valid_cover(url)
-                    }
-                }) || t.id == 0
+                let invalid_fm_cover = kind == "fm"
+                    && t.cover_url
+                        .as_deref()
+                        .is_some_and(|url| !valid_fm_cover(url));
+                if invalid_fm_cover
+                    || t.id == 0
                     || t.id > 9_007_199_254_740_991
                     || t.name.trim().is_empty()
                     || t.name.chars().count() > 500

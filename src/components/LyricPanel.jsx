@@ -1,4 +1,4 @@
-import React, { memo, useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore } from 'react';
+import React, { memo, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
 import { KaraokeLine } from './KaraokeLine.jsx';
 import { Icon } from './Icons.jsx';
 
@@ -34,8 +34,10 @@ export const LyricPanel = memo(function LyricPanel({
   const [showTrans, setShowTrans] = useState(true);
   const [showRomaji, setShowRomaji] = useState(false);
 
-  const hasTranslation = lyrics.some(l => !!l.translation);
-  const hasRomaji = lyrics.some(l => !!l.romaji);
+  const [hasTranslation, hasRomaji] = useMemo(
+    () => [lyrics.some(line => !!line.translation), lyrics.some(line => !!line.romaji)],
+    [lyrics]
+  );
 
   const suspend = () => {
     stopRowMotion();

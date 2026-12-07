@@ -90,6 +90,8 @@ export function usePlayback({
     fm: null,
     current: null,
     timer: null,
+    progressProvider: null,
+    retryProviders: new Set(),
     chain: Promise.resolve(),
     resume: null,
   });
@@ -368,6 +370,28 @@ export function usePlayback({
     syncLyric(targetPos);
   };
 
+  const queuePlaybackSave = (id, user, state) => {
+    if (!state) return;
+    const generation = identity.current[id].current();
+    const markCurrent = songRef.current?.provider === id;
+    const stillCurrent = () =>
+      identity.current[id].isCurrent(generation) &&
+      String(workRef.current[id].profile?.userId) === String(user);
+    saved.current.chain = saved.current.chain
+      .catch(() => {})
+      .then(async () => {
+        if (!stillCurrent()) return;
+        await invoke('playback_state_save', { state, markCurrent });
+        if (stillCurrent()) saved.current.retryProviders.delete(id);
+      })
+      .catch(() => {
+        if (stillCurrent()) {
+          saved.current.retryProviders.add(id);
+          update(id, { storageStatus: '播放状态保存失败' });
+        }
+      });
+  };
+
   const saveQq = () => {
     const user = workRef.current.qqmusic.profile?.userId;
     if (!user || workRef.current.qqmusic.identityUnknown || fm.current.qqmusic.suspended) return;
@@ -400,23 +424,7 @@ export function usePlayback({
       update('qqmusic', { storageStatus: '播放状态无法保存' });
       return;
     }
-    const generation = identity.current.qqmusic.current();
-    const markCurrent = songRef.current?.provider === 'qqmusic';
-    saved.current.chain = saved.current.chain
-      .catch(() => {})
-      .then(() => {
-        if (
-          !identity.current.qqmusic.isCurrent(generation) ||
-          String(workRef.current.qqmusic.profile?.userId) !== String(user)
-        )
-          return;
-        return invoke('playback_state_save', { state, markCurrent });
-      })
-      .catch(() => {
-        if (identity.current.qqmusic.isCurrent(generation)) {
-          update('qqmusic', { storageStatus: '播放状态保存失败' });
-        }
-      });
+    queuePlaybackSave('qqmusic', user, state);
   };
 
   const saveLocalQueue = () => {
@@ -452,10 +460,13 @@ export function usePlayback({
     local.setQueue(payload).catch(() => {});
   };
 
-  const saveNow = () => {
+  const saveNow = (progressProvider = null) => {
     if (mixedQueueRef.current) return;
-    saveQq();
-    saveLocalQueue();
+    const shouldSave = id =>
+      !progressProvider || id === progressProvider || saved.current.retryProviders.has(id);
+    if (shouldSave('qqmusic')) saveQq();
+    if (shouldSave('local')) saveLocalQueue();
+    if (!shouldSave('netease')) return;
     const user = workRef.current.netease.profile?.userId;
     if (!user || workRef.current.netease.identityUnknown) return;
     const a = audio.current;
@@ -485,40 +496,27 @@ export function usePlayback({
       update('netease', { storageStatus: '播放状态无法保存' });
       return;
     }
-    if (!state) return;
-    const generation = identity.current.netease.current();
-    const markCurrent = songRef.current?.provider === 'netease';
-    saved.current.chain = saved.current.chain
-      .catch(() => {})
-      .then(() => {
-        if (
-          !identity.current.netease.isCurrent(generation) ||
-          String(workRef.current.netease.profile?.userId) !== String(user)
-        )
-          return;
-        return invoke('playback_state_save', { state, markCurrent });
-      })
-      .catch(() => {
-        if (
-          identity.current.netease.isCurrent(generation) &&
-          String(workRef.current.netease.profile?.userId) === String(user)
-        ) {
-          update('netease', { storageStatus: '播放状态保存失败' });
-        }
-      });
+    queuePlaybackSave('netease', user, state);
   };
 
-  const scheduleSave = (immediate = false) => {
+  const scheduleSave = (immediate = false, progressProvider = null) => {
+    const pending = saved.current;
     if (immediate) {
-      if (saved.current.timer) clearTimeout(saved.current.timer);
-      saved.current.timer = null;
+      if (pending.timer) clearTimeout(pending.timer);
+      pending.timer = null;
       saveNow();
       return;
     }
-    if (saved.current.timer) return;
-    saved.current.timer = setTimeout(() => {
-      saved.current.timer = null;
-      saveNow();
+    if (pending.timer) {
+      // 合并到已有定时器的队列或设置更新仍需要全量保存。
+      if (pending.progressProvider !== progressProvider) pending.progressProvider = null;
+      return;
+    }
+    pending.progressProvider = progressProvider;
+    pending.timer = setTimeout(() => {
+      pending.timer = null;
+      const provider = pending.progressProvider;
+      saveNow(provider === songRef.current?.provider ? provider : null);
     }, 3000);
   };
 
@@ -762,6 +760,7 @@ export function usePlayback({
   };
 
   const clearProviderSavedState = id => {
+    saved.current.retryProviders.delete(id);
     if (queueAdvance.current?.providers.has(id)) cancelQueueAdvance();
     if (
       pendingPlay.current?.provider === id ||

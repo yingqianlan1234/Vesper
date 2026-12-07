@@ -371,7 +371,10 @@ export function usePlayback({
   };
 
   const queuePlaybackSave = (id, user, state) => {
-    if (!state) return;
+    if (!state) {
+      saved.current.retryProviders.delete(id);
+      return;
+    }
     const generation = identity.current[id].current();
     const markCurrent = songRef.current?.provider === id;
     const stillCurrent = () =>
@@ -394,7 +397,11 @@ export function usePlayback({
 
   const saveQq = () => {
     const user = workRef.current.qqmusic.profile?.userId;
-    if (!user || workRef.current.qqmusic.identityUnknown || fm.current.qqmusic.suspended) return;
+    if (!user || workRef.current.qqmusic.identityUnknown) {
+      saved.current.retryProviders.delete('qqmusic');
+      return;
+    }
+    if (fm.current.qqmusic.suspended) return;
     const current = songRef.current;
     const q = workRef.current.qqmusic.queue;
     if (current?.provider === 'qqmusic' && q) {
@@ -409,7 +416,10 @@ export function usePlayback({
         qqSaved.current.position = resume?.kind === kind ? resume.position : (audio.current?.currentTime ?? 0);
       }
     }
-    if (!qqSaved.current.queue && !qqSaved.current.fm && !qqSaved.current.cleared) return;
+    if (!qqSaved.current.queue && !qqSaved.current.fm && !qqSaved.current.cleared) {
+      saved.current.retryProviders.delete('qqmusic');
+      return;
+    }
     let state;
     try {
       state = makeQqPlaybackState({
@@ -421,6 +431,7 @@ export function usePlayback({
         ...(providerSettings.current.qqmusic || settings.current),
       });
     } catch {
+      saved.current.retryProviders.delete('qqmusic');
       update('qqmusic', { storageStatus: '播放状态无法保存' });
       return;
     }
@@ -468,7 +479,10 @@ export function usePlayback({
     if (shouldSave('local')) saveLocalQueue();
     if (!shouldSave('netease')) return;
     const user = workRef.current.netease.profile?.userId;
-    if (!user || workRef.current.netease.identityUnknown) return;
+    if (!user || workRef.current.netease.identityUnknown) {
+      saved.current.retryProviders.delete('netease');
+      return;
+    }
     const a = audio.current;
     const current = songRef.current;
     const q = workRef.current.netease.queue;
@@ -493,6 +507,7 @@ export function usePlayback({
         ...(providerSettings.current.netease || settings.current),
       });
     } catch {
+      saved.current.retryProviders.delete('netease');
       update('netease', { storageStatus: '播放状态无法保存' });
       return;
     }

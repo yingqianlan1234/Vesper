@@ -162,12 +162,12 @@ impl Catalog {
         let total = self.ordered_ids.len();
         TrackPage {
             total,
-            has_more: offset + limit < total,
+            has_more: offset.saturating_add(limit) < total,
             scanned,
             tracks: self.ordered_ids[offset.min(total)..]
                 .iter()
                 .take(limit)
-                .map(|id| self.tracks[id].info.clone())
+                .filter_map(|id| self.tracks.get(id).map(|track| track.info.clone()))
                 .collect(),
         }
     }
@@ -1162,6 +1162,9 @@ mod tests {
         assert_eq!([&first_page.tracks[0].id, &first_page.tracks[1].id], ids);
         assert_eq!(catalog.page(2, 2, true).tracks[0].title, "Zulu");
         assert!(catalog.page(9, 2, true).tracks.is_empty());
+        let last_page = catalog.page(usize::MAX, 2, true);
+        assert!(last_page.tracks.is_empty());
+        assert!(!last_page.has_more);
 
         catalog.remove_folder(&first_folder.id);
         let page = catalog.page(0, 2, true);

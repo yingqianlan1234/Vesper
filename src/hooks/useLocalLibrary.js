@@ -54,7 +54,7 @@ export function useLocalLibrary({
     const searchQuery = String(term || '').trim();
     const clean = searchQuery.toLowerCase();
     const visible = allTracks.filter(track =>
-      (!folderId || track.folderId === folderId) && (!clean || track.searchText.includes(clean))
+      (!folderId || track.folderId === folderId) && (!clean || (track.searchText || '').includes(clean))
     );
     const folderObj = folderId ? localFoldersRef.current.find(f => f.id === folderId) : null;
     update('local', {

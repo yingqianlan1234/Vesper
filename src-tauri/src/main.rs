@@ -1,5 +1,7 @@
 #![cfg_attr(all(windows, not(debug_assertions)), windows_subsystem = "windows")]
 
+#[cfg(target_os = "windows")]
+mod audio_session_windows;
 #[cfg(windows)]
 mod background;
 #[cfg(windows)]
@@ -971,6 +973,7 @@ fn main() {
                 desktop_shortcuts::install(app);
                 window_dwm::install(app);
                 if let Some(window) = app.get_webview_window("main") {
+                    audio_session_windows::install(&window);
                     if let Ok(icon) =
                         tauri::image::Image::from_bytes(include_bytes!("../icons/window-icon.png"))
                     {

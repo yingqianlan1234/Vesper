@@ -1,5 +1,5 @@
 export const FALLBACK_APP_VERSION =
-  typeof __APP_VERSION__ === 'string' && __APP_VERSION__ ? __APP_VERSION__ : '1.6.0';
+  typeof __APP_VERSION__ === 'string' && __APP_VERSION__ ? __APP_VERSION__ : '1.6.1';
 
 export const DEFAULT_UPDATER_CONFIG = Object.freeze({
   currentVersion: FALLBACK_APP_VERSION,

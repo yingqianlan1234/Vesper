@@ -1,0 +1,207 @@
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { act, createElement } from 'react';
+import { createRoot } from 'react-dom/client';
+import { JSDOM } from 'jsdom';
+import { useUpdater } from './hooks/useUpdater.js';
+
+async function scenario(run, { initialSource = 'github', autoCheck = false } = {}) {
+  const dom = new JSDOM('<div id="root"></div>', { url: 'http://localhost' });
+  globalThis.window = dom.window;
+  globalThis.document = dom.window.document;
+  globalThis.IS_REACT_ACT_ENVIRONMENT = true;
+  let api, progress, deferred;
+  let pending = false;
+  let source = initialSource;
+  let badMirror = initialSource !== 'mirror';
+  window.__TAURI_EVENT_PLUGIN_INTERNALS__ = { unregisterListener() {} };
+  window.__TAURI_INTERNALS__ = {
+    transformCallback(handler) { progress = handler; return 1; },
+    invoke: async () => 1,
+  };
+  const calls = [];
+  const desktop = {
+    updaterConfigGet: async () => ({ autoCheck, pubkeyConfigured: true, source }),
+    updaterConfigSet: async patch => {
+      if (patch.customMirror) badMirror = true;
+      source = patch.source ?? source;
+      return { source, ...patch };
+    },
+    updaterCheck: async args => {
+      const route = args.sourceOverride ?? source;
+      calls.push(['check', route]);
+      pending = false; // Rust invalidates its previous pending package at check start.
+      if (route === 'mirror' && badMirror) throw Object.assign(new Error('模拟镜像连接失败'), { code: 'network' });
+      if (deferred) {
+        const wait = deferred;
+        deferred = null;
+        await wait;
+      }
+      pending = true;
+      return { status: 'available', version: '1.6.2', source: route };
+    },
+    updaterDownload: async () => {
+      calls.push(['download', pending]);
+      if (!pending) throw new Error('请先检查更新');
+      return { version: '1.6.2', totalBytes: 125 };
+    },
+  };
+  function Harness() {
+    api = useUpdater({ canAppUpdater: true, desktop, errorText: e => e.message });
+    return createElement('span', null, api.updateState.phase);
+  }
+  const root = createRoot(document.getElementById('root'));
+  await act(async () => { root.render(createElement(Harness)); });
+  try {
+    await run({
+      get api() { return api; },
+      get pending() { return pending; },
+      calls,
+      desktop,
+      emit(percent, version = '1.6.2') {
+        progress({ payload: { version, percent, downloadedBytes: percent, totalBytes: 100 } });
+      },
+      deferCheck() {
+        let finish;
+        deferred = new Promise((resolve, reject) => {
+          finish = error => error ? reject(error) : resolve();
+        });
+        return finish;
+      },
+    });
+  } finally {
+    await act(async () => { root.unmount(); });
+    dom.window.close();
+    for (const key of ['window', 'document', 'IS_REACT_ACT_ENVIRONMENT']) delete globalThis[key];
+  }
+}
+
+function assertMirrorError(h) {
+  assert.equal(h.api.updateConfig.source, 'mirror');
+  assert.equal(h.api.updateState.phase, 'error');
+  assert.equal(h.api.updateState.info, null);
+  assert.equal(h.api.updateState.error, '模拟镜像连接失败');
+  assert.equal(h.pending, false);
+}
+
+test('切换到不可用镜像时不保留旧的可下载状态', () => scenario(async h => {
+  await act(async () => { await h.api.runUpdateCheck(); });
+  assert.equal(h.api.updateState.phase, 'available');
+  await act(async () => { await h.api.handleChangeUpdateSource('mirror'); });
+  assertMirrorError(h);
+  await act(async () => { await h.api.startUpdateDownload(); });
+  assert.deepEqual(h.calls, [['check', 'github'], ['check', 'mirror']]);
+  await act(async () => { await h.api.handleSwitchSourceAndRetry('github'); });
+  await act(async () => { await h.api.startUpdateDownload(); });
+  assert.equal(h.api.updateState.phase, 'ready');
+}));
+
+test('首次静默检查在途时换源，旧响应不会变成可下载版本', () => scenario(async h => {
+  const finish = h.deferCheck();
+  let auto, changing;
+  await act(async () => { auto = h.api.runUpdateCheck({ silent: true }); });
+  assert.equal(h.api.updateState.phase, 'checking');
+  await act(async () => {
+    changing = h.api.handleChangeUpdateSource('mirror');
+    await h.api.startUpdateDownload();
+  });
+  assert.equal(h.api.updaterBusy, true);
+  assert.deepEqual(h.calls, [['check', 'github']]);
+  await act(async () => { finish(); await Promise.all([auto, changing]); });
+  assertMirrorError(h);
+  assert.deepEqual(h.calls, [['check', 'github'], ['check', 'mirror']]);
+}));
+
+test('保存不可用的自定义镜像时丢弃此前的可下载结果', () => scenario(async h => {
+  await act(async () => { await h.api.runUpdateCheck(); });
+  assert.equal(h.api.updateState.phase, 'available');
+  await act(async () => { await h.api.handleSaveCustomMirror('https://mirror.invalid/'); });
+  assertMirrorError(h);
+  assert.equal(h.api.updateConfig.customMirror, 'https://mirror.invalid/');
+}, { initialSource: 'mirror' }));
+
+test('手动检查遇到旧源报错时仍能完成换源，不重复检查', () => scenario(async h => {
+  const fail = h.deferCheck();
+  let checking, switching;
+  await act(async () => {
+    checking = h.api.runUpdateCheck();
+    switching = h.api.handleChangeUpdateSource('github');
+    await h.api.runUpdateCheck();
+    fail(new Error('旧源超时'));
+    await Promise.all([checking, switching]);
+  });
+  assert.deepEqual(h.calls, [['check', 'mirror'], ['check', 'github']]);
+  assert.equal(h.api.updaterBusy, false);
+  assert.equal(h.api.updateState.info.source, 'github');
+  assert.equal(h.api.updateState.phase, 'available');
+}, { initialSource: 'mirror' }));
+
+test('下载进度仅对当前下载有效，迟到事件不能覆盖失败或已就绪状态', () => scenario(async h => {
+  await act(async () => { await h.api.runUpdateCheck(); });
+  let fail;
+  h.desktop.updaterDownload = () => new Promise((_, reject) => { fail = reject; });
+  let downloading;
+  await act(async () => {
+    downloading = h.api.startUpdateDownload();
+    h.emit(40);
+    h.emit(80, '1.6.0');
+    await h.api.handleChangeUpdateSource('mirror');
+  });
+  assert.equal(h.api.updateState.progress.percent, 40);
+  assert.equal(h.api.updateConfig.source, 'github');
+  await act(async () => { fail(new Error('下载失败')); await downloading; h.emit(90); });
+  assert.equal(h.api.updateState.phase, 'error');
+  assert.equal(h.api.updateState.error, '下载失败');
+  assert.equal(h.api.updateState.progress, null);
+  h.desktop.updaterDownload = async () => ({ version: '1.6.2', totalBytes: 125 });
+  await act(async () => { await h.api.runUpdateCheck(); await h.api.startUpdateDownload(); h.emit(95); });
+  assert.equal(h.api.updateState.phase, 'ready');
+  assert.equal(h.api.updateState.progress.percent, 100);
+  assert.equal(h.api.updateState.progress.downloadedBytes, 125);
+}));
+
+test('已下载后改源、设置写入失败或安装失败，都能直接重试安装', () => scenario(async h => {
+  let attempts = 0;
+  h.desktop.updaterInstall = async () => {
+    if (++attempts === 1) throw Object.assign(new Error('安装失败'), { code: 'upstream' });
+  };
+  await act(async () => {
+    await h.api.installDownloadedUpdate();
+    await h.api.runUpdateCheck();
+    await h.api.startUpdateDownload();
+    await h.api.handleChangeUpdateSource('mirror');
+    await h.api.runUpdateCheck();
+  });
+  assert.equal(attempts, 0);
+  assert.deepEqual(h.calls, [['check', 'github'], ['download', true]]);
+  assert.equal(h.api.updateConfig.source, 'mirror');
+  h.desktop.updaterConfigSet = async () => { throw new Error('设置写入失败'); };
+  await act(async () => { await h.api.handleToggleAutoCheck(true); });
+  assert.equal(h.api.updateState.phase, 'ready');
+  assert.equal(h.api.updateState.error, '设置写入失败');
+  await act(async () => { await h.api.installDownloadedUpdate(); });
+  assert.equal(h.api.updateState.phase, 'ready');
+  assert.equal(h.api.updateState.error, '安装失败');
+  assert.equal(h.api.updateState.errorCode, 'install');
+  await act(async () => { await Promise.all([h.api.installDownloadedUpdate(), h.api.installDownloadedUpdate()]); });
+  assert.equal(attempts, 2);
+}));
+
+test('启动延时内已手动检查或关闭自动检查，定时器不会覆盖结果', async t => {
+  let fire;
+  const schedule = globalThis.setTimeout;
+  t.mock.method(globalThis, 'setTimeout', (fn, ms, ...args) => {
+    if (ms !== 4000) return schedule(fn, ms, ...args);
+    fire = fn;
+  });
+  await scenario(async h => {
+    await act(async () => { await h.api.runUpdateCheck(); });
+    await act(async () => { fire(); });
+    assert.deepEqual(h.calls, [['check', 'github']]);
+  }, { autoCheck: true });
+  await scenario(async h => {
+    await act(async () => { await h.api.handleToggleAutoCheck(false); });
+    await act(async () => { fire(); });
+    assert.deepEqual(h.calls, []);
+  }, { autoCheck: true });
+});

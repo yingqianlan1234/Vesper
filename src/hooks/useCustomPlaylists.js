@@ -1,8 +1,6 @@
-import { useEffect, useRef, useState } from 'react';
+import { useRef, useState } from 'react';
+import { useCustomPlaylistPersistence } from './useCustomPlaylistPersistence.js';
 import {
-  loadCustomPlaylists,
-  saveCustomPlaylists,
-  sanitizeCustomPlaylistsList,
   createCustomPlaylist,
   renameCustomPlaylist,
   deleteCustomPlaylist,
@@ -29,10 +27,12 @@ export function useCustomPlaylists({
   const [pickerBusyId, setPickerBusyId] = useState(null);
   const [pickerError, setPickerError] = useState('');
 
-  const [customPlaylists, setCustomPlaylists] = useState(() => loadCustomPlaylists());
-  const customPlaylistsRef = useRef(customPlaylists);
-  const customPlaylistsSaveSeqRef = useRef(0);
-  const customPlaylistsSaveChainRef = useRef(Promise.resolve());
+  const {
+    customPlaylists,
+    customPlaylistsRef,
+    commitCustomPlaylists,
+    customPlaylistStorage,
+  } = useCustomPlaylistPersistence({ canCustomPlaylistsStorage, desktop });
   const [activeCustomPlaylistId, setActiveCustomPlaylistId] = useState(null);
   const [customPlaylistFilter, setCustomPlaylistFilter] = useState('');
   const [customPlaylistNotice, setCustomPlaylistNotice] = useState('');
@@ -41,28 +41,7 @@ export function useCustomPlaylists({
   const [confirmDeleteCustom, setConfirmDeleteCustom] = useState(false);
   const [customImportStatus, setCustomImportStatus] = useState('');
 
-  const persistCustomPlaylistsToDisk = (list, seq) => {
-    if (!canCustomPlaylistsStorage) return;
-    customPlaylistsSaveChainRef.current = customPlaylistsSaveChainRef.current
-      .catch(() => {})
-      .then(async () => {
-        if (seq !== customPlaylistsSaveSeqRef.current) return;
-        await desktop.customPlaylistsSave({
-          version: 1,
-          playlists: Array.isArray(list) ? list : [],
-        });
-      })
-      .catch(() => {});
-  };
-
-  const commitCustomPlaylists = next => {
-    customPlaylistsRef.current = next;
-    setCustomPlaylists(next);
-    saveCustomPlaylists(next);
-    const seq = ++customPlaylistsSaveSeqRef.current;
-    persistCustomPlaylistsToDisk(next, seq);
-    return next;
-  };
+  const importAttempt = useRef(0);
 
   const openPlaylistPicker = track => {
     if (pickerBusyId != null || !track) return;
@@ -78,7 +57,8 @@ export function useCustomPlaylists({
   const handleCreateCustomPlaylist = rawName => {
     const res = createCustomPlaylist(customPlaylistsRef.current, rawName);
     if (res.error) return res;
-    commitCustomPlaylists(res.playlists);
+    const { error } = commitCustomPlaylists(res.playlists);
+    if (error) return { error };
     setActiveCustomPlaylistId(res.created.id);
     setCustomPlaylistFilter('');
     setCustomPlaylistNotice(`已创建本机歌单「${res.created.name}」`);
@@ -104,7 +84,11 @@ export function useCustomPlaylists({
       setCustomPlaylistNotice(res.error);
       return res;
     }
-    commitCustomPlaylists(res.playlists);
+    const { error } = commitCustomPlaylists(res.playlists);
+    if (error) {
+      setCustomPlaylistNotice(error);
+      return { error };
+    }
     if (mixedQueueRef.current?.playlistId === activeCustomPlaylistId) {
       const nextMq = { ...mixedQueueRef.current, playlistName: res.renamed.name };
       mixedQueueRef.current = nextMq;
@@ -119,7 +103,12 @@ export function useCustomPlaylists({
     const target = customPlaylistsRef.current.find(p => p.id === playlistId);
     const res = deleteCustomPlaylist(customPlaylistsRef.current, playlistId);
     if (!res.deleted) return;
-    commitCustomPlaylists(res.playlists);
+    const { error } = commitCustomPlaylists(res.playlists);
+    if (error) {
+      if (activeCustomPlaylistId) setCustomPlaylistNotice(error);
+      else update(activeRef.current, { message: error });
+      return;
+    }
     if (activeCustomPlaylistId === playlistId) {
       setActiveCustomPlaylistId(null);
       setConfirmDeleteCustom(false);
@@ -147,7 +136,11 @@ export function useCustomPlaylists({
       setPickerError('该歌曲已在这个本机歌单中');
       return;
     }
-    commitCustomPlaylists(res.playlists);
+    const { error } = commitCustomPlaylists(res.playlists);
+    if (error) {
+      setPickerError(error);
+      return;
+    }
     const target = res.playlists.find(p => p.id === playlistId);
     const note = target ? `已加入本机歌单「${target.name}」` : '已加入本机歌单';
     if (activeCustomPlaylistId === playlistId) setCustomPlaylistNotice(note);
@@ -162,7 +155,8 @@ export function useCustomPlaylists({
     if (Array.isArray(track)) return addBatchToCustom(created.playlists, created.created, track, true);
     const added = addTrackToCustomPlaylist(created.playlists, created.created.id, track);
     if (added.error) return added;
-    commitCustomPlaylists(added.playlists);
+    const { error } = commitCustomPlaylists(added.playlists);
+    if (error) return { error };
     const note = `已新建「${created.created.name}」并收入 1 首歌曲`;
     update(activeRef.current, { message: note });
     setPickerTrack(null);
@@ -173,12 +167,16 @@ export function useCustomPlaylists({
   const addBatchToCustom = (list, target, tracks, created = false) => {
     const result = addTracksToCustomPlaylist(list, target.id, tracks);
     const { addedCount, skippedCount, limitReached } = result;
-    if (addedCount) commitCustomPlaylists(result.playlists);
     const action = created ? '已新建' : '本机歌单';
     const limitNote = limitReached ? ` · 已达 ${MAX_CUSTOM_PLAYLIST_TRACKS} 首上限` : '';
     const note = `${action}「${target.name}」 · 已加入 ${addedCount} 首 · 跳过重复 ${skippedCount} 首${limitNote}`;
     if (!addedCount) {
       const error = skippedCount || limitReached ? note : '歌曲信息不完整，无法加入';
+      setPickerError(error);
+      return { ...result, error };
+    }
+    const { error } = commitCustomPlaylists(result.playlists);
+    if (error) {
       setPickerError(error);
       return { ...result, error };
     }
@@ -194,8 +192,8 @@ export function useCustomPlaylists({
     if (!key) return;
     const res = removeTrackFromCustomPlaylist(customPlaylistsRef.current, playlistId, key);
     if (!res.removed) return;
-    commitCustomPlaylists(res.playlists);
-    setCustomPlaylistNotice(`已从本机歌单移出「${track.name}」`);
+    const { error } = commitCustomPlaylists(res.playlists);
+    setCustomPlaylistNotice(error || `已从本机歌单移出「${track.name}」`);
   };
 
   const handleExportCustomPlaylists = () => {
@@ -219,67 +217,34 @@ export function useCustomPlaylists({
 
   const handleImportCustomPlaylists = async file => {
     if (!file) return;
+    const attempt = ++importAttempt.current;
+    setCustomImportStatus('');
     try {
       const text = await file.text();
+      if (attempt !== importAttempt.current) return;
       const res = importCustomPlaylistsJson(text, customPlaylistsRef.current);
       if (res.error) {
         setCustomImportStatus(res.error);
-        if (activeCustomPlaylistId) setCustomPlaylistNotice(res.error);
         return;
       }
-      commitCustomPlaylists(res.playlists);
-      const summary =
-        res.addedPlaylists || res.addedTracks
-          ? `已导入 ${res.addedPlaylists} 个歌单、新增 ${res.addedTracks} 首曲目`
-          : '备份内曲目已全部存在，未产生重复新增';
-      setCustomImportStatus(summary);
-      if (activeCustomPlaylistId) setCustomPlaylistNotice(summary);
+      if (!res.addedPlaylists && !res.addedTracks) {
+        setCustomImportStatus('备份内曲目已全部存在，未产生重复新增');
+        return;
+      }
+      const { error, done } = commitCustomPlaylists(res.playlists);
+      if (error) {
+        setCustomImportStatus(error);
+        return;
+      }
+      const status = await done;
+      if (attempt === importAttempt.current && status === 'saved') {
+        setCustomImportStatus(`已导入 ${res.addedPlaylists} 个歌单、新增 ${res.addedTracks} 首曲目`);
+      }
+      // Pending/failed writes remain visible in the shared storage notice.
     } catch {
-      setCustomImportStatus('无法读取所选备份文件');
+      if (attempt === importAttempt.current) setCustomImportStatus('无法读取所选备份文件');
     }
   };
-
-  // 启动同步本机跨源歌单持久化文件（app_data_dir()/custom-playlists.json）与旧缓存自动迁移
-  useEffect(() => {
-    if (!canCustomPlaylistsStorage) return undefined;
-    let active = true;
-    const seqAtLoad = customPlaylistsSaveSeqRef.current;
-    desktop
-      .customPlaylistsLoad()
-      .then(res => {
-        if (!active) return;
-        const diskList =
-          res?.status === 'ok' && Array.isArray(res?.data?.playlists)
-            ? sanitizeCustomPlaylistsList(res.data.playlists)
-            : [];
-        if (diskList.length > 0) {
-          if (customPlaylistsSaveSeqRef.current !== seqAtLoad) {
-            const diskIds = new Set(diskList.map(pl => pl.id));
-            const localChanges = customPlaylistsRef.current.filter(pl => !diskIds.has(pl.id));
-            const merged = sanitizeCustomPlaylistsList([...localChanges, ...diskList]);
-            customPlaylistsRef.current = merged;
-            setCustomPlaylists(merged);
-            saveCustomPlaylists(merged);
-            const seq = ++customPlaylistsSaveSeqRef.current;
-            persistCustomPlaylistsToDisk(merged, seq);
-          } else {
-            customPlaylistsRef.current = diskList;
-            setCustomPlaylists(diskList);
-            saveCustomPlaylists(diskList);
-          }
-        } else if (
-          (res?.status === 'empty' || (res?.status === 'ok' && diskList.length === 0)) &&
-          customPlaylistsRef.current.length > 0
-        ) {
-          const seq = ++customPlaylistsSaveSeqRef.current;
-          persistCustomPlaylistsToDisk(customPlaylistsRef.current, seq);
-        }
-      })
-      .catch(() => {});
-    return () => {
-      active = false;
-    };
-  }, [canCustomPlaylistsStorage]);
 
   const activeCustomPlaylist = activeCustomPlaylistId
     ? customPlaylists.find(p => p.id === activeCustomPlaylistId) || null
@@ -307,6 +272,7 @@ export function useCustomPlaylists({
     confirmDeleteCustom,
     setConfirmDeleteCustom,
     customImportStatus,
+    customPlaylistStorage,
     activeCustomPlaylist,
     customTotalTracks,
     openPlaylistPicker,

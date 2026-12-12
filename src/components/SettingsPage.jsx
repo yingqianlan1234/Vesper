@@ -1,4 +1,5 @@
 import React, { memo, useEffect, useRef, useState } from 'react';
+import { PlaylistStorageNotice } from './PlaylistStorageNotice.jsx';
 import {
   NETEASE_QUALITIES,
   QQ_QUALITIES,
@@ -84,6 +85,7 @@ export const SettingsPage = memo(function SettingsPage({
   onExportCustomPlaylists,
   onImportCustomPlaylists,
   customImportStatus,
+  customPlaylistStorage,
   // 播放与听感
   playbackRate,
   onChangeRate,
@@ -474,7 +476,7 @@ export const SettingsPage = memo(function SettingsPage({
                     <div>
                       <h3>本机跨源歌单备份</h3>
                       <p>
-                        当前已在本机保存 <b>{customPlaylistCount}</b> 个跨源歌单、共{' '}
+                        当前有 <b>{customPlaylistCount}</b> 个本机跨源歌单、共{' '}
                         <b>{customTrackCount}</b> 首曲目，不回写任何第三方接口。
                       </p>
                     </div>
@@ -510,8 +512,12 @@ export const SettingsPage = memo(function SettingsPage({
                       }}
                     />
                   </div>
+                  <PlaylistStorageNotice notice={customPlaylistStorage} />
                   {customImportStatus && (
-                    <p className="nr-settings-note" role="status">
+                    <p
+                      className="nr-settings-note"
+                      role={/^(已导入|备份内|已导出)/.test(customImportStatus) ? 'status' : 'alert'}
+                    >
                       {customImportStatus}
                     </p>
                   )}
@@ -1141,7 +1147,7 @@ export const SettingsPage = memo(function SettingsPage({
                   </div>
                 )}
 
-                {updPhase === 'error' && updateState?.error && (
+                {updateState?.error && (
                   <div className="nr-update-error-box" role="alert">
                     <p className="nr-dialog-error">{updateState.error}</p>
                     {isSwitchableSourceError(updateState.errorCode) && (

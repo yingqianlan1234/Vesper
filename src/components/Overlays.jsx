@@ -1603,7 +1603,7 @@ export const AppUpdateDialog = memo(function AppUpdateDialog({
           </div>
         )}
 
-        {phase === 'error' && state?.error && (
+        {state?.error && (
           <div className="nr-update-error-box" role="alert">
             <p className="nr-dialog-error">{state.error}</p>
             {isSwitchableSourceError(state.errorCode) && (

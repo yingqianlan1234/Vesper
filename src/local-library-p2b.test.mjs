@@ -21,7 +21,8 @@ let allLocalTracks = [
   ...Array.from({ length: fillerCount }, (_, i) => ({ id: `filler-${i}`, folderId: 'f1', title: `曲目 ${i}` })),
   { id: 'loc-2', folderId: 'f1', title: '海边收音机', artist: '晚风乐队', album: '蓝调时刻', durationMs: 195000 },
 ];
-let savedQueue = { ids: ['loc-1', 'loc-2'], index: 0, position: 42 };
+let savedQueue = { ids: ['已移走', 'loc-1', 'loc-2'], index: 1, position: 42 };
+let failClearedQueue = false;
 let pickStep = 0;
 
 Object.defineProperty(dom.window.HTMLMediaElement.prototype, 'paused', {
@@ -122,6 +123,7 @@ window.__TAURI_INTERNALS__ = {
       case 'local_queue_get':
         return savedQueue;
       case 'local_queue_set':
+        if (failClearedQueue && args.queue.ids.length === 0) throw new Error('合成本地队列写盘失败');
         savedQueue = args.queue;
         return null;
       default:
@@ -235,7 +237,15 @@ try {
   await wait(() => buttonByText('清空队列'), '打开本地播放队列');
   buttonByText('清空队列').click();
   await wait(() => buttonByText('确认清空'), '确认清空弹出');
+  failClearedQueue = true;
   buttonByText('确认清空').click();
+  const localSaveError = () => [...document.querySelectorAll('.lw-library-content [role="alert"]')]
+    .some(el => el.textContent.includes('本地播放队列保存失败'));
+  await wait(localSaveError, '清空后写盘失败提示在本地曲库可见');
+  assert(savedQueue.ids.length > 0, '失败的第一次写入不应更改模拟磁盘状态');
+  failClearedQueue = false;
+  window.dispatchEvent(new Event('pagehide'));
+  await wait(() => !localSaveError(), '重试写盘成功后移除失败提示');
   await wait(() => savedQueue && Array.isArray(savedQueue.ids) && savedQueue.ids.length === 0, '清空本地队列持久化');
   assert.equal(savedQueue.index, null);
   assert.equal(document.querySelectorAll('audio').length, 1, '全过程仅一个 audio');

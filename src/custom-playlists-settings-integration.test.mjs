@@ -21,6 +21,7 @@ const calls = [];
 let closeMode = 'ask';
 let autostartEnabled = false;
 let persistedPlaylists = { version: 1, playlists: [] };
+let failPlaylistWrite = false;
 const samplePngDataUrl =
   'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+ip1sAAAAASUVORK5CYII=';
 
@@ -71,6 +72,7 @@ window.__TAURI_INTERNALS__ = {
           ? { status: 'ok', data: persistedPlaylists }
           : { status: 'empty' };
       case 'custom_playlists_save':
+        if (failPlaylistWrite) throw new Error('合成写盘失败');
         persistedPlaylists = args.data;
         return { saved: true };
       case 'autostart_get':
@@ -543,7 +545,33 @@ try {
   buttonByText('完成').click();
   await wait(() => !document.querySelector('.nr-batch-toolbar'), '完成按钮退出多选');
 
-  console.log(`通过：${macos ? 'macOS' : 'Windows'} 顶栏、三源自动连播、独立设置页、主题切换和批量加入歌单`);
+  // Exercise the real Settings import and retry affordances, not just the persistence hook.
+  document.querySelector('.nr-top-settings-btn').click();
+  (await wait(() => buttonByText('常规与数据'), '回到歌单备份设置')).click();
+  const importInput = await wait(
+    () => document.querySelector('input[aria-label="选择本机歌单备份文件"]'),
+    '显示歌单导入输入'
+  );
+  const importList = {
+    id: 'test-pending-import', name: '待保存备份', createdAt: 1, updatedAt: 1,
+    tracks: [{ provider: 'netease', id: 123456, name: '备份单曲', artists: [], album: '', duration: 1000, addedAt: 1 }],
+  };
+  failPlaylistWrite = true;
+  Object.defineProperty(importInput, 'files', {
+    configurable: true,
+    value: [{ text: async () => JSON.stringify({ version: 1, playlists: [importList] }) }],
+  });
+  importInput.dispatchEvent(new Event('change', { bubbles: true }));
+  const retryPlaylist = await wait(() => buttonByText('重试歌单同步'), '写盘失败时提供可操作的重试');
+  assert.match(document.querySelector('.nr-settings-page [role="alert"]').textContent, /本机歌单写入失败/);
+  assert(!document.querySelector('.nr-settings-page').textContent.includes('已导入 1 个歌单'));
+  assert(!persistedPlaylists.playlists.some(p => p.id === importList.id));
+  failPlaylistWrite = false;
+  retryPlaylist.click();
+  await wait(() => persistedPlaylists.playlists.some(p => p.id === importList.id), '重试后导入歌单已落盘');
+  await wait(() => !buttonByText('重试歌单同步'), '写盘成功后移除失败提示');
+
+  console.log(`通过：${macos ? 'macOS' : 'Windows'} 顶栏、三源自动连播、独立设置页、主题切换和批量加入歌单、导入写盘重试`);
 } finally {
   dom.window.close();
 }

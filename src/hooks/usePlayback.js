@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { invoke } from '@tauri-apps/api/core';
 import { parseSongLyrics } from '../lyrics.js';
+import { createLocalQueueWriter, localQueueSnapshot } from '../local-queue-snapshot.js';
 import { installMediaSession, updateMediaSession } from '../media-session.js';
 import {
   makeFmState,
@@ -96,7 +97,7 @@ export function usePlayback({
     resume: null,
   });
   const qqSaved = useRef({ queue: null, fm: null, currentKind: null, position: 0, resume: null, cleared: false });
-  const localSaved = useRef({ resume: null, position: 0, cleared: false, lastKey: '' });
+  const localSaved = useRef({ resume: null, position: 0, cleared: false, writer: null });
   const providerSettings = useRef({ netease: null, qqmusic: null, local: null });
 
   const [song, setSong] = useState(null);
@@ -448,8 +449,6 @@ export function usePlayback({
     const q = workRef.current.local.queue;
     let payload = null;
     if (q && Array.isArray(q.tracks) && q.tracks.length > 0) {
-      const ids = q.tracks.slice(0, 1000).map(t => String(t.id));
-      const index = Math.max(0, Math.min(q.index ?? 0, ids.length - 1));
       const a = audio.current;
       const rawPos =
         songRef.current?.provider === 'local'
@@ -460,15 +459,20 @@ export function usePlayback({
         : 0;
       localSaved.current.position = position;
       localSaved.current.cleared = false;
-      payload = { ids, index, position };
+      payload = localQueueSnapshot(q.tracks, q.index, position);
     } else if (localSaved.current.cleared) {
       payload = { ids: [], index: null, position: 0 };
     }
     if (!payload) return;
-    const key = JSON.stringify(payload);
-    if (localSaved.current.lastKey === key) return;
-    localSaved.current.lastKey = key;
-    local.setQueue(payload).catch(() => {});
+    localSaved.current.writer ??= createLocalQueueWriter(
+      data => local.setQueue(data),
+      storageStatus => {
+        if (storageStatus) saved.current.retryProviders.add('local');
+        else saved.current.retryProviders.delete('local');
+        update('local', { storageStatus });
+      },
+    );
+    void localSaved.current.writer(payload);
   };
 
   const saveNow = (progressProvider = null) => {
@@ -946,7 +950,8 @@ export function usePlayback({
     deps.setFmStageProvider?.(provider => snapshot.type === 'fm' && provider === id ? provider : null);
     const token = playback.current.next();
     const generation = identity.current[id].current();
-    pendingPlay.current = { provider: id, generation };
+    const request = { provider: id, generation, autoplay: true };
+    pendingPlay.current = request;
     const valid = () => playback.current.isCurrent(token) && identity.current[id].isCurrent(generation);
     let prior = rollbackRef.current;
     let trialBanner = '';
@@ -1046,7 +1051,7 @@ export function usePlayback({
         localSaved.current.resume = null;
       }
       const changeSource = songRef.current?.provider !== id;
-      playWantedRef.current = true;
+      playWantedRef.current = request.autoplay;
       resetPlaybackWatch(`${id}:${targetSong.id}`, resume);
       songRef.current = targetSong;
       if (changeSource && !isMixed) {
@@ -1139,8 +1144,13 @@ export function usePlayback({
       audio.current.src = streamUrl;
       syncLyric(resume);
       if (playbackRate !== 1) audio.current.playbackRate = playbackRate;
-      deps.triggerSmoothFade?.(settings.current.volume);
-      await playAudioWithTimeout(audio.current, valid);
+      if (request.autoplay) {
+        deps.triggerSmoothFade?.(settings.current.volume);
+        await playAudioWithTimeout(audio.current, valid);
+      } else {
+        setPlaying(false);
+        setBuffering(false);
+      }
       if (valid()) {
         progressWatchRef.current = {
           time: Number.isFinite(audio.current.currentTime) ? audio.current.currentTime : resume,
@@ -1160,7 +1170,7 @@ export function usePlayback({
         }
         if (isMixed) deps.setCustomPlaylistNotice?.(trialBanner);
         else update(id, { message: trialBanner });
-        if (autoOpenStage && deps.audioPrefsRef?.current?.autoOpenStageOnPlay !== false) {
+        if (playWantedRef.current && autoOpenStage && deps.audioPrefsRef?.current?.autoOpenStageOnPlay !== false) {
           setView('stage');
         }
       }
@@ -1718,7 +1728,10 @@ export function usePlayback({
     if (!current) return;
     const deps = playbackDepsRef.current;
     const a = audio.current;
-    if (!a.paused || recoveringRef.current) {
+    const shouldPause = !a.paused || recoveringRef.current;
+    // Apply explicit transport commands to the incoming track, not just the outgoing audio.
+    if (pendingPlay.current) pendingPlay.current.autoplay = !shouldPause;
+    if (shouldPause) {
       playWantedRef.current = false;
       clearPendingSeek();
       clearPlayTimeout();
@@ -1812,14 +1825,10 @@ export function usePlayback({
     const current = songRef.current;
     const removesCurrent = current?.provider === id && (clear || removeIndex === q.index);
     if (clear || removesCurrent) cancelPlaylistFill(id);
-    if (pendingPlay.current?.provider === id) {
-      playback.current.next();
-      pendingPlay.current = null;
-    }
     const tracks = clear ? [] : q.tracks.filter((_, index) => index !== removeIndex);
     let next = null;
     if (tracks.length) {
-      const index = clear ? 0 : Math.min(q.index - (removeIndex < q.index ? 1 : 0), tracks.length - 1);
+      const index = Math.min(q.index - (removeIndex < q.index ? 1 : 0), tracks.length - 1);
       next = { ...q, tracks, index };
     }
     if (removesCurrent) {
@@ -1855,7 +1864,10 @@ export function usePlayback({
       if (!next) qqSaved.current.position = 0;
     } else {
       localSaved.current.cleared = !next;
-      if (!next) localSaved.current.position = 0;
+      if (!next || removeIndex === q.index) {
+        localSaved.current.position = 0;
+        localSaved.current.resume = null;
+      }
     }
     setConfirmClear(false);
     scheduleSave(true);
@@ -2053,7 +2065,7 @@ export function usePlayback({
         if (audio.current?.paused) togglePlayback();
       },
       pause: () => {
-        if (audio.current && !audio.current.paused) audio.current.pause();
+        if (audio.current && !audio.current.paused) togglePlayback();
       },
       previoustrack: () => skipTrack(-1),
       nexttrack: () => skipTrack(1),

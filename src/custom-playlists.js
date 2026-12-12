@@ -167,25 +167,37 @@ export function sanitizeCustomPlaylistsList(list) {
   return out;
 }
 
-export function loadCustomPlaylists(storage = globalThis?.localStorage) {
+export const customPlaylistPayload = playlists => ({
+  version: 1,
+  playlists: Array.isArray(playlists) ? playlists.slice(0, MAX_CUSTOM_PLAYLISTS) : [],
+});
+
+// Keep the recovery flag and its snapshot in one WebView storage entry.
+export function loadCustomPlaylistCache(storage) {
   try {
-    const raw = storage?.getItem?.(CUSTOM_PLAYLISTS_STORAGE_KEY);
-    if (!raw) return [];
-    const parsed = JSON.parse(raw);
-    const list = Array.isArray(parsed) ? parsed : Array.isArray(parsed?.playlists) ? parsed.playlists : null;
-    return sanitizeCustomPlaylistsList(list);
+    const raw = (storage ?? globalThis.localStorage)?.getItem?.(CUSTOM_PLAYLISTS_STORAGE_KEY);
+    const parsed = raw ? JSON.parse(raw) : null;
+    const list = Array.isArray(parsed) ? parsed : parsed?.playlists;
+    return {
+      playlists: sanitizeCustomPlaylistsList(list),
+      pendingDisk: parsed?.version === 1 && Array.isArray(list) && parsed.pendingDisk === true,
+    };
   } catch {
-    return [];
+    return { playlists: [], pendingDisk: false };
   }
 }
 
-export function saveCustomPlaylists(playlists, storage = globalThis?.localStorage) {
+export function loadCustomPlaylists(storage) {
+  return loadCustomPlaylistCache(storage).playlists;
+}
+
+export function saveCustomPlaylists(playlists, storage, { pendingDisk = false } = {}) {
   try {
-    const payload = {
-      version: 1,
-      playlists: Array.isArray(playlists) ? playlists.slice(0, MAX_CUSTOM_PLAYLISTS) : [],
-    };
-    storage?.setItem?.(CUSTOM_PLAYLISTS_STORAGE_KEY, JSON.stringify(payload));
+    const target = storage ?? globalThis.localStorage;
+    if (typeof target?.setItem !== 'function') return false;
+    const payload = customPlaylistPayload(playlists);
+    if (pendingDisk) payload.pendingDisk = true;
+    target.setItem(CUSTOM_PLAYLISTS_STORAGE_KEY, JSON.stringify(payload));
     return true;
   } catch {
     return false;

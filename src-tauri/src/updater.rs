@@ -1,4 +1,5 @@
 use std::{
+    collections::HashMap,
     fs::File,
     path::{Path, PathBuf},
     sync::{
@@ -24,6 +25,9 @@ use crate::{
     Result,
 };
 
+const VERSION_TIMEOUT: Duration = Duration::from_secs(6);
+const VERSION_TTL: Duration = Duration::from_secs(60);
+const GITHUB_LATEST: &str = "https://github.com/yingqianlan1234/Vesper/releases/latest";
 const GITHUB_LATEST_JSON_URL: &str =
     "https://github.com/yingqianlan1234/Vesper/releases/latest/download/latest.json";
 const GITHUB_BETA_JSON_URL: &str =
@@ -33,7 +37,7 @@ const DEFAULT_MIRROR_PREFIX: &str = "https://gh-proxy.com/";
 const SETTINGS_LIMIT: usize = 4096;
 const MIRROR_LIMIT: usize = 256;
 
-#[derive(Clone, Copy, Debug, Default, Deserialize, PartialEq, Eq, Serialize)]
+#[derive(Clone, Copy, Debug, Default, Deserialize, PartialEq, Eq, Hash, Serialize)]
 #[serde(rename_all = "lowercase")]
 enum UpdateSource {
     #[default]
@@ -309,6 +313,8 @@ struct PendingUpdate {
 }
 
 pub(crate) struct UpdaterState {
+    versions: Mutex<VersionCache>,
+    clients: Mutex<HashMap<UpdateSource, VersionClient>>,
     path: Option<PathBuf>,
     settings: Mutex<UpdateSettingsPreference>,
     pending: Mutex<Option<PendingUpdate>>,
@@ -335,9 +341,9 @@ impl UpdaterState {
         settings: &mut UpdateSettingsPreference,
         next: UpdateSettingsPreference,
     ) -> Result<()> {
-        let route_changed = settings.channel != next.channel
-            || settings.source != next.source
-            || settings.custom_mirror != next.custom_mirror;
+        let source_changed =
+            settings.source != next.source || settings.custom_mirror != next.custom_mirror;
+        let route_changed = settings.channel != next.channel || source_changed;
         let _operation = route_changed
             .then(|| UpdateOperation::start(&self.busy))
             .transpose()?;
@@ -350,6 +356,13 @@ impl UpdaterState {
         if let Some(mut pending) = pending {
             *pending = None;
             self.generation.fetch_add(1, Ordering::AcqRel);
+        }
+        if source_changed {
+            self.versions
+                .lock()
+                .unwrap_or_else(|e| e.into_inner())
+                .0
+                .clear();
         }
         Ok(())
     }
@@ -402,6 +415,8 @@ pub(crate) fn install(app: &mut App) {
             .is_ok()
     });
     app.manage(UpdaterState {
+        versions: Mutex::default(),
+        clients: Mutex::default(),
         path,
         settings: Mutex::new(settings),
         pending: Mutex::new(None),
@@ -587,18 +602,218 @@ fn manifest_version(body: &[u8]) -> Result<String> {
         .map_err(|_| err("upstream", "更新清单版本号无效"))
 }
 
-async fn fetch_version(raw: &str, source: UpdateSource, mirror: String) -> Result<String> {
-    let endpoint = update_endpoint(raw, source, &mirror)?;
-    let mut response = updater_http::Client::builder()
-        .https_only(true)
-        .redirect(redirect_policy(source, &endpoint))
-        .timeout(Duration::from_secs(12))
-        .build()
-        .map_err(|e| updater_error(UpdaterError::Reqwest(e)))?
-        .get(endpoint)
+#[cfg(any(windows, test))]
+fn parse_proxy(raw: &str) -> Option<Url> {
+    let raw = raw.trim();
+    let address = if raw.contains('=') {
+        raw.split(';').find_map(|entry| {
+            let (scheme, value) = entry.split_once('=')?;
+            scheme
+                .trim()
+                .eq_ignore_ascii_case("https")
+                .then(|| value.trim())
+        })?
+    } else {
+        raw
+    };
+    let (scheme, host) = address.split_once("://").unwrap_or(("http", address));
+    let host = host.strip_suffix('/').unwrap_or(host);
+    if !matches!(scheme, "http" | "https")
+        || host.contains(['/', '\\', '@', '?', '#', '%'])
+        || host.chars().any(|c| c.is_control() || c.is_whitespace())
+        || host.rsplit_once(':')?.1.parse::<u16>().ok()? == 0
+    {
+        return None;
+    }
+    let url = Url::parse(&format!("{scheme}://{host}")).ok()?;
+    url.host()?;
+    Some(url)
+}
+
+#[derive(Clone, PartialEq)]
+struct UpdateProxy {
+    url: Url,
+    overrides: String,
+    no_proxy: String,
+}
+
+impl UpdateProxy {
+    fn route(&self, target: &Url) -> Option<Url> {
+        if target.scheme() != "https" {
+            return None;
+        }
+        let host = target.host_str()?.trim_end_matches('.');
+        let port = target.port_or_known_default()?;
+        let matches = |rule: &str, suffix: bool| {
+            let rule = rule.trim();
+            let rule = match rule.rsplit_once(':') {
+                Some((name, number)) if !number.contains(']') => {
+                    if number.parse::<u16>() != Ok(port) {
+                        return false;
+                    }
+                    name
+                }
+                _ => rule,
+            };
+            if rule == "<local>" {
+                return !host.contains(['.', ':']);
+            }
+            if rule.contains('*') {
+                let mut parts = rule.split('*');
+                let Some(mut rest) = host.strip_prefix(parts.next().unwrap()) else {
+                    return false;
+                };
+                let end = parts.next_back().unwrap();
+                for part in parts {
+                    let Some((_, tail)) = rest.split_once(part) else {
+                        return false;
+                    };
+                    rest = tail;
+                }
+                return rest.ends_with(end);
+            }
+            let domain = rule.trim_start_matches('.');
+            host == domain
+                || ((suffix || rule.starts_with('.'))
+                    && host
+                        .strip_suffix(domain)
+                        .is_some_and(|prefix| prefix.ends_with('.')))
+        };
+        if self.overrides.split(';').any(|rule| matches(rule, false))
+            || self
+                .no_proxy
+                .split([',', ';'])
+                .any(|rule| matches(rule, true))
+        {
+            return None;
+        }
+        Some(self.url.clone())
+    }
+}
+
+#[cfg(windows)]
+fn windows_proxy() -> Option<UpdateProxy> {
+    let key = windows_registry::CURRENT_USER
+        .open(r"Software\Microsoft\Windows\CurrentVersion\Internet Settings")
+        .ok()
+        .filter(|key| key.get_u32("ProxyEnable").ok() == Some(1));
+    let url = ["HTTPS_PROXY", "ALL_PROXY"]
+        .iter()
+        .find_map(|name| parse_proxy(&std::env::var(name).ok()?))
+        .or_else(|| parse_proxy(&key.as_ref()?.get_string("ProxyServer").ok()?))?;
+    Some(UpdateProxy {
+        url,
+        overrides: key
+            .and_then(|key| key.get_string("ProxyOverride").ok())
+            .unwrap_or_default()
+            .to_ascii_lowercase(),
+        no_proxy: std::env::var("NO_PROXY")
+            .or_else(|_| std::env::var("no_proxy"))
+            .unwrap_or_default()
+            .to_ascii_lowercase(),
+    })
+}
+
+struct VersionClient {
+    proxy: Option<UpdateProxy>,
+    client: reqwest::Client,
+}
+
+impl UpdaterState {
+    fn version_client(&self, source: UpdateSource) -> Result<reqwest::Client> {
+        #[cfg(windows)]
+        let proxy = windows_proxy();
+        #[cfg(not(windows))]
+        let proxy: Option<UpdateProxy> = None;
+        let mut clients = self.clients.lock().unwrap_or_else(|e| e.into_inner());
+        if let Some(cached) = clients.get(&source).filter(|c| c.proxy == proxy) {
+            return Ok(cached.client.clone());
+        }
+        let mut builder = reqwest::Client::builder()
+            .user_agent(concat!("Vesper/", env!("CARGO_PKG_VERSION")))
+            .https_only(true)
+            .connect_timeout(Duration::from_secs(4))
+            .timeout(VERSION_TIMEOUT)
+            .redirect(reqwest::redirect::Policy::custom(move |attempt| {
+                let Some(first) = attempt.previous().first() else {
+                    return attempt.stop();
+                };
+                let mirror = (source == UpdateSource::Mirror).then_some(first);
+                // Only the HEAD probe targets /latest. Keep its Location for validation.
+                if first.as_str() == GITHUB_LATEST || !redirect_allowed(attempt.url(), mirror) {
+                    attempt.stop()
+                } else if attempt.previous().len() >= 10 {
+                    attempt.error("too many update redirects")
+                } else {
+                    attempt.follow()
+                }
+            }));
+        #[cfg(windows)]
+        {
+            builder = builder.no_proxy();
+        }
+        if let Some(config) = proxy.clone() {
+            builder = builder.proxy(reqwest::Proxy::custom(move |url| config.route(url)));
+        }
+        let client = builder.build().map_err(version_error)?;
+        clients.insert(
+            source,
+            VersionClient {
+                proxy,
+                client: client.clone(),
+            },
+        );
+        Ok(client)
+    }
+}
+
+fn version_error(error: reqwest::Error) -> crate::Error {
+    if error.is_timeout() {
+        err("timeout", "更新请求超时，请重试")
+    } else {
+        err("network", "无法连接更新源，请检查网络或切换更新源")
+    }
+}
+
+fn release_version(location: &str) -> Option<String> {
+    let tag = location.strip_prefix("https://github.com/yingqianlan1234/Vesper/releases/tag/")?;
+    Version::parse(without_version_prefix(tag))
+        .ok()
+        .map(|v| v.to_string())
+}
+
+async fn latest_version(client: &reqwest::Client) -> Option<String> {
+    let response = client
+        .head(GITHUB_LATEST)
+        .timeout(Duration::from_secs(3))
         .send()
         .await
-        .map_err(|e| updater_error(UpdaterError::Reqwest(e)))?;
+        .ok()?;
+    if !matches!(response.status().as_u16(), 301 | 302 | 303 | 307 | 308) {
+        return None;
+    }
+    release_version(
+        response
+            .headers()
+            .get(reqwest::header::LOCATION)?
+            .to_str()
+            .ok()?,
+    )
+}
+
+async fn fetch_version(
+    client: reqwest::Client,
+    raw: &str,
+    source: UpdateSource,
+    mirror: String,
+) -> Result<String> {
+    let endpoint = update_endpoint(raw, source, &mirror)?;
+    if source == UpdateSource::Github && raw == GITHUB_LATEST_JSON_URL {
+        if let Some(version) = latest_version(&client).await {
+            return Ok(version);
+        }
+    }
+    let mut response = client.get(endpoint).send().await.map_err(version_error)?;
     if !response.status().is_success() {
         return Err(err("upstream", "更新清单不可用"));
     }
@@ -610,11 +825,7 @@ async fn fetch_version(raw: &str, source: UpdateSource, mirror: String) -> Resul
         return Err(too_large());
     }
     let mut body = Vec::new();
-    while let Some(chunk) = response
-        .chunk()
-        .await
-        .map_err(|e| updater_error(UpdaterError::Reqwest(e)))?
-    {
+    while let Some(chunk) = response.chunk().await.map_err(version_error)? {
         if chunk.len() > MANIFEST_LIMIT - body.len() {
             return Err(too_large());
         }
@@ -640,25 +851,90 @@ fn channel_versions_json(
     })
 }
 
+type VersionKey = (UpdateSource, String);
+
+#[derive(Default)]
+struct VersionCache(HashMap<VersionKey, (Instant, Value)>);
+
+impl VersionCache {
+    fn get(&self, key: &VersionKey, force: bool, now: Instant) -> Option<Value> {
+        let (saved, value) = self.0.get(key)?;
+        (!force && now.duration_since(*saved) < VERSION_TTL).then(|| value.clone())
+    }
+
+    fn save(&mut self, key: VersionKey, value: &Value, now: Instant) {
+        if value["stableVersion"].is_string() || value["betaRawVersion"].is_string() {
+            self.0.insert(key, (now, value.clone()));
+        }
+    }
+
+    fn refresh(&mut self, key: &VersionKey, channel: UpdateChannel, version: &str) {
+        let Some((_, value)) = self.0.get_mut(key) else {
+            return;
+        };
+        let Ok(version) = Version::parse(without_version_prefix(version)) else {
+            return;
+        };
+        let (field, error) = match channel {
+            UpdateChannel::Stable => ("stableVersion", "stableError"),
+            UpdateChannel::Beta => ("betaRawVersion", "betaError"),
+        };
+        value[field] = json!(version.to_string());
+        value[error] = Value::Null;
+        value["betaVersion"] = json!(newest(
+            value["stableVersion"].as_str(),
+            value["betaRawVersion"].as_str(),
+            |v| *v
+        ));
+    }
+}
+
 #[tauri::command]
 pub(crate) async fn app_update_channel_versions(
     window: WebviewWindow,
     state: State<'_, UpdaterState>,
     source_override: Option<String>,
+    force: Option<bool>,
 ) -> Result<Value> {
     require_main(&window)?;
-    let settings = state.lock_settings()?.clone();
-    let source = settings.resolve_source(source_override.as_deref())?;
-    let (stable, beta) = both_channels(
-        fetch_version(
-            GITHUB_LATEST_JSON_URL,
-            source,
-            settings.custom_mirror.clone(),
-        ),
-        fetch_version(GITHUB_BETA_JSON_URL, source, settings.custom_mirror),
-    )
-    .await;
-    Ok(channel_versions_json(source, stable, beta))
+    let (key, generation) = {
+        let settings = state.lock_settings()?;
+        let source = settings.resolve_source(source_override.as_deref())?;
+        (
+            (source, settings.custom_mirror.clone()),
+            state.generation.load(Ordering::Acquire),
+        )
+    };
+    if let Some(value) = state
+        .versions
+        .lock()
+        .unwrap_or_else(|e| e.into_inner())
+        .get(&key, force.unwrap_or_default(), Instant::now())
+    {
+        return Ok(value);
+    }
+    let source = key.0;
+    let client = state.version_client(source)?;
+    let stable = fetch_version(
+        client.clone(),
+        GITHUB_LATEST_JSON_URL,
+        source,
+        key.1.clone(),
+    );
+    let beta = fetch_version(client, GITHUB_BETA_JSON_URL, source, key.1.clone());
+    // The probe and manifest fallback share a single deadline.
+    let stable = async {
+        tokio::time::timeout(VERSION_TIMEOUT, stable)
+            .await
+            .unwrap_or_else(|_| Err(err("timeout", "更新请求超时，请重试")))
+    };
+    let (stable, beta) = both_channels(stable, beta).await;
+    let value = channel_versions_json(source, stable, beta);
+    let mut versions = state.versions.lock().unwrap_or_else(|e| e.into_inner());
+    if state.generation.load(Ordering::Acquire) == generation {
+        versions.save(key, &value, Instant::now());
+    }
+    Ok(value)
 }
 
 async fn check_endpoint(
@@ -674,6 +950,16 @@ async fn check_endpoint(
         .map_err(updater_error)?
         .timeout(Duration::from_secs(20))
         .configure_client(move |builder| {
+            #[cfg(windows)]
+            let builder = {
+                let builder = builder.no_proxy();
+                match windows_proxy() {
+                    Some(config) => {
+                        builder.proxy(updater_http::Proxy::custom(move |url| config.route(url)))
+                    }
+                    None => builder,
+                }
+            };
             builder
                 .https_only(true)
                 .redirect(redirect_policy(source, &endpoint))
@@ -725,8 +1011,20 @@ pub(crate) async fn app_update_check(
         source,
         settings.custom_mirror.clone(),
     );
+    let key = (source, settings.custom_mirror.clone());
+    let refresh = |channel, result: &Result<Option<Update>>| {
+        if let Ok(Some(update)) = result {
+            if let Ok(mut cache) = state.versions.try_lock() {
+                cache.refresh(&key, channel, &update.version);
+            }
+        }
+    };
     let update = match channel {
-        UpdateChannel::Stable => stable.await?,
+        UpdateChannel::Stable => {
+            let result = stable.await;
+            refresh(UpdateChannel::Stable, &result);
+            result?
+        }
         UpdateChannel::Beta => {
             let beta = check_endpoint(
                 app.clone(),
@@ -735,6 +1033,8 @@ pub(crate) async fn app_update_check(
                 settings.custom_mirror,
             );
             let (stable, beta) = both_channels(stable, beta).await;
+            refresh(UpdateChannel::Stable, &stable);
+            refresh(UpdateChannel::Beta, &beta);
             beta_check_result(stable, beta, |update| &update.version)?
         }
     };
@@ -897,6 +1197,142 @@ mod tests {
 
     const ARTIFACT: &str =
         "https://github.com/yingqianlan1234/Vesper/releases/download/v1.2.0/Vesper.exe";
+
+    #[test]
+    fn latest_location_requires_exact_repository_and_semver() {
+        let prefix = "https://github.com/yingqianlan1234/Vesper/releases/tag/";
+        for (tag, expected) in [("1.2.3", "1.2.3"), ("v1.2.3-pre.1+abc", "1.2.3-pre.1+abc")] {
+            assert_eq!(
+                release_version(&format!("{prefix}{tag}")).as_deref(),
+                Some(expected)
+            );
+        }
+        for tag in [
+            "",
+            "v1.2",
+            "v01.2.3",
+            "v1.2.3/asset",
+            "v1.2.3?x",
+            "../v1.2.3",
+        ] {
+            assert_eq!(release_version(&format!("{prefix}{tag}")), None);
+        }
+        for url in [
+            "https://github.com.evil.org/yingqianlan1234/Vesper/releases/tag/v1.2.3",
+            "https://github.com@evil.org/yingqianlan1234/Vesper/releases/tag/v1.2.3",
+            "http://github.com/yingqianlan1234/Vesper/releases/tag/v1.2.3",
+            "https://github.com/yingqianlan1234/Vesper/releases/download/v1.2.3",
+            "https://github.com/other/Vesper/releases/tag/v1.2.3",
+        ] {
+            assert_eq!(release_version(url), None);
+        }
+    }
+
+    #[test]
+    fn windows_proxy_accepts_only_valid_https_routes() {
+        for (raw, port) in [
+            ("127.0.0.1:7890", 7890),
+            ("http://127.0.0.1:7890", 7890),
+            ("http=127.0.0.1:7890;https=127.0.0.1:7891", 7891),
+            ("https=127.0.0.1:7891;http=127.0.0.1:7890", 7891),
+        ] {
+            assert_eq!(
+                parse_proxy(raw).unwrap().as_str(),
+                format!("http://127.0.0.1:{port}/")
+            );
+        }
+        for raw in [
+            "",
+            " ",
+            "invalid",
+            ":7890",
+            "host:0",
+            "host:65536",
+            "host:abc",
+            "http=localhost:7890",
+            "https=",
+            "ftp://host:80",
+            "a@host:80",
+            "host:80/path",
+            "host:80?x",
+            "host:80#x",
+            "bad host:80",
+        ] {
+            assert!(parse_proxy(raw).is_none(), "{raw}");
+        }
+    }
+
+    #[test]
+    fn update_proxy_bypasses_windows_and_environment_exceptions() {
+        let mut config = UpdateProxy {
+            url: parse_proxy("127.0.0.1:7890").unwrap(),
+            overrides: "*.github.com; mirror.example.org; <local>;192.168.*.*".into(),
+            no_proxy: "example.net, .internal.test, download.test:8443".into(),
+        };
+        for host in [
+            "api.github.com",
+            "mirror.example.org",
+            "intranet",
+            "192.168.1.2",
+            "example.net",
+            "cdn.example.net",
+            "cdn.internal.test",
+            "download.test:8443",
+        ] {
+            let target = Url::parse(&format!("https://{host}/latest")).unwrap();
+            assert_eq!(config.route(&target), None, "{host}");
+        }
+        for host in [
+            "github.com",
+            "api.github.com.example.org",
+            "otherexample.net",
+            "download.test",
+        ] {
+            let target = Url::parse(&format!("https://{host}/latest")).unwrap();
+            assert_eq!(config.route(&target).as_ref(), Some(&config.url), "{host}");
+        }
+        config.overrides.clear();
+        config.no_proxy = "*".into();
+        assert_eq!(config.route(&Url::parse(GITHUB_LATEST).unwrap()), None);
+    }
+
+    #[test]
+    fn channel_cache_is_scoped_expires_and_honors_force() {
+        let mut cache = VersionCache::default();
+        let now = Instant::now();
+        let key = (UpdateSource::Mirror, "https://one.example/".to_owned());
+        let failed = || Err(err("network", "offline"));
+        let empty = channel_versions_json(key.0, failed(), failed());
+        cache.save(key.clone(), &empty, now);
+        assert!(cache.get(&key, false, now).is_none());
+        let partial = channel_versions_json(key.0, failed(), Ok("1.2.0-pre.1".into()));
+        cache.save(key.clone(), &partial, now);
+        assert_eq!(
+            cache.get(&key, false, now + Duration::from_secs(59)),
+            Some(partial)
+        );
+        assert!(cache.get(&key, true, now).is_none());
+        assert!(cache
+            .get(&key, false, now + Duration::from_secs(60))
+            .is_none());
+        assert!(cache
+            .get(&(UpdateSource::Github, key.1.clone()), false, now)
+            .is_none());
+        assert!(cache
+            .get(&(key.0, "https://two.example/".into()), false, now)
+            .is_none());
+        cache.refresh(&key, UpdateChannel::Stable, "v1.2.0");
+        let value = cache.get(&key, false, now).unwrap();
+        assert_eq!(value["stableVersion"], "1.2.0");
+        assert!(value["stableError"].is_null());
+        assert_eq!(value["betaRawVersion"], "1.2.0-pre.1");
+        assert_eq!(value["betaVersion"], "1.2.0");
+        cache.refresh(&key, UpdateChannel::Beta, "1.3.0-pre.1");
+        assert_eq!(
+            cache.get(&key, false, now).unwrap()["betaVersion"],
+            "1.3.0-pre.1"
+        );
+    }
 
     #[test]
     fn mirror_prefix_normalizes_https_paths_and_templates() {
@@ -1142,6 +1578,8 @@ mod tests {
         let dir = std::env::temp_dir().join(format!("vesper-route-{:016x}", rand::random::<u64>()));
         let path = dir.join("update-settings.json");
         let state = UpdaterState {
+            versions: Mutex::default(),
+            clients: Mutex::default(),
             path: Some(path.clone()),
             settings: Mutex::new(UpdateSettingsPreference::default()),
             pending: Mutex::new(None),
@@ -1150,6 +1588,19 @@ mod tests {
             plugin_ready: false,
         };
         let mut settings = state.lock_settings().unwrap();
+        let seed_cache = |settings: &UpdateSettingsPreference| {
+            let value = channel_versions_json(
+                settings.source,
+                Ok("1.2.0".into()),
+                Ok("1.3.0-pre.1".into()),
+            );
+            state.versions.lock().unwrap().save(
+                (settings.source, settings.custom_mirror.clone()),
+                &value,
+                Instant::now(),
+            );
+        };
+        seed_cache(&settings);
         let operation = UpdateOperation::start(&state.busy).unwrap();
         let mut next = settings.clone();
         next.auto_check = false;
@@ -1169,11 +1620,15 @@ mod tests {
         drop(operation);
         state.save_settings(&mut settings, next.clone()).unwrap();
         state.ensure_generation(1).unwrap();
+        assert_eq!(state.versions.lock().unwrap().0.len(), 1);
         next.source = UpdateSource::Mirror;
         state.save_settings(&mut settings, next.clone()).unwrap();
         state.ensure_generation(2).unwrap();
+        assert!(state.versions.lock().unwrap().0.is_empty());
+        seed_cache(&settings);
         next.custom_mirror = "https://mirror.example.com/".into();
         state.save_settings(&mut settings, next.clone()).unwrap();
+        assert!(state.versions.lock().unwrap().0.is_empty());
         state.save_settings(&mut settings, next).unwrap();
         drop(settings);
         state.ensure_installable(UpdateChannel::Beta, 3).unwrap();

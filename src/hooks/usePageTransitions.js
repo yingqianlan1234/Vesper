@@ -1,8 +1,7 @@
 import { useLayoutEffect, useRef, useState } from 'react';
 
-const easeOut = 'cubic-bezier(0.22, 1, 0.36, 1)';
-const stretchEasing = 'cubic-bezier(0.36, 0.08, 0.64, 0.92)';
-const stretchDuration = 500;
+const easeOut = 'cubic-bezier(0.22, 0.82, 0.32, 1)';
+const stretchEasing = 'cubic-bezier(0.28, 0.12, 0.26, 1)';
 const selectors = {
   settings: '.nr-settings-page',
   stage: '.nr-radio-stage',
@@ -29,6 +28,7 @@ export function usePageTransitions(view, settingsSection) {
   const previousView = useRef(view);
   const previousPage = useRef(null);
   const morphAnimations = useRef([]);
+  const pageAnimation = useRef(null);
   const [keepStage, setKeepStage] = useState(false);
   const [keepLibrary, setKeepLibrary] = useState(view === 'library');
   const libraryVisible = view === 'library' || (view === 'stage' && keepLibrary);
@@ -41,27 +41,25 @@ export function usePageTransitions(view, settingsSection) {
     const app = appRef.current;
     const surface = surfaceRef.current;
     const stage = app.querySelector(selectors.stage);
-    const deck = stage?.querySelector('.nr-stage-deck');
     const dock = app.querySelector('.nr-dock-island');
     const library = app.querySelector('.lw-library');
-    const libraryLayers = [library, app.querySelector('.library-bar'), app.querySelector('.nr-top-center')];
+    const libraryLayers = [library, app.querySelector('.library-bar'), app.querySelector('.nr-top-center')].filter(Boolean);
     const toStage = view === 'stage';
     const fromStage = from === 'stage';
     const morphsDock = (from === 'library' && toStage) || (fromStage && view === 'library');
 
     const oldAnimations = morphAnimations.current;
     // Sample a stretch in flight so reversing midway keeps the same contour.
-    const inFlightShape = oldAnimations.length
+    const inFlightShape = oldAnimations.length && surface
       ? shapeFrame(surface.getBoundingClientRect(), Number.parseFloat(getComputedStyle(surface).borderRadius))
       : null;
     const inFlightContent = oldAnimations.length && stage ? getComputedStyle(stage).opacity : null;
-    const inFlightDeck = oldAnimations.length && deck ? getComputedStyle(deck).transform : null;
-    const inFlightLibrary = oldAnimations.length ? getComputedStyle(library).opacity : null;
+    const inFlightLibrary = oldAnimations.length && library ? getComputedStyle(library).opacity : null;
     oldAnimations.forEach(animation => animation.cancel());
     morphAnimations.current = [];
     if (view !== 'stage') setKeepLibrary(view === 'library');
 
-    if (!morphsDock || !canAnimate(stage) || !canAnimate(surface)) {
+    if (!morphsDock || !dock || !canAnimate(stage) || !canAnimate(surface)) {
       if (toStage) setKeepLibrary(false);
       setKeepStage(false);
       return;
@@ -86,40 +84,30 @@ export function usePageTransitions(view, settingsSection) {
     const end = toStage ? expanded : collapsed;
     const distance = Number.parseFloat(collapsed.top) - Number.parseFloat(expanded.top);
     const travel = Math.abs(Number.parseFloat(end.top) - Number.parseFloat(start.top));
+    const stretchDuration = toStage ? 350 : 300;
     const duration = inFlightShape && distance > 0
-      ? Math.max(110, stretchDuration * Math.min(1, travel / distance))
+      ? Math.max(100, stretchDuration * Math.min(1, travel / distance))
       : stretchDuration;
     const geometryTiming = { duration, easing: stretchEasing, fill: 'both' };
     const opacityTiming = { duration, fill: 'both' };
 
     const reveal = [
       { opacity: 0, offset: 0 },
-      { opacity: 0, offset: 0.27 },
-      { opacity: 1, offset: 0.7 },
+      { opacity: 0, offset: 0.22 },
+      { opacity: 1, offset: 0.76 },
       { opacity: 1, offset: 1 },
     ];
     const backdrop = [
       { opacity: 1, offset: 0 },
-      { opacity: 1, offset: 0.24 },
-      { opacity: 0, offset: 0.85 },
+      { opacity: 1, offset: 0.12 },
+      { opacity: 0, offset: 0.76 },
       { opacity: 0, offset: 1 },
     ];
-    const deckRise = [
-      { transform: 'translateY(32px)', offset: 0 },
-      { transform: 'translateY(32px)', offset: 0.28 },
-      { transform: 'translateY(0)', offset: 0.95 },
-      { transform: 'translateY(0)', offset: 1 },
-    ];
     const contentFrames = toStage ? reveal : reverse(reveal);
-    const deckFrames = toStage ? deckRise : reverse(deckRise);
     const backdropFrames = toStage ? backdrop : reverse(backdrop);
     if (inFlightContent !== null) {
       contentFrames[0] = { opacity: inFlightContent, offset: 0 };
       contentFrames[1] = { ...contentFrames[1], opacity: inFlightContent };
-    }
-    if (inFlightDeck !== null) {
-      deckFrames[0] = { transform: inFlightDeck, offset: 0 };
-      deckFrames[1] = { ...deckFrames[1], transform: inFlightDeck };
     }
     if (inFlightLibrary !== null) {
       backdropFrames[0] = { opacity: inFlightLibrary, offset: 0 };
@@ -134,7 +122,8 @@ export function usePageTransitions(view, settingsSection) {
         { clipPath: contentClip(end, stageRect, capsule.bottom) },
       ], geometryTiming),
       stage.animate(contentFrames, opacityTiming),
-      deck?.animate(deckFrames, opacityTiming),
+      // The surface owns the spatial motion. Moving the record deck again
+      // underneath makes it look like it slides away from the rising shell.
       ...libraryLayers.map(layer => layer.animate(backdropFrames, opacityTiming)),
     ].filter(Boolean);
     morphAnimations.current = animations;
@@ -153,8 +142,34 @@ export function usePageTransitions(view, settingsSection) {
     morphAnimations.current = [];
   }, [keepStage, libraryVisible, view]);
 
-  useLayoutEffect(() => () => {
-    morphAnimations.current.forEach(animation => animation.cancel());
+  useLayoutEffect(() => {
+    const motion = window.matchMedia?.('(prefers-reduced-motion: reduce)');
+    const cancel = () => {
+      const running = morphAnimations.current;
+      morphAnimations.current = [];
+      for (const animation of running) animation.cancel();
+      pageAnimation.current?.cancel();
+      pageAnimation.current = null;
+      return running.length > 0;
+    };
+    const finishNow = () => {
+      if (!cancel()) return;
+      const current = previousView.current;
+      setKeepStage(current === 'stage');
+      setKeepLibrary(current === 'library');
+    };
+    const onVisibility = () => { if (document.hidden) finishNow(); };
+    const onMotion = () => { if (motion?.matches) finishNow(); };
+    // Resize invalidates the measured clip; do not stretch from stale bounds.
+    window.addEventListener('resize', finishNow);
+    document.addEventListener('visibilitychange', onVisibility);
+    motion?.addEventListener?.('change', onMotion);
+    return () => {
+      window.removeEventListener('resize', finishNow);
+      document.removeEventListener('visibilitychange', onVisibility);
+      motion?.removeEventListener?.('change', onMotion);
+      cancel();
+    };
   }, []);
 
   useLayoutEffect(() => {
@@ -168,10 +183,14 @@ export function usePageTransitions(view, settingsSection) {
     const page = appRef.current.querySelector(selector);
     if (!canAnimate(page)) return;
     const animation = page.animate([
-      { opacity: 0.3, transform: `translateY(${view === 'stage' ? 10 : 6}px)` },
+      { opacity: 0.78, transform: `translateY(${view === 'stage' ? 6 : 3}px)` },
       { opacity: 1, transform: 'translateY(0)' },
-    ], { duration: view === 'stage' ? 280 : 220, easing: easeOut });
-    return () => animation.cancel();
+    ], { duration: view === 'stage' ? 230 : 180, easing: easeOut });
+    pageAnimation.current = animation;
+    return () => {
+      if (pageAnimation.current === animation) pageAnimation.current = null;
+      animation.cancel();
+    };
   }, [view, settingsSection]);
 
   return { appRef, surfaceRef, keepStage, libraryVisible };

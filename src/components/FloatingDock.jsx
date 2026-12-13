@@ -35,6 +35,7 @@ export const FloatingDock = memo(function FloatingDock({
   pending,
   activeProvider,
   audio,
+  lyrics,
   restoredProgress,
   onSeek,
   onSeekEnd,
@@ -210,6 +211,7 @@ export const FloatingDock = memo(function FloatingDock({
     <PlaybackProgress
       variant={inStage ? 'stage' : 'bar'}
       audio={audio}
+      lyrics={lyrics}
       restored={restoredProgress}
       onSeekEnd={onSeekEnd}
       onSeek={onSeek}

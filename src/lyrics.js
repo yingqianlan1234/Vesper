@@ -1,3 +1,15 @@
+// Last cue at or before the media clock; -1 during the intro.
+export function lyricIndexAt(list, position) {
+  let lo = 0;
+  let hi = list.length;
+  while (lo < hi) {
+    const mid = Math.floor((lo + hi) / 2);
+    if (list[mid].at <= position) lo = mid + 1;
+    else hi = mid;
+  }
+  return lo - 1;
+}
+
 function parseFractionSeconds(sep, frac) {
   if (!frac) return 0;
   if (sep === ':') {

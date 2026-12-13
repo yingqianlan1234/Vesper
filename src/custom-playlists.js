@@ -102,6 +102,17 @@ export function sanitizeCustomTrack(raw) {
   const coverUrl = safeCoverUrl(provider, raw);
   if (coverUrl) out.coverUrl = coverUrl;
 
+  if (provider === 'netease') {
+    const kind = value => (typeof value === 'string' ? value.trim().toLowerCase() : '');
+    const isCloud =
+      raw.isCloud === true ||
+      [1, 2].includes(Number(raw.t)) ||
+      [raw.variant, raw.sourceKind, raw.origin]
+        .map(kind)
+        .some(value => ['cloud', 'cloud-disk', 'cloud-song'].includes(value));
+    if (isCloud) out.isCloud = true;
+  }
+
   if (provider === 'qqmusic') {
     const mediaMid = safeMediaMid(raw.mediaMid);
     if (mediaMid) out.mediaMid = mediaMid;
@@ -465,6 +476,7 @@ export function hydrateCustomTrack(track, workspaces = {}) {
     ...(track.coverUrl ? { coverUrl: track.coverUrl } : {}),
     duration: Number(track.duration) || 0,
     ...(track.mediaMid ? { mediaMid: track.mediaMid } : {}),
+    ...(track.isCloud ? { isCloud: true } : {}),
     accountId,
     customKey: customTrackKey(track),
   };

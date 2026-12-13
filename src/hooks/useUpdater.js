@@ -116,12 +116,16 @@ export function useUpdater({ canAppUpdater, desktop, errorText, beforeInstall })
     });
   };
 
-  const refreshChannelVersions = async ({ sourceOverride } = {}) => {
+  const refreshChannelVersions = async ({ sourceOverride, force = false } = {}) => {
     if (!canAppUpdater || typeof desktop?.updaterChannelVersions !== 'function') return null;
     const seq = ++channelVersionsSeqRef.current;
     setChannelVersions(prev => ({ ...prev, loading: true }));
     try {
-      const res = await desktop.updaterChannelVersions(sourceOverride ? { sourceOverride } : {});
+      const options = {
+        ...(sourceOverride ? { sourceOverride } : {}),
+        ...(force ? { force: true } : {}),
+      };
+      const res = await desktop.updaterChannelVersions(options);
       if (!updateMountedRef.current || seq !== channelVersionsSeqRef.current) return null;
       const next = {
         loading: false,

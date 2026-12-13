@@ -32,6 +32,7 @@ mod autostart;
 mod custom_playlists_storage;
 mod feedback;
 mod netease_library;
+mod netease_listening;
 mod netease_recommendations;
 mod playback_storage;
 #[cfg(any(windows, target_os = "macos"))]
@@ -93,6 +94,7 @@ struct Session {
     generation: u64,
     storage_error: bool,
     account_id: Option<u64>,
+    listening: netease_listening::ListeningGate,
 }
 struct App {
     client: reqwest::Client,
@@ -575,7 +577,7 @@ async fn netease_url(app: State<'_, App>, id: u64, level: Option<Value>) -> Resu
             false,
         )
     };
-    let (response, _) = request(level).await?;
+    let (mut response, _) = request(level).await?;
     if level != "standard" && netease_should_fallback(&response) {
         {
             let state = app
@@ -584,8 +586,9 @@ async fn netease_url(app: State<'_, App>, id: u64, level: Option<Value>) -> Resu
                 .map_err(|_| err("storage", "会话不可用"))?;
             ensure_generation(&state, generation)?;
         }
-        return Ok(request("standard").await?.0);
+        response = request("standard").await?.0;
     }
+    netease_listening::attach_permit(&app, &mut response, cookie.as_deref(), generation, id);
     // Preserve actual upstream level/br and freeTrialInfo on each track.
     Ok(response)
 }
@@ -704,8 +707,9 @@ async fn netease_qr_check(app: State<'_, App>) -> Result<Value> {
     entry()?
         .set_password(&cookie)
         .map_err(|_| err("storage", "无法安全保存登录凭据"))?;
+    s.listening.clear_permission();
     s.cookie = Some(cookie);
-    s.account_id = None;
+    s.account_id = profile.get("userId").and_then(Value::as_u64);
     s.storage_error = false;
     s.qr = None;
     s.generation += 1;
@@ -741,6 +745,9 @@ async fn netease_account(app: State<'_, App>) -> Result<Value> {
             .map_err(|_| err("storage", "会话不可用"))?;
         ensure_generation(&state, generation)?;
         ensure_account_snapshot(&state, Some(&cookie))?;
+        if state.account_id != Some(id) {
+            state.listening.clear_permission();
+        }
         state.account_id = Some(id);
     }
     Ok(json!({"profile":profile}))
@@ -837,6 +844,7 @@ async fn netease_logout(app: State<'_, App>) -> Result<Value> {
     s.generation += 1;
     s.qr = None;
     s.storage_error = false;
+    s.listening.clear_permission();
     s.cookie = None;
     s.account_id = None;
     Ok(json!({"localCleared":true,"remoteRevoked":false}))
@@ -852,6 +860,7 @@ fn host_capabilities() -> Value {
         "customTitlebar": cfg!(any(windows, target_os = "macos")),
         "localTrackCover": cfg!(any(windows, target_os = "macos")),
         "customPlaylistsStorage": true,
+        "neteaseListeningReport": true,
         "feedback": true,
         "autostart": cfg!(windows),
     })
@@ -1088,6 +1097,8 @@ fn main() {
             netease_search_suggest,
             netease_lyric,
             netease_url,
+            netease_listening::netease_listening_set,
+            netease_listening::netease_listening_report,
             netease_library::netease_like,
             netease_library::netease_likelist,
             netease_library::netease_fm_trash,

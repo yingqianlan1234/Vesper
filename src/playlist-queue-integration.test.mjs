@@ -143,8 +143,20 @@ try {
   await wait(() => plays === 1 && requested.some(row => row.join(':') === 'netease:11:2'), '首页起播和后台请求');
   assert.equal(current(), '网易曲 1');
 
+  control('打开播放队列').focus();
   await openQueue('网易曲 1');
   assert.deepEqual(queueNames(), ['网易曲 1', '网易曲 2', '网易曲 3', '网易曲 4']);
+  const drawerTrigger = control('打开播放队列');
+  const drawer = document.querySelector('.queue-overlay');
+  assert.equal(document.activeElement, control('关闭播放队列'), '打开时焦点进入队列');
+  document.activeElement.dispatchEvent(new window.KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
+  await wait(() => drawer.hasAttribute('inert'), '退出中的抽屉立即停止交互');
+  assert.equal(document.activeElement, drawerTrigger, '关闭时立刻归还焦点');
+  drawerTrigger.click();
+  await wait(() => document.activeElement === control('关闭播放队列') && !drawer.hasAttribute('inert'),
+    '打断退出后复用抽屉，无不可交互帧');
+  await new Promise(done => setTimeout(done, 240));
+  assert.equal(document.querySelector('.queue-overlay'), drawer, '旧退出计时不得卸载已重新打开的抽屉');
   control('移除 网易曲 3').click();
   await wait(() => !queueTrack('网易曲 3'), '删除旧曲');
   control('将 网易曲 4 设为下一首播放').click();
@@ -257,6 +269,67 @@ try {
   window.dispatchEvent(new Event('pagehide'));
   await wait(() => saves.some(state => state.normalQueue?.tracks.length === 1000), '保存 1000 首');
   assert.equal(requested.some(row => row.join(':') === 'netease:13:11'), false);
+
+  await openQueue('大歌单曲 100');
+  const queueList = document.querySelector('.queue-list');
+  const now = activeRow();
+  let rowTop = 0;
+  let jump = null;
+  const scrollQueue = top => {
+    queueList.scrollTop = top;
+    queueList.dispatchEvent(new Event('scroll'));
+  };
+  Object.defineProperty(queueList, 'clientHeight', { value: 320 });
+  Object.defineProperty(now.parentElement, 'offsetTop', { get: () => rowTop });
+  Object.defineProperty(now.parentElement, 'offsetHeight', { value: 54 });
+  queueList.scrollTo = options => { jump = options; scrollQueue(options.top); };
+  const returnControl = () => control('回到正在播放');
+  const playsBeforeJump = plays;
+  const sourceBeforeJump = audio.src;
+  assert.match(now.textContent, /大歌单曲 100/);
+  scrollQueue(70);
+  await tick();
+  assert.equal(returnControl(), null, '刚滑出视区不出现');
+  scrollQueue(450);
+  await wait(() => returnControl()?.dataset.direction === 'up', '上方显示当前封面');
+  queueTrack('大歌单曲 110').click();
+  await wait(() => queueTrack('大歌单曲 110').parentElement.classList.contains('picked'), '保留手动选择');
+  assert.equal(activeRow(), now);
+  const grip = queueTrack('大歌单曲 110').parentElement.querySelector('.nr-queue-grip');
+  queueList.getBoundingClientRect = () => ({ top: 0, bottom: 320 });
+  grip.dispatchEvent(new window.MouseEvent('pointerdown', { bubbles: true, clientY: 130 }));
+  window.dispatchEvent(new window.MouseEvent('pointermove', { clientY: 150 }));
+  await wait(() => queueList.classList.contains('is-dragging'), '开始队列拖动');
+  assert.equal(returnControl(), null, '拖动时隐藏封面');
+  window.dispatchEvent(new window.KeyboardEvent('keydown', { key: 'Escape' }));
+  await wait(() => returnControl()?.dataset.direction === 'up', '取消拖动后恢复');
+  returnControl().click();
+  await wait(() => jump && !returnControl(), '点击仅滚动回当前曲');
+  assert.deepEqual(jump, { top: 0, behavior: 'smooth' });
+  assert.equal(document.activeElement, now, '焦点移交给当前歌曲');
+  assert.equal(plays, playsBeforeJump);
+  assert.equal(audio.src, sourceBeforeJump);
+  assert(queueTrack('大歌单曲 110').parentElement.classList.contains('picked'));
+
+  // Stub only measurements so both offscreen directions and reduced motion use the real drawer.
+  rowTop = 600;
+  scrollQueue(0);
+  await wait(() => returnControl()?.dataset.direction === 'down', '下方显示当前封面');
+  window.matchMedia = () => ({ matches: true });
+  returnControl().click();
+  await wait(() => !returnControl(), '减少动态效果时直接返回');
+  assert.deepEqual(jump, { top: 467, behavior: 'instant' });
+  delete window.matchMedia;
+  assert.equal(plays, playsBeforeJump);
+  await closeQueue();
+  button('QQ 音乐').click();
+  await wait(() => button('QQ 音乐').getAttribute('aria-pressed') === 'true', '切换至其他来源');
+  control('打开播放队列').click();
+  await wait(() => control('关闭播放队列'), '打开其他来源的队列');
+  assert.equal(returnControl(), null, '当前歌曲来自其他来源时不出现');
+  await closeQueue();
+  button('网易云').click();
+  await wait(() => button('网易云').getAttribute('aria-pressed') === 'true', '切回网易云');
 
   await openList('网易超大快照');
   await wait(() => libraryTrack('快照首曲'), '超大快照首曲');

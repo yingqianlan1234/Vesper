@@ -46,6 +46,8 @@ struct CustomTrack {
     cover_url: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     media_mid: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    is_cloud: Option<bool>,
 }
 
 fn valid_text(value: &str, max: usize) -> bool {
@@ -74,6 +76,9 @@ impl CustomTrack {
             return None;
         }
 
+        if self.provider != "netease" && self.is_cloud.is_some() {
+            return None;
+        }
         let cover = self.cover_url.as_deref();
         let media_mid = self.media_mid.as_deref();
         match self.provider.as_str() {
@@ -89,6 +94,9 @@ impl CustomTrack {
                     return None;
                 }
                 self.id = Value::from(id);
+                if self.is_cloud == Some(false) {
+                    self.is_cloud = None;
+                }
             }
             "qqmusic"
                 if self.id.as_str().is_some_and(valid_mid)
@@ -245,6 +253,18 @@ mod tests {
     }
 
     #[test]
+    fn netease_cloud_flag_roundtrip_and_legacy_compatibility() {
+        let roundtrip =
+            |data: &Value| serde_json::to_value(decode(&encode(data).unwrap()).unwrap()).unwrap();
+        let mut data = sample();
+        assert_eq!(roundtrip(&data), data);
+        data["playlists"][0]["tracks"][0]["isCloud"] = json!(true);
+        assert_eq!(roundtrip(&data), data);
+        data["playlists"][0]["tracks"][0]["isCloud"] = json!(false);
+        assert_eq!(roundtrip(&data), sample());
+    }
+
+    #[test]
     fn rejects_unknown_fields_and_reports_unsupported_version() {
         for pointer in ["", "/playlists/0", "/playlists/0/tracks/0"] {
             let mut data = sample();
@@ -263,6 +283,8 @@ mod tests {
     #[test]
     fn rejects_invalid_provider_fields() {
         for (track, field, value) in [
+            (1, "isCloud", json!(true)),
+            (2, "isCloud", json!(false)),
             (2, "id", json!("a/b")),
             (2, "id", json!("a\\b")),
             (2, "id", json!("a..b")),

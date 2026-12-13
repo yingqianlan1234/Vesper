@@ -1,9 +1,11 @@
-import React, { memo, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
+import React, { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
+import { useStageMotion } from '../hooks/useStageMotion.js';
 import { KaraokeLine } from './KaraokeLine.jsx';
 import { Icon } from './Icons.jsx';
 
 const noopSubscribe = () => () => {};
 const fallbackSnapshot = () => -1;
+const rowShift = row => parseFloat(window.getComputedStyle(row).translate?.split(' ')[1]) || 0;
 
 export const LyricPanel = memo(function LyricPanel({
   lyrics,
@@ -22,7 +24,9 @@ export const LyricPanel = memo(function LyricPanel({
     indexStore ? indexStore.getSnapshot : fallbackSnapshot
   );
   const activeIndex = indexStore ? storeIndex : index;
+  const motion = useStageMotion();
   const box = useRef(null);
+  const heldPointer = useRef(null);
   const timer = useRef(null);
   const rowAnimations = useRef([]);
   const rowOffsets = useRef(new Map());
@@ -39,27 +43,51 @@ export const LyricPanel = memo(function LyricPanel({
     [lyrics]
   );
 
-  const suspend = () => {
-    stopRowMotion();
-    const container = box.current;
-    if (container?.scrollTo) {
-      container.scrollTo({ top: container.scrollTop, behavior: 'auto' });
-    }
-    setFollowing(false);
-    if (timer.current) clearTimeout(timer.current);
+  const resumeAfterIdle = useCallback(() => {
+    clearTimeout(timer.current);
+    if (heldPointer.current !== null) return;
     timer.current = setTimeout(() => {
       timer.current = null;
       setFollowing(true);
     }, 5000);
+  }, []);
+
+  const suspend = event => {
+    if (event?.type === 'pointerdown') heldPointer.current = event.pointerId ?? 0;
+    const container = box.current;
+    // FLIP has already scrolled the container to its destination. Carry the
+    // unfinished visual offset into scrollTop before the user takes over.
+    if (container && rowAnimations.current.length) {
+      const current = container.querySelector('[aria-current="true"]');
+      const top = container.scrollTop - (current ? rowShift(current) : 0);
+      stopRowMotion();
+      container.scrollTop = top;
+    } else if (following && container?.scrollTo) {
+      container.scrollTo({ top: container.scrollTop, behavior: 'auto' });
+    }
+    setFollowing(false);
+    resumeAfterIdle();
   };
 
-  useEffect(
-    () => () => {
+  useEffect(() => {
+    const release = event => {
+      if (heldPointer.current === null ||
+          (event.pointerId != null && event.pointerId !== heldPointer.current)) return;
+      heldPointer.current = null;
+      resumeAfterIdle();
+    };
+    // A scrollbar drag can end outside the panel.
+    window.addEventListener('pointerup', release);
+    window.addEventListener('pointercancel', release);
+    window.addEventListener('blur', release);
+    return () => {
+      window.removeEventListener('pointerup', release);
+      window.removeEventListener('pointercancel', release);
+      window.removeEventListener('blur', release);
       stopRowMotion();
-      if (timer.current) clearTimeout(timer.current);
-    },
-    []
-  );
+      clearTimeout(timer.current);
+    };
+  }, [resumeAfterIdle]);
 
   const prevLyricsRef = useRef(lyrics);
   const hasPositioned = useRef(false);
@@ -75,7 +103,16 @@ export const LyricPanel = memo(function LyricPanel({
   useLayoutEffect(() => {
     const changed = prevLyricsRef.current !== lyrics;
     prevLyricsRef.current = lyrics;
-    if (changed && !following) setFollowing(true);
+    if (changed || activeIndex < 0) {
+      stopRowMotion();
+      rowOffsets.current.clear();
+      hasPositioned.current = false;
+    }
+    if (changed && !following) {
+      heldPointer.current = null;
+      clearTimeout(timer.current);
+      setFollowing(true);
+    }
     const container = box.current;
     if ((!following && !changed) || activeIndex < 0 || !container) return;
     if (transitioning && hasPositioned.current && !changed) return;
@@ -91,24 +128,22 @@ export const LyricPanel = memo(function LyricPanel({
     );
     const initial = !hasPositioned.current;
     hasPositioned.current = true;
-    const reduced =
-      typeof window.matchMedia === 'function' &&
-      window.matchMedia('(prefers-reduced-motion: reduce)').matches;
-    const snap = reduced || initial || changed || transitioning;
+    const delta = target - container.scrollTop;
+    const snap = !motion || initial || changed || transitioning ||
+      (container.clientHeight > 0 && Math.abs(delta) > container.clientHeight * .85);
     const rows = container.children;
     const radius = Math.ceil(container.clientHeight / 32) + 2;
     const offsets = new Map();
     const moves = [];
-    const delta = target - container.scrollTop;
     for (let i = Math.max(0, activeIndex - radius); i <= Math.min(rows.length - 1, activeIndex + radius); i++) {
       const row = rows[i];
       const top = row.offsetTop;
       offsets.set(row, top);
       if (!snap && row.animate) {
         // Retarget from the visible position, including any unfinished previous transition.
-        const shift = parseFloat(window.getComputedStyle(row).translate?.split(' ')[1]) || 0;
+        const shift = rowAnimations.current.length ? rowShift(row) : 0;
         const distance = (rowOffsets.current.get(row) ?? top) - top + delta + shift;
-        moves.push({ row, distance, depth: Math.abs(i - activeIndex) });
+        moves.push({ row, distance });
       }
     }
     stopRowMotion();
@@ -118,19 +153,15 @@ export const LyricPanel = memo(function LyricPanel({
     } else {
       container.scrollTop = target;
     }
-    for (const { row, distance, depth } of moves) {
+    // One trajectory for the whole verse; no delayed tail behind short cues.
+    const duration = Math.abs(delta) > 110 ? 300 : 240;
+    for (const { row, distance } of moves) {
       if (Math.abs(distance) < 1) continue;
-      const travel = Math.min(160, Math.max(-160, distance));
       rowAnimations.current.push(row.animate([
-        { translate: '0 ' + travel + 'px' }, { translate: '0 0px' },
-      ], {
-        duration: 440 + Math.min(depth, 5) * 24,
-        delay: Math.min(depth, 5) * 18,
-        easing: 'cubic-bezier(.22, 1, .36, 1)',
-        fill: 'backwards',
-      }));
+        { translate: '0 ' + distance + 'px' }, { translate: '0 0px' },
+      ], { duration, easing: 'cubic-bezier(.24, .78, .28, 1)' }));
     }
-  }, [activeIndex, following, lyrics, transitioning, showRomaji, showTrans]);
+  }, [activeIndex, following, lyrics, transitioning, showRomaji, showTrans, motion]);
 
   return (
     <div
@@ -191,6 +222,7 @@ export const LyricPanel = memo(function LyricPanel({
         ref={box}
         className={'lyric-lines' + (lyrics.length ? ' has-lyrics' : '')}
         onWheel={suspend}
+        onScroll={following ? undefined : resumeAfterIdle}
         onTouchStart={suspend}
         onPointerDown={suspend}
         onKeyDown={e => {

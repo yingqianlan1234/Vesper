@@ -1,5 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { accentFromPixels, extractAccent, lyricPaletteStyle } from './accent.js';
 import {playlistCoverUrl,artworkUrl,songAlbum} from './cover.js';
 test('歌单封面仅升级可信网易图片并拒绝不安全地址',()=>{
  assert.equal(playlistCoverUrl('http://p1.music.126.net/example.jpg?x=1'),'https://p1.music.126.net/example.jpg?x=1');
@@ -34,3 +35,58 @@ test('内嵌封面 data URI 仅放行安全栅格图并拒绝矢量和异常地�
  }
 });
 
+
+test('歌词从封面主色起步，单色走邻近色，双色走短弧且不改变环境光', () => {
+  const red = [194, 48, 74, 255], blue = [103, 154, 201, 255];
+  const warm = accentFromPixels(red);
+  const cool = accentFromPixels(blue);
+  assert.equal(warm.a, '#dd4b60');
+  assert.equal(cool.a, '#679ac9');
+  assert.equal(warm.lyric.origin, 16);
+  assert.equal(cool.lyric.origin, 247);
+  assert.equal(warm.lyric.span, -48);
+  assert.equal(cool.lyric.span, 48);
+  const twoTone = accentFromPixels([...red, ...red, 229, 173, 61, 255]);
+  assert.equal(twoTone.a, warm.a);
+  assert.equal(twoTone.lyric.origin, warm.lyric.origin);
+  assert.equal(twoTone.lyric.span, 65);
+  const acrossZero = accentFromPixels([235, 72, 90, 255, 206, 52, 164, 255]);
+  assert.equal(acrossZero.lyric.span, -37);
+});
+
+test('灰度、透明、弱色和加载失败沿用默认逐字与逐行棱镜', () => {
+  const gray = [121, 121, 121, 255];
+  const fallback = lyricPaletteStyle(null);
+  assert.equal(fallback['--lyric-origin'], 188);
+  assert.equal(fallback['--lyric-span'], 168);
+  assert.equal(fallback['--lyric-line-span'], 101);
+  const tinyLogo = [...Array(99).fill(gray).flat(), 194, 48, 74, 255];
+  assert.equal(accentFromPixels(tinyLogo).a, '#dd4b60');
+  for (const pixels of [gray, tinyLogo, [255, 0, 0, 0], [153, 145, 139, 255]]) {
+    assert.deepEqual(lyricPaletteStyle(accentFromPixels(pixels)), fallback);
+  }
+});
+
+test('同封面并发请求和缓存命中只读取一次像素，主题和歌词共享结果', async t => {
+  const { Image, document } = globalThis;
+  t.after(() => {
+    if (Image === undefined) delete globalThis.Image; else globalThis.Image = Image;
+    if (document === undefined) delete globalThis.document; else globalThis.document = document;
+  });
+  let reads = 0;
+  globalThis.Image = class {
+    set src(_) { queueMicrotask(() => this.onload()); }
+  };
+  globalThis.document = {
+    createElement: () => ({ getContext: () => ({
+      drawImage() {},
+      getImageData() { reads++; return { data: [194, 48, 74, 255] }; },
+    }) }),
+  };
+  const url = 'synthetic:cover';
+  const [first, repeat] = await Promise.all([extractAccent(url), extractAccent(url)]);
+  assert.ok(first.lyric);
+  assert.equal(first, repeat);
+  assert.equal(await extractAccent(url), first);
+  assert.equal(reads, 1);
+});

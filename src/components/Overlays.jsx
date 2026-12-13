@@ -1,4 +1,4 @@
-import React, { memo, useEffect, useRef, useState } from 'react';
+import React, { memo, useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import {
   artist,
   providerLabel,
@@ -14,7 +14,7 @@ import {
   hasTextSelectionShortcutWarning,
 } from '../utils/format.js';
 import { Icon } from './Icons.jsx';
-import { PlaylistCover, SourceTag } from './Artwork.jsx';
+import { PlaylistCover, SongArtwork, SourceTag } from './Artwork.jsx';
 import { customTrackKey } from '../custom-playlists.js';
 import { computePlayNextTarget } from '../playback-state.js';
 import {
@@ -455,9 +455,11 @@ export const QueueDrawer = memo(function QueueDrawer({
   reorderMixedQueue,
 }) {
   const [rendered, setRendered] = useState(showQueue);
-  const [closing, setClosing] = useState(false);
-  const closeTimerRef = useRef(null);
+  // Apply inert and the exit style in the same commit that closes the drawer.
+  const closing = !showQueue;
   const listRef = useRef(null);
+  const currentRowRef = useRef(null);
+  const [returnDirection, setReturnDirection] = useState(null);
   const dragRef = useRef(null);
   const ghostRef = useRef(null);
   const scrollRafRef = useRef(null);
@@ -473,37 +475,25 @@ export const QueueDrawer = memo(function QueueDrawer({
     setDragUi(null);
   };
 
-  useEffect(() => {
-    if (closeTimerRef.current) {
-      clearTimeout(closeTimerRef.current);
-      closeTimerRef.current = null;
-    }
+  useLayoutEffect(() => {
     if (showQueue) {
-      setRendered(true);
-      setClosing(false);
-      return;
+      if (!rendered) setRendered(true);
+      return undefined;
     }
+    if (!rendered) return undefined;
     stopDrag();
-    if (!rendered) return;
-    const reduced =
-      typeof globalThis.matchMedia === 'function' &&
-      globalThis.matchMedia('(prefers-reduced-motion: reduce)').matches;
-    if (reduced) {
+    if (window.matchMedia?.('(prefers-reduced-motion: reduce)').matches) {
       setRendered(false);
-      setClosing(false);
-      return;
+      return undefined;
     }
-    setClosing(true);
-    closeTimerRef.current = setTimeout(() => {
-      closeTimerRef.current = null;
-      setRendered(false);
-      setClosing(false);
-    }, 210);
+    // The opacity transition normally unmounts the drawer; this also covers
+    // a close before first paint or a browser that suppresses transitionend.
+    const timer = setTimeout(() => setRendered(false), 220);
+    return () => clearTimeout(timer);
   }, [showQueue, rendered]);
 
   useEffect(
     () => () => {
-      if (closeTimerRef.current) clearTimeout(closeTimerRef.current);
       if (scrollRafRef.current != null && typeof globalThis.cancelAnimationFrame === 'function') {
         globalThis.cancelAnimationFrame(scrollRafRef.current);
         scrollRafRef.current = null;
@@ -516,6 +506,56 @@ export const QueueDrawer = memo(function QueueDrawer({
   const activeQueue = isMixed ? mixedQueue : ws.queue;
   const tracks = activeQueue?.tracks || [];
   tracksRef.current = tracks;
+  const queueTrack = tracks[activeQueue?.index];
+  const currentIndex =
+    song && queueTrack &&
+    (isMixed
+      ? song.provider === queueTrack.provider && song.id === queueTrack.id
+      : song.provider === activeProvider && song.accountId === queueTrack.accountId &&
+        song.id === queueTrack.id)
+      ? activeQueue.index
+      : -1;
+  const canReturn = showQueue && rendered && !closing && !confirmClear && !pendingPlay &&
+    !dragUi && currentIndex >= 0;
+
+  const measureReturn = useCallback(() => {
+    const list = listRef.current;
+    const row = currentRowRef.current;
+    if (!canReturn || !list?.clientHeight || !row) {
+      setReturnDirection(null);
+      return;
+    }
+    const top = list.scrollTop;
+    const bottom = top + list.clientHeight;
+    // Wait until the row is beyond the viewport by several rows, not merely clipped.
+    const gap = Math.max(52, list.clientHeight * 0.2);
+    setReturnDirection(
+      row.offsetTop + row.offsetHeight < top - gap ? 'up' :
+      row.offsetTop > bottom + gap ? 'down' : null
+    );
+  }, [canReturn]);
+
+  useLayoutEffect(() => {
+    measureReturn();
+    const list = listRef.current;
+    if (!canReturn || !list || typeof ResizeObserver !== 'function') return undefined;
+    const observer = new ResizeObserver(measureReturn);
+    observer.observe(list);
+    if (currentRowRef.current) observer.observe(currentRowRef.current);
+    return () => observer.disconnect();
+  }, [canReturn, currentIndex, measureReturn, tracks]);
+
+  const returnToCurrent = () => {
+    const list = listRef.current;
+    const row = currentRowRef.current;
+    if (!canReturn || dragRef.current || !list || !row) return;
+    const reduced = window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
+    row.querySelector('.queue-song')?.focus({ preventScroll: true });
+    const top = Math.max(0, row.offsetTop - (list.clientHeight - row.offsetHeight) / 2);
+    if (list.scrollTo) list.scrollTo({ top, behavior: reduced ? 'instant' : 'smooth' });
+    else list.scrollTop = top;
+  };
+
   const isFm = !isMixed && (ws.queue?.type === 'fm' || ws.queue?.source === 'fm');
   const removeAction = isMixed ? editMixedQueue : editQueue;
   const reorderAction = isMixed ? reorderMixedQueue : reorderQueue;
@@ -576,7 +616,7 @@ export const QueueDrawer = memo(function QueueDrawer({
       );
       st.top = clampedTop;
       if (ghostRef.current) {
-        ghostRef.current.style.transform = `translate3d(0, ${clampedTop}px, 0) scale(1.02)`;
+        ghostRef.current.style.transform = `translate3d(0, ${clampedTop}px, 0)`;
       }
 
       const targetIndex = resolveTargetIndex(clientY, st.fromIndex);
@@ -663,7 +703,7 @@ export const QueueDrawer = memo(function QueueDrawer({
     };
   }, [canReorder, reorderAction]);
 
-  if (!rendered) return null;
+  if (!showQueue && !rendered) return null;
 
   const focusGripAt = targetIdx => {
     if (typeof globalThis.requestAnimationFrame !== 'function') return;
@@ -677,6 +717,12 @@ export const QueueDrawer = memo(function QueueDrawer({
     <div
       className={'overlay queue-overlay' + (closing ? ' is-closing' : '')}
       aria-hidden={closing || undefined}
+      inert={closing || undefined}
+      onTransitionEnd={event => {
+        if (closing && event.target === event.currentTarget && event.propertyName === 'opacity') {
+          setRendered(false);
+        }
+      }}
       onClick={() => {
         if (closing) return;
         setShowQueue(false);
@@ -727,16 +773,27 @@ export const QueueDrawer = memo(function QueueDrawer({
 
         {tracks.length ? (
           <>
-            <div className={'queue-list' + (dragUi ? ' is-dragging' : '')} ref={listRef}>
+            <div className="nr-queue-list-frame">
+              {canReturn && returnDirection && (
+                <button
+                  type="button"
+                  className="nr-queue-return"
+                  data-direction={returnDirection}
+                  aria-label="回到正在播放"
+                  title="回到正在播放"
+                  onClick={returnToCurrent}
+                >
+                  <SongArtwork song={song} size={80} className="nr-queue-return-cover" />
+                  <Icon name="chevronDown" className="nr-icon is-xs" />
+                </button>
+              )}
+              <div
+                className={'queue-list' + (dragUi ? ' is-dragging' : '')}
+                ref={listRef}
+                onScroll={measureReturn}
+              >
               {tracks.map((track, index) => {
-                const current = isMixed
-                  ? song?.provider === track.provider &&
-                    song?.id === track.id &&
-                    activeQueue.index === index
-                  : song?.provider === activeProvider &&
-                    song?.accountId === track.accountId &&
-                    song?.id === track.id &&
-                    activeQueue.index === index;
+                const current = index === currentIndex;
                 const picked =
                   selectedTrack?.provider === track.provider &&
                   selectedTrack?.id === track.id &&
@@ -765,6 +822,7 @@ export const QueueDrawer = memo(function QueueDrawer({
                       (current ? ' selected' : picked ? ' picked' : '') +
                       (isPlaceholder ? ' is-drag-placeholder' : '')
                     }
+                    ref={current ? currentRowRef : undefined}
                     style={
                       dragUi
                         ? { transform: `translate3d(0, ${shiftY}px, 0)` }
@@ -880,6 +938,7 @@ export const QueueDrawer = memo(function QueueDrawer({
                   </div>
                 );
               })}
+              </div>
             </div>
 
             {isFm ? (
@@ -941,7 +1000,7 @@ export const QueueDrawer = memo(function QueueDrawer({
             left: `${dragUi.left}px`,
             width: `${dragUi.width}px`,
             height: `${dragUi.height}px`,
-            transform: `translate3d(0, ${dragRef.current?.top ?? dragUi.initialTop}px, 0) scale(1.02)`,
+            transform: `translate3d(0, ${dragRef.current?.top ?? dragUi.initialTop}px, 0)`,
           }}
         >
           <span className="nr-queue-grip">

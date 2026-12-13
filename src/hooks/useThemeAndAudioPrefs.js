@@ -1,7 +1,7 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { invoke } from '@tauri-apps/api/core';
 import { coverUrl } from '../cover.js';
-import { extractAccent } from '../accent.js';
+import { cachedAccent, extractAccent, lyricPaletteStyle } from '../accent.js';
 import { accentFor } from '../utils/format.js';
 import { loadLocalCover } from '../local-cover-cache.js';
 import {
@@ -201,9 +201,13 @@ export function useThemeAndAudioPrefs({
   }, []);
 
   // 封面漫反射取色：一次性离屏取色，仅写入根节点 CSS 变量，不进 React state
-  useEffect(() => {
+  useLayoutEffect(() => {
     const root = document.documentElement;
+    const applyLyrics = c => {
+      for (const [name, value] of Object.entries(lyricPaletteStyle(c))) root.style.setProperty(name, value);
+    };
     const apply = c => {
+      applyLyrics(c);
       let nextAccent = '#F2A65A';
       if (c && c.a) {
         nextAccent = validHexColor(c.a);
@@ -227,6 +231,12 @@ export function useThemeAndAudioPrefs({
     const directSrc = coverUrl(song, 500);
     if (directSrc) {
       root.dataset.accentSrc = directSrc;
+      const cached = cachedAccent(directSrc);
+      if (cached) {
+        apply(cached === 'fail' ? null : cached);
+        return undefined;
+      }
+      applyLyrics(null);
       let live = true;
       extractAccent(directSrc).then(c => {
         if (live) apply(c);
@@ -258,77 +268,70 @@ export function useThemeAndAudioPrefs({
     root.dataset.accentSrc = '';
     apply(null);
     return undefined;
-  }, [song, canLocalCover]);
+  }, [song, canLocalCover, local]);
 
-  // 暂停 <-> 播放平滑调节环境波浪速率（Web Animations API playbackRate 缓动，零跳变、无常驻 rAF）
+  // Ease only the ambient animation clocks, not the whole player or its audio.
   useEffect(() => {
     const state = ambientRateRef.current;
-    if (state.rafId != null && typeof globalThis.cancelAnimationFrame === 'function') {
-      globalThis.cancelAnimationFrame(state.rafId);
-      state.rafId = null;
-    }
-    const reduced =
-      typeof globalThis.matchMedia === 'function' &&
-      globalThis.matchMedia('(prefers-reduced-motion: reduce)').matches;
     const layer = ambientLayerRef.current;
-    if (
-      themePrefs.ambient === 'off' ||
-      reduced ||
-      !layer ||
-      typeof layer.getAnimations !== 'function'
-    ) {
-      state.rate = playing ? 1 : 0.38;
-      state.initialized = false;
-      return undefined;
-    }
-
-    const applyRate = nextRate => {
-      state.rate = nextRate;
-      const anims = layer.getAnimations({ subtree: true });
-      for (const anim of anims) {
-        try {
-          if (anim.playbackRate !== nextRate) anim.playbackRate = nextRate;
-        } catch {}
-      }
-    };
-
+    const motion = window.matchMedia?.('(prefers-reduced-motion: reduce)');
     const targetRate = playing ? 1 : 0.38;
-    if (
-      !state.initialized ||
-      typeof globalThis.requestAnimationFrame !== 'function' ||
-      typeof globalThis.cancelAnimationFrame !== 'function'
-    ) {
-      state.initialized = true;
-      applyRate(targetRate);
-      return undefined;
-    }
-
-    const startRate = state.rate;
-    if (Math.abs(targetRate - startRate) < 0.005) {
-      applyRate(targetRate);
-      return undefined;
-    }
-
-    const duration = 720;
-    const startTime = typeof performance !== 'undefined' ? performance.now() : Date.now();
-    const step = now => {
-      const elapsed = Math.max(0, (typeof now === 'number' ? now : Date.now()) - startTime);
-      const t = Math.min(1, elapsed / duration);
-      const eased = 1 - Math.pow(1 - t, 3);
-      applyRate(startRate + (targetRate - startRate) * eased);
-      if (t < 1) {
-        state.rafId = globalThis.requestAnimationFrame(step);
-      } else {
-        state.rafId = null;
-      }
+    const stop = () => {
+      if (state.rafId !== null) globalThis.cancelAnimationFrame?.(state.rafId);
+      state.rafId = null;
     };
-    state.rafId = globalThis.requestAnimationFrame(step);
 
-    return () => {
-      if (state.rafId != null) {
-        globalThis.cancelAnimationFrame(state.rafId);
-        state.rafId = null;
+    const sync = (snap = false) => {
+      stop();
+      if (themePrefs.ambient === 'off' || motion?.matches || document.hidden ||
+        typeof layer?.getAnimations !== 'function') {
+        state.rate = targetRate;
+        state.initialized = false;
+        return;
       }
+
+      // Snapshot only decorative loops. Re-querying every frame can force style
+      // work and could also retime a CSS transition that just started.
+      const tracks = layer.getAnimations({ subtree: true })
+        .filter(animation => animation.effect?.getTiming?.()?.iterations === Infinity);
+      const apply = rate => {
+        state.rate = rate;
+        for (const animation of tracks) {
+          if (animation.playbackRate === rate) continue;
+          if (typeof animation.updatePlaybackRate === 'function') animation.updatePlaybackRate(rate);
+          else animation.playbackRate = rate;
+        }
+      };
+
+      const from = state.rate;
+      const ease = state.initialized && !snap && tracks.length > 0 &&
+        typeof globalThis.requestAnimationFrame === 'function' &&
+        typeof globalThis.cancelAnimationFrame === 'function' &&
+        Math.abs(targetRate - from) > 0.005;
+      state.initialized = tracks.length > 0;
+      if (!ease) {
+        apply(targetRate);
+        return;
+      }
+
+      let started;
+      const step = now => {
+        started ??= now;
+        const t = Math.min(1, (now - started) / 520);
+        apply(from + (targetRate - from) * (1 - (1 - t) ** 3));
+        state.rafId = t < 1 ? globalThis.requestAnimationFrame(step) : null;
+      };
+      state.rafId = globalThis.requestAnimationFrame(step);
+    };
+
+    sync();
+    const onEnvironmentChange = () => sync(true);
+    document.addEventListener('visibilitychange', onEnvironmentChange);
+    motion?.addEventListener?.('change', onEnvironmentChange);
+    return () => {
+      stop();
+      document.removeEventListener('visibilitychange', onEnvironmentChange);
+      motion?.removeEventListener?.('change', onEnvironmentChange);
     };
   }, [playing, themePrefs.ambient]);
 

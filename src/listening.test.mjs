@@ -16,3 +16,52 @@ test('诊断默认关闭，只返回脱敏统计并不暴露歌曲、账号、�
 });
 test('诊断中途开启只统计之后区间，阈值表示整个会话',()=>{const t=new ListeningTracker();t.start(song);t.resume(0,0);for(let i=1;i<=30;i++)t.progress(i,i*1000);t.setDiagnosticsEnabled(true);t.progress(31,31000);assert.equal(t.diagnosticSnapshot().validSeconds,1);assert.equal(t.diagnosticSnapshot().thresholdReached,true);});
 test('自然结束同一次会话只结算一次，同歌重听拥有新会话及账号隔离',()=>{const t=new ListeningTracker();t.setDiagnosticsEnabled(true);t.setReportingAllowed(true);t.start({...song,source:'fm'});t.resume(0,0);for(let i=1;i<=31;i++)t.progress(i,i*1000);const first=t.settle();assert.equal(t.settle(),null);assert.equal(t.session.source,'fm');t.start({...song,source:'library'});assert.notEqual(t.diagnosticSnapshot().sessionId,first.sessionId);assert.equal(t.diagnosticSnapshot().validSeconds,0);t.clear();assert.equal(t.diagnosticSnapshot(),null);});
+
+test('曲库资格排除试听、云盘、本地和 QQ', async () => {
+  const {isNeteaseCatalogListen} = await import('./listening.js');
+  assert(isNeteaseCatalogListen(song, 'fm'));
+  for (const track of [
+    {...song, provider: 'qqmusic'}, {...song, provider: 'local'},
+    {...song, isCloud: true}, {...song, variant: 'cloud'}, {...song, t: 1},
+  ]) assert(!isNeteaseCatalogListen(track, 'search'));
+  assert(!isNeteaseCatalogListen(song, 'cloud'));
+  assert(!isNeteaseCatalogListen(song, 'search', true));
+});
+
+test('仅发有许可的本次实际秒数，重复结束不补发，重听用新许可', () => {
+  const tracker = new ListeningTracker();
+  const submitted = [];
+  tracker.setReportSink(report => submitted.push(report));
+  const play = (opts, elapsed = 35) => {
+    tracker.start({...song, ...opts});
+    tracker.resume(0, 0);
+    for (let i = 1; i <= elapsed; i++) tracker.progress(i, i * 1000);
+    tracker.settle(true);
+    tracker.settle(true);
+  };
+  play({permit:'disabled'});
+  tracker.setReportingAllowed(true);
+  play({permit:'trial', reportable:false});
+  play({permit:'short'}, 29);
+  play({permit:'first'});
+  play({permit:'replay'});
+  assert.deepEqual(submitted, [
+    {accountId:'a',permit:'first',seconds:35,ended:true},
+    {accountId:'a',permit:'replay',seconds:35,ended:true},
+  ]);
+});
+
+test('云盘歌曲经自建歌单保存和恢复后仍保持禁止上报标记', async () => {
+  const {isNeteaseCatalogListen} = await import('./listening.js');
+  const {sanitizeCustomTrack, hydrateCustomTrack} = await import('./custom-playlists.js');
+  const saved = sanitizeCustomTrack({provider: 'netease', id: 42, name: '云盘曲目', t: 1});
+  assert.equal(saved.isCloud, true);
+  const restored = hydrateCustomTrack(saved, {netease: {profile: {userId: 7}}});
+  assert.equal(restored.isCloud, true);
+  assert.equal(isNeteaseCatalogListen(restored, 'custom-playlist'), false);
+
+  const normalSaved = sanitizeCustomTrack({provider: 'netease', id: 43, name: '正常曲目', t: 0});
+  assert.equal(normalSaved.isCloud, undefined);
+  const normalRestored = hydrateCustomTrack(normalSaved, {netease: {profile: {userId: 7}}});
+  assert.equal(isNeteaseCatalogListen(normalRestored, 'custom-playlist'), true);
+});

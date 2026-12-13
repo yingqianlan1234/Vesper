@@ -9,6 +9,7 @@ import {
 } from './utils/format.js';
 import { PlaylistCover, InlineNotice } from './components/Artwork.jsx';
 import { PlaylistStorageNotice } from './components/PlaylistStorageNotice.jsx';
+import { Icon } from './components/Icons.jsx';
 import { AppHeader } from './components/AppHeader.jsx';
 import { LibraryBar } from './components/LibraryBar.jsx';
 import {
@@ -52,6 +53,7 @@ import { usePlayback } from './hooks/usePlayback.js';
 import { useAccounts } from './hooks/useAccounts.js';
 import { usePageTransitions } from './hooks/usePageTransitions.js';
 import { useSearchSuggest } from './hooks/useSearchSuggest.js';
+import { useNeteaseListeningReport } from './hooks/useNeteaseListeningReport.js';
 
 const makeWorkspace = () => ({
   query: '',
@@ -149,7 +151,6 @@ export function App({
   const [mixedQueue, setMixedQueue] = useState(null);
   const mixedQueueRef = useRef(null);
 
-  const [reportAllowed, setReportAllowed] = useState(false);
   const [showDiagnostics, setShowDiagnostics] = useState(false);
   const [, setDiagnosticVersion] = useState(0);
   const [, setLastDiagnostic] = useState(null);
@@ -178,6 +179,14 @@ export function App({
     local: latestRequest(),
   });
   const qrRequest = useRef(latestRequest());
+  const neteaseListening = useNeteaseListeningReport({
+    supported: capabilities.netease.reportListening,
+    workspace: workspaces.netease,
+    workRef,
+    identity,
+    listening,
+    getProvider,
+  });
 
   const errorText = e => e?.message || '操作失败，请稍后重试';
   const tagged = (items, id, accountId) => items.map(item => ({ ...item, provider: id, accountId }));
@@ -270,6 +279,7 @@ export function App({
     setMixedQueue,
     setView,
     listening,
+    prepareNeteaseFirstStream: neteaseListening?.prepareFirstStream,
     diagnosticsOn,
     setLastDiagnostic,
     sampleListening,
@@ -1234,7 +1244,7 @@ export function App({
                         aria-label="播放本机歌单第一首"
                         onClick={() => playCustomTrack(customFilteredSongs[0], customFilteredSongs)}
                       >
-                        ▶ <span>播放全部</span>
+                        <Icon name="play" className="nr-icon is-sm" /> <span>播放全部</span>
                       </button>
                     )}
                   </div>
@@ -1411,7 +1421,7 @@ export function App({
                         aria-label="播放第一首"
                         onClick={() => play(songs[0], undefined, { autoOpenStage: true })}
                       >
-                        ▶ <span>播放第一首</span>
+                        <Icon name="play" className="nr-icon is-sm" /> <span>播放第一首</span>
                       </button>
                     )}
                   </div>
@@ -1732,6 +1742,7 @@ export function App({
           onImportCustomPlaylists={handleImportCustomPlaylists}
           customImportStatus={customImportStatus}
           customPlaylistStorage={customPlaylistStorage}
+          neteaseListening={neteaseListening}
           playbackRate={playbackRate}
           onChangeRate={changePlaybackRate}
           sleepMode={sleepMode}
@@ -1788,8 +1799,8 @@ export function App({
           onCheckUpdate={() => {
             void runUpdateCheck({ silent: false });
           }}
-          onRefreshChannelVersions={() => {
-            void refreshChannelVersions();
+          onRefreshChannelVersions={options => {
+            void refreshChannelVersions(options);
           }}
           onDownloadUpdate={() => {
             void startUpdateDownload();
@@ -1848,7 +1859,6 @@ export function App({
             />
           }
           play={play}
-          skipTrack={skipTrack}
           trackQuality={trackQuality}
           neteaseSignedIn={neteaseSignedIn}
           canLike={!!capabilities.netease.likeTrack}
@@ -1877,6 +1887,7 @@ export function App({
         pending={!!pendingPlay.current}
         activeProvider={activeProvider}
         audio={audio}
+        lyrics={lyrics}
         restoredProgress={restoredProgress}
         onToggleStage={() => {
           setShowNowDetails(false);
@@ -2031,7 +2042,7 @@ export function App({
           stopSmoothFade();
           setBuffering(false);
           sampleListening(e.currentTarget);
-          listening.current.settle();
+          listening.current.settle(true);
           if (diagnosticsOn.current) setLastDiagnostic(listening.current.diagnosticSnapshot());
           setPlaying(false);
           if (sleepRef.current.mode === 'track') {

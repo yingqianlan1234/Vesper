@@ -1,0 +1,180 @@
+import assert from 'node:assert/strict';
+import { mkdtemp, rm } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join, resolve } from 'node:path';
+import { pathToFileURL } from 'node:url';
+import { JSDOM } from 'jsdom';
+import { build } from 'vite';
+import react from '@vitejs/plugin-react';
+
+const temp = await mkdtemp(join(tmpdir(), 'vesper-stage-preview-'));
+const dom = new JSDOM('<div id="root"></div>', { url: 'http://localhost' });
+globalThis.window = dom.window;
+globalThis.document = window.document;
+Object.defineProperty(globalThis, 'navigator', { value: window.navigator, configurable: true });
+for (const name of ['MutationObserver', 'HTMLElement', 'Event']) globalThis[name] = window[name];
+
+const tracks = ['A', 'B', 'C', 'D'].map((name, index) => ({ id: index + 1, name }));
+const attempts = [];
+const source = id => 'https://example.invalid/song/' + id;
+let paused = true;
+const random = Math.random;
+window.__TAURI_INTERNALS__ = {
+  async invoke(command, args) {
+    switch (command) {
+      case 'netease_account': return { profile: { userId: 456, nickname: '合成网易账号' } };
+      case 'qq_web_account': return { profile: null };
+      case 'netease_playlists': return { playlist: [{ id: 1, name: '舞台歌单' }], more: false };
+      case 'netease_playlist': return { songs: tracks, hasMore: false };
+      case 'netease_likelist': return { code: 200, ids: [] };
+      case 'netease_lyric': return { lrc: {
+        lyric: args.id === 3 ? '' : '[00:08.00]第一句\n[00:31.00]副歌 <b>纯文本</b>\n[01:20.50]尾声',
+      } };
+      case 'playback_state_load': return { status: 'empty' };
+      case 'playback_state_save':
+      case 'netease_recent_add': return { saved: true };
+      case 'netease_url':
+        attempts.push(args.id);
+        return { data: [{ code: 200, url: source(args.id) }] };
+      default: throw Error('unexpected IPC ' + command);
+    }
+  },
+};
+
+Object.defineProperty(window.HTMLMediaElement.prototype, 'paused', { get: () => paused });
+Object.defineProperty(window.HTMLMediaElement.prototype, 'duration', { get: () => 120 });
+Object.defineProperty(window.HTMLMediaElement.prototype, 'readyState', { get: () => 4 });
+window.HTMLMediaElement.prototype.load = function () {};
+window.HTMLMediaElement.prototype.pause = function () {
+  paused = true;
+  this.dispatchEvent(new Event('pause'));
+};
+window.HTMLMediaElement.prototype.play = function () {
+  paused = false;
+  this.dispatchEvent(new Event('loadedmetadata'));
+  this.dispatchEvent(new Event('play'));
+  this.dispatchEvent(new Event('playing'));
+  return Promise.resolve();
+};
+
+const wait = async (predicate, description) => {
+  for (let i = 0; i < 300; i++) {
+    if (predicate()) return;
+    await new Promise(done => setTimeout(done, 10));
+  }
+  assert.fail('等待超时 ' + description + '，播放请求 ' + attempts.join(','));
+};
+const audio = () => document.querySelector('audio');
+const find = selector => document.querySelector(selector);
+const slider = () => find('[aria-label="播放进度"]');
+const tip = () => find('.nr-seek-tip');
+const cue = () => find('.nr-seek-lyric')?.textContent;
+const pointer = (type, seconds, pointerType = 'mouse') => {
+  const event = new window.MouseEvent(type, { bubbles: true, clientX: seconds + 7 });
+  Object.defineProperty(event, 'pointerType', { value: pointerType });
+  slider().dispatchEvent(event);
+};
+const playing = id => audio().src === source(id) && !paused;
+
+try {
+  const built = await build({
+    configFile: false, logLevel: 'error',
+    plugins: [react(), {
+      name: 'count-app-renders',
+      enforce: 'pre',
+      transform(code, id) {
+        if (id.replaceAll('\\', '/').endsWith('/src/App.jsx')) {
+          return code.replace(/export function App\([\s\S]*?\) \{/,
+            '$&\nglobalThis.__stageRenders = (globalThis.__stageRenders || 0) + 1;');
+        }
+      },
+    }],
+    build: { outDir: temp, emptyOutDir: false, rollupOptions: { input: resolve('src/main.jsx') } },
+  });
+  await import(pathToFileURL(join(temp, built.output.find(x => x.type === 'chunk' && x.isEntry).fileName)));
+  const playlist = () => [...document.querySelectorAll('button')].find(b => b.textContent.trim() === '舞台歌单');
+  await wait(playlist, '歌单');
+  playlist().click();
+  await wait(() => document.querySelectorAll('.song').length === 4, '四首歌曲');
+  document.querySelectorAll('.song')[1].dispatchEvent(new window.MouseEvent('dblclick', { bubbles: true }));
+  await wait(() => playing(2) && find('.lyric-panel')?.textContent.includes('第一句'), '舞台歌词');
+  await wait(() => !find('.nr-radio-stage').hasAttribute('inert'), '入场结束');
+  const shared = audio();
+  shared.currentTime = 17;
+  shared.dispatchEvent(new Event('timeupdate'));
+  await wait(() => find('.current-line')?.textContent === '第一句', '当前歌词');
+  const before = globalThis.__stageRenders;
+  assert.ok(before > 0);
+  slider().getBoundingClientRect = () => ({ left: 0, width: 134 });
+  pointer('pointermove', 3);
+  await wait(() => tip()?.textContent === '0:03', '前奏只显示时间');
+  pointer('pointermove', 31);
+  await wait(() => cue() === '副歌 <b>纯文本</b>', '精确命中歌词边界');
+  assert.equal(tip().querySelector('b'), null);
+  pointer('pointermove', 81);
+  await wait(() => cue() === '尾声', '向后跳');
+  pointer('pointermove', 30);
+  await wait(() => cue() === '第一句', '向前回拖');
+  assert.equal(shared.currentTime, 17);
+  assert.equal(globalThis.__stageRenders, before, '预览不重绘 App');
+  assert.deepEqual(attempts, [2]);
+  // Give JSDOM a scrollable verse and freeze every animation 27px before
+  // its destination, so manual takeover can be checked without wall time.
+  const panel = find('.lyric-lines');
+  Object.defineProperties(panel, { clientHeight: { value: 260 }, scrollHeight: { value: 680 } });
+  const moving = new Set();
+  for (const [index, row] of [...panel.children].entries()) {
+    Object.defineProperties(row, { offsetTop: { value: 110 + 80 * index }, offsetHeight: { value: 40 } });
+    row.animate = () => {
+      moving.add(row);
+      row.style.translate = '0px 27px';
+      return { cancel() { moving.delete(row); row.style.translate = ''; } };
+    };
+  }
+  pointer('pointerdown', 31, 'touch');
+  Object.getOwnPropertyDescriptor(window.HTMLInputElement.prototype, 'value').set.call(slider(), '32');
+  slider().dispatchEvent(new Event('input', { bubbles: true }));
+  await wait(() => shared.currentTime === 32 && tip()?.textContent.startsWith('0:32'), '拖动时显示实际目标');
+  pointer('pointerup', 32, 'touch');
+  await wait(() => !tip(), '松手关闭');
+
+  await wait(() => moving.size && panel.scrollTop === 80, '切行时开始跟随');
+  panel.dispatchEvent(new window.WheelEvent('wheel', { bubbles: true }));
+  await wait(() => find('.lw-lyric-follow'), '手动滚动接管');
+  assert.equal(panel.scrollTop, 80 - 27, '中途接管应保留屏幕上的位置，不跳到动画终点');
+  assert.equal(moving.size, 0);
+  find('.lw-lyric-follow').click();
+  await wait(() => moving.size && panel.scrollTop === 80, '返回当前行');
+  Object.defineProperty(document, 'visibilityState', { configurable: true, value: 'hidden' });
+  document.dispatchEvent(new Event('visibilitychange'));
+  await wait(() => moving.size === 0, '进入后台立即取消未完成的跟随动画');
+  delete document.visibilityState;
+  document.dispatchEvent(new Event('visibilitychange'));
+
+  // Deliberately choose a different random target from the visible sleeve.
+  for (const mode of ['列表循环', '单曲循环', '随机播放']) {
+    find('.nr-mode-btn').click();
+    await wait(() => find('.nr-mode-btn').title.endsWith(mode), mode);
+  }
+  Math.random = () => .99;
+  const right = find('.nr-wave-card.is-next-1');
+  assert.equal(right.nextElementSibling.textContent, 'C');
+  right.click();
+  await wait(() => playing(3) && find('.nr-wave-card.is-prev-1')?.getAttribute('aria-label') === '播放 B',
+    '随机模式下点右边封面准确播放 C');
+  pointer('pointermove', 35);
+  await wait(() => tip()?.textContent === '0:35', '无歌词只显示时间');
+  find('.nr-wave-card.is-prev-1').click();
+  await wait(() => playing(2), '点左边封面播放 B');
+  find('.transport.is-next').click();
+  await wait(() => playing(4), '底栏下一首仍遵循随机规则');
+  assert.deepEqual(attempts, [2, 3, 2, 4]);
+  assert.equal(audio(), shared);
+  assert.equal(document.querySelectorAll('audio').length, 1);
+  console.log('通过：歌词悬停、回拖、触摸、无歌词、随机点封面及底栏切歌，单一音频');
+} finally {
+  Math.random = random;
+  delete globalThis.__stageRenders;
+  dom.window.close();
+  await rm(temp, { recursive: true, force: true });
+}

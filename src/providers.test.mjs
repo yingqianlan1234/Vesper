@@ -22,6 +22,8 @@ test('macOS 支持三源和应用内更新，Windows 专属能力由宿主控制
  assert.equal(windows.qqmusic.available,true);
  assert.deepEqual(windows.desktop,{globalShortcuts:true,desktopLyric:true,closeBehavior:true,appUpdater:true,customTitlebar:true,autostart:true,customPlaylistsStorage:true,feedback:true});
  assert.equal(capabilitiesForHost(undefined),capabilities);
+ assert.equal(capabilitiesForHost({qqMusic:true,neteaseListeningReport:true}).netease.reportListening,true);
+ assert.equal(capabilitiesForHost({qqMusic:true}).netease.reportListening,false);
 });
 
 test('QQ 播放回滚只接受 Windows 和 macOS 的本地媒体句柄',()=>{
@@ -100,7 +102,11 @@ test('网易能力仍映射原受控 IPC，二维码扩展保留',async()=>{
  assert.deepEqual(provider.recommendationCapabilities,{daily:true,resources:true,playlists:true,fm:true,newsong:true});
  for(const [kind,command] of [['daily','netease_daily_songs'],['resources','netease_recommended_resources'],['playlists','netease_personalized_playlists'],['newsong','netease_recommended_new_songs'],['fm','netease_private_fm']]){await provider.getRecommendations(kind);assert.deepEqual(calls.at(-1),{command,args:{}});}
  const before=calls.length;for(const kind of ['unknown','constructor',undefined])await assert.rejects(provider.getRecommendations(kind),e=>e.code==='unsupported');assert.equal(calls.length,before);
- await assert.rejects(provider.reportListening(),e=>e.code==='unsupported'&&!!e.message);
+ await provider.setListeningReportEnabled({accountId:'1',enabled:true});
+ assert.deepEqual(calls.at(-1),{command:'netease_listening_set',args:{accountId:'1',enabled:true}});
+ const report={accountId:'1',permit:'a'.repeat(32),seconds:35,ended:true};
+ await provider.reportListening({...report,cookie:'not forwarded',url:'not forwarded'});
+ assert.deepEqual(calls.at(-1),{command:'netease_listening_report',args:report});
 });
 
 test('QQ 实际 mock 所有能力均不访问网络、IPC、Worker 或浏览器凭据存储',async()=>{

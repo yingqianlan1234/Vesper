@@ -26,6 +26,8 @@ export function capabilitiesForHost(host) {
    feedback:host.feedback===true
   }),
   local:Object.freeze({...capabilities.local,getCover:host.localTrackCover===true}),
+  netease:host.neteaseListeningReport===true
+   ? Object.freeze({...capabilities.netease,reportListening:true}) : capabilities.netease,
   qqmusic:Object.freeze({...capabilities.qqmusic,available:host.qqMusic})
  });
 }
@@ -83,7 +85,9 @@ export const netease = Object.freeze({
  trashFmTrack:id=>invoke('netease_fm_trash',{id}),
  editPlaylistTracks:(op,pid,trackId)=>invoke('netease_playlist_tracks_op',
   Array.isArray(trackId)?{op,pid,trackIds:trackId}:{op,pid,trackId}),
- getRecommendations:async kind=>{if(!Object.hasOwn(recommendationCommands,kind))throw unsupported('该推荐类型');return invoke(recommendationCommands[kind]);},reportListening:no('收听上报'),
+ getRecommendations:async kind=>{if(!Object.hasOwn(recommendationCommands,kind))throw unsupported('该推荐类型');return invoke(recommendationCommands[kind]);},
+ setListeningReportEnabled:({accountId,enabled})=>invoke('netease_listening_set',{accountId,enabled}),
+ reportListening:({accountId,permit,seconds,ended})=>invoke('netease_listening_report',{accountId,permit,seconds,ended}),
  getPrivateFm:()=>invoke('netease_private_fm'),
  qrStart:()=>invoke('netease_qr_start'),qrCheck:()=>invoke('netease_qr_check'),qrCancel:()=>invoke('netease_qr_cancel')
 });

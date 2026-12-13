@@ -476,12 +476,15 @@ export function App({
   const {
     updateConfig,
     updateState,
+    channelVersions,
     showUpdaterDialog,
     setShowUpdaterDialog,
     updaterBusy,
     updateSummary,
     updateAttention,
+    refreshChannelVersions,
     runUpdateCheck,
+    handleChangeUpdateChannel,
     handleChangeUpdateSource,
     handleSaveCustomMirror,
     handleToggleAutoCheck,
@@ -1779,10 +1782,14 @@ export function App({
           canAppUpdater={canAppUpdater}
           updateConfig={updateConfig}
           updateState={updateState}
+          channelVersions={channelVersions}
           updateSummary={updateSummary}
           updaterBusy={updaterBusy}
           onCheckUpdate={() => {
             void runUpdateCheck({ silent: false });
+          }}
+          onRefreshChannelVersions={() => {
+            void refreshChannelVersions();
           }}
           onDownloadUpdate={() => {
             void startUpdateDownload();
@@ -1792,6 +1799,9 @@ export function App({
           }}
           onSkipUpdateVersion={version => {
             void handleSkipUpdateVersion(version);
+          }}
+          onChangeUpdateChannel={nextChannel => {
+            void handleChangeUpdateChannel(nextChannel);
           }}
           onChangeUpdateSource={nextSource => {
             void handleChangeUpdateSource(nextSource);

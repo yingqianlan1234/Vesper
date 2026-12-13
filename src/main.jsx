@@ -3,6 +3,7 @@ import { createRoot } from 'react-dom/client';
 import { invoke, isTauri } from '@tauri-apps/api/core';
 import './styles/tokens.css';
 import './styles/night-radio.css';
+import './components/UpdateChannelCard.css';
 import * as providers from './providers.js';
 import { ListeningTracker } from './listening.js';
 import { applyThemePrefsToDocument, loadThemePrefs } from './theme-prefs.js';

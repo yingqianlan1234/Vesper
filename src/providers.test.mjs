@@ -278,10 +278,12 @@ test('桌面功能能力位、事件名与 P2-A IPC 命令参数映射正确',as
  assert.deepEqual(calls.at(-1),{command:'desktop_lyric_update',args:{text:'第一行',translation:'line 1',romaji:'dai ichi',title:'夜车 - 曾轶可',playing:true,nextText:'第二行',elapsedMs:1200,durationMs:4000,rate:1.25,accentColor:'#F2A65A'}});
  await desktop.updaterConfigGet();
  assert.deepEqual(calls.at(-1),{command:'app_update_config_get',args:{}});
- await desktop.updaterConfigSet({source:'mirror',customMirror:'https://mirror.example.com/'});
- assert.deepEqual(calls.at(-1),{command:'app_update_config_set',args:{source:'mirror',customMirror:'https://mirror.example.com/'}});
- await desktop.updaterCheck({sourceOverride:'mirror'});
- assert.deepEqual(calls.at(-1),{command:'app_update_check',args:{sourceOverride:'mirror'}});
+ await desktop.updaterConfigSet({source:'mirror',channel:'beta',customMirror:'https://mirror.example.com/'});
+ assert.deepEqual(calls.at(-1),{command:'app_update_config_set',args:{source:'mirror',channel:'beta',customMirror:'https://mirror.example.com/'}});
+ await desktop.updaterChannelVersions({sourceOverride:'mirror'});
+ assert.deepEqual(calls.at(-1),{command:'app_update_channel_versions',args:{sourceOverride:'mirror'}});
+ await desktop.updaterCheck({sourceOverride:'mirror',channelOverride:'beta'});
+ assert.deepEqual(calls.at(-1),{command:'app_update_check',args:{sourceOverride:'mirror',channelOverride:'beta'}});
  await desktop.updaterDownload();
  assert.deepEqual(calls.at(-1),{command:'app_update_download',args:{}});
  await desktop.updaterInstall();

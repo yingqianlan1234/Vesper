@@ -4,16 +4,28 @@ import {
   DEFAULT_UPDATER_CONFIG,
   buildUpdateSummary,
   hasUpdateBadge,
+  normalizeUpdateChannel,
   shouldAutoPromptUpdate,
 } from '../updater.js';
 
 const IDLE_UPDATE = { phase: 'idle', info: null, progress: null, error: '', errorCode: '' };
+const INITIAL_CHANNEL_VERSIONS = {
+  loading: false,
+  stableVersion: null,
+  betaRawVersion: null,
+  betaVersion: null,
+  stableError: null,
+  betaError: null,
+  source: 'github',
+};
 
 export function useUpdater({ canAppUpdater, desktop, errorText, beforeInstall }) {
   const [updateConfig, setUpdateConfig] = useState(() => ({ ...DEFAULT_UPDATER_CONFIG }));
   const updateConfigRef = useRef(updateConfig);
   const [updateState, setUpdateState] = useState(IDLE_UPDATE);
   const updateStateRef = useRef(updateState);
+  const [channelVersions, setChannelVersions] = useState(INITIAL_CHANNEL_VERSIONS);
+  const channelVersionsSeqRef = useRef(0);
   const [showUpdaterDialog, setShowUpdaterDialog] = useState(false);
   const [updaterBusy, setUpdaterBusy] = useState(false);
   const dismissedUpdateVersionsRef = useRef(new Set());
@@ -24,32 +36,55 @@ export function useUpdater({ canAppUpdater, desktop, errorText, beforeInstall })
   beforeInstallRef.current = beforeInstall;
 
   const commitUpdateConfig = next => {
+    const prev = updateConfigRef.current;
+    const channel = next?.channel ? normalizeUpdateChannel(next.channel) : normalizeUpdateChannel(prev.channel);
+    const prevSkipped = prev.skippedVersions && typeof prev.skippedVersions === 'object'
+      ? prev.skippedVersions
+      : { stable: prev.skippedVersion || null, beta: null };
+    let skippedVersions = {
+      stable: prevSkipped.stable || null,
+      beta: prevSkipped.beta || null,
+    };
+    if (next?.skippedVersions && typeof next.skippedVersions === 'object') {
+      skippedVersions = {
+        stable: next.skippedVersions.stable || null,
+        beta: next.skippedVersions.beta || null,
+      };
+    } else if (next && Object.hasOwn(next, 'skippedVersion')) {
+      skippedVersions = {
+        ...skippedVersions,
+        [channel]: next.skippedVersion || null,
+      };
+    }
+    const skippedVersion =
+      next && Object.hasOwn(next, 'skippedVersion')
+        ? next.skippedVersion || null
+        : skippedVersions[channel] || null;
     const normalized = {
       ...DEFAULT_UPDATER_CONFIG,
-      ...updateConfigRef.current,
+      ...prev,
       ...(next && typeof next === 'object' ? next : {}),
+      channel,
       source:
         next?.source === 'mirror'
           ? 'mirror'
           : next?.source === 'github'
             ? 'github'
-            : updateConfigRef.current.source,
+            : prev.source,
       customMirror:
         typeof next?.customMirror === 'string'
           ? next.customMirror
-          : updateConfigRef.current.customMirror || '',
-      skippedVersion:
-        next && Object.hasOwn(next, 'skippedVersion')
-          ? next.skippedVersion || null
-          : updateConfigRef.current.skippedVersion || null,
+          : prev.customMirror || '',
+      skippedVersion,
+      skippedVersions,
       autoCheck:
         next && Object.hasOwn(next, 'autoCheck')
           ? Boolean(next.autoCheck)
-          : updateConfigRef.current.autoCheck,
+          : prev.autoCheck,
       pubkeyConfigured:
         next && Object.hasOwn(next, 'pubkeyConfigured')
           ? Boolean(next.pubkeyConfigured)
-          : updateConfigRef.current.pubkeyConfigured,
+          : prev.pubkeyConfigured,
     };
     updateConfigRef.current = normalized;
     setUpdateConfig(normalized);
@@ -81,25 +116,66 @@ export function useUpdater({ canAppUpdater, desktop, errorText, beforeInstall })
     });
   };
 
-  const runUpdateCheck = async ({ silent = false, sourceOverride } = {}) => {
+  const refreshChannelVersions = async ({ sourceOverride } = {}) => {
+    if (!canAppUpdater || typeof desktop?.updaterChannelVersions !== 'function') return null;
+    const seq = ++channelVersionsSeqRef.current;
+    setChannelVersions(prev => ({ ...prev, loading: true }));
+    try {
+      const res = await desktop.updaterChannelVersions(sourceOverride ? { sourceOverride } : {});
+      if (!updateMountedRef.current || seq !== channelVersionsSeqRef.current) return null;
+      const next = {
+        loading: false,
+        stableVersion: res?.stableVersion || null,
+        betaRawVersion: res?.betaRawVersion || null,
+        betaVersion: res?.betaVersion || res?.stableVersion || null,
+        stableError: res?.stableError || null,
+        betaError: res?.betaError || null,
+        source: res?.source || sourceOverride || updateConfigRef.current.source,
+      };
+      setChannelVersions(next);
+      return next;
+    } catch (e) {
+      if (!updateMountedRef.current || seq !== channelVersionsSeqRef.current) return null;
+      const msg = errorText(e);
+      setChannelVersions(prev => ({
+        ...prev,
+        loading: false,
+        stableError: prev.stableError || msg,
+        betaError: prev.betaError || msg,
+      }));
+      return null;
+    }
+  };
+
+  const runUpdateCheck = async ({ silent = false, sourceOverride, channelOverride } = {}) => {
     const phase = updateStateRef.current.phase;
     if (!canAppUpdater || busyActionRef.current || activeCheckRef.current ||
         phase === 'downloading' || phase === 'ready') return null;
 
+    const requestedChannel = channelOverride
+      ? normalizeUpdateChannel(channelOverride)
+      : normalizeUpdateChannel(updateConfigRef.current.channel);
+    const checkOptions = {
+      ...(sourceOverride ? { sourceOverride } : {}),
+      ...(channelOverride ? { channelOverride: requestedChannel } : {}),
+    };
+
     // Rust clears pending at check start, so the old Download action is no longer valid.
     commitUpdateState({ ...IDLE_UPDATE, phase: 'checking' });
     try {
-      activeCheckRef.current = desktop.updaterCheck(sourceOverride ? { sourceOverride } : {});
+      activeCheckRef.current = desktop.updaterCheck(checkOptions);
       const res = await activeCheckRef.current;
       if (!updateMountedRef.current || busyActionRef.current === 'route') return null;
+      if (normalizeUpdateChannel(updateConfigRef.current.channel) !== requestedChannel) return null;
       const available = res?.status === 'available' && res.version;
+      const infoWithChannel = res ? { ...res, channel: res.channel || requestedChannel } : null;
       commitUpdateState({
         ...IDLE_UPDATE,
         phase: available ? 'available' : 'up-to-date',
-        info: res || null,
+        info: infoWithChannel,
       });
       if (silent && available && shouldAutoPromptUpdate({
-        checkResult: res,
+        checkResult: infoWithChannel,
         config: updateConfigRef.current,
         dismissedVersions: dismissedUpdateVersionsRef.current,
       })) {
@@ -118,8 +194,10 @@ export function useUpdater({ canAppUpdater, desktop, errorText, beforeInstall })
 
   const saveUpdateConfig = async (patch, { forceCheck = false } = {}) => {
     const phase = updateStateRef.current.phase;
-    const route = 'source' in patch ||
+    const channelChanged = 'channel' in patch;
+    const sourceChanged = 'source' in patch ||
       ('customMirror' in patch && updateConfigRef.current.source === 'mirror');
+    const route = channelChanged || sourceChanged;
     if (!canAppUpdater || busyActionRef.current || (route && phase === 'downloading')) return null;
     setBusyAction(route ? 'route' : 'preferences');
     let saved;
@@ -136,14 +214,31 @@ export function useUpdater({ canAppUpdater, desktop, errorText, beforeInstall })
     } finally {
       setBusyAction(null);
     }
-    if (route && (forceCheck || phase === 'available' || phase === 'checking')) {
-      await runUpdateCheck({ sourceOverride: saved.source });
+    if (channelChanged) {
+      commitUpdateState(IDLE_UPDATE);
+      setShowUpdaterDialog(false);
+    }
+    if (sourceChanged) {
+      void refreshChannelVersions({ sourceOverride: saved.source });
+    }
+    if (route && (forceCheck || phase === 'available' || phase === 'checking' || (channelChanged && phase === 'ready'))) {
+      await runUpdateCheck(
+        channelChanged
+          ? { sourceOverride: saved.source, channelOverride: saved.channel }
+          : { sourceOverride: saved.source }
+      );
     } else if (route && (phase === 'up-to-date' || phase === 'error')) {
       commitUpdateState(IDLE_UPDATE);
     } else if (updateStateRef.current.errorCode === 'preferences') {
       commitUpdateState(prev => ({ ...prev, error: '', errorCode: '' }));
     }
     return saved;
+  };
+
+  const handleChangeUpdateChannel = (nextChannel, options) => {
+    if (nextChannel !== 'stable' && nextChannel !== 'beta') return;
+    if (nextChannel === normalizeUpdateChannel(updateConfigRef.current.channel)) return;
+    return saveUpdateConfig({ channel: nextChannel }, { forceCheck: true, ...options });
   };
 
   const handleChangeUpdateSource = (source, options) => {
@@ -170,7 +265,10 @@ export function useUpdater({ canAppUpdater, desktop, errorText, beforeInstall })
   };
 
   const handleRemindLater = version => {
-    if (version) dismissedUpdateVersionsRef.current.add(version);
+    if (version) {
+      const activeChannel = normalizeUpdateChannel(updateConfigRef.current.channel);
+      dismissedUpdateVersionsRef.current.add(`${activeChannel}:${version}`);
+    }
     setShowUpdaterDialog(false);
   };
 
@@ -224,6 +322,10 @@ export function useUpdater({ canAppUpdater, desktop, errorText, beforeInstall })
     }
   });
 
+  const refreshVersionsOnStartup = useEffectEvent(sourceOverride => {
+    void refreshChannelVersions({ sourceOverride });
+  });
+
   // 客户端更新：启动配置读取、延迟静默检查与下载进度监听
   useEffect(() => {
     if (!canAppUpdater) return undefined;
@@ -237,6 +339,7 @@ export function useUpdater({ canAppUpdater, desktop, errorText, beforeInstall })
       .then(cfg => {
         if (!active || !cfg) return;
         const normalized = commitUpdateConfig(cfg);
+        refreshVersionsOnStartup(normalized.source);
         if (normalized.autoCheck && normalized.pubkeyConfigured) {
           const delayMs =
             typeof window !== 'undefined' && Number.isFinite(window.__VESPER_UPDATER_DELAY_MS__)
@@ -292,12 +395,15 @@ export function useUpdater({ canAppUpdater, desktop, errorText, beforeInstall })
   return {
     updateConfig,
     updateState,
+    channelVersions,
     showUpdaterDialog,
     setShowUpdaterDialog,
     updaterBusy,
     updateSummary,
     updateAttention,
+    refreshChannelVersions,
     runUpdateCheck,
+    handleChangeUpdateChannel,
     handleChangeUpdateSource,
     handleSaveCustomMirror,
     handleToggleAutoCheck,

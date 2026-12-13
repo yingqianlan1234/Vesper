@@ -15,6 +15,10 @@ import {
   hasUpdateBadge,
   isSwitchableSourceError,
   buildUpdateSummary,
+  normalizeUpdateChannel,
+  formatUpdateChannelLabel,
+  isPrereleaseVersion,
+  getSkippedVersionForChannel,
 } from './updater.js';
 
 test('parseSemver 与 compareSemver 正确解析并比较版本号', () => {
@@ -163,5 +167,65 @@ test('formatBytes、isSwitchableSourceError 与 buildUpdateSummary 输出一致'
       updateState: { phase: 'idle' },
     }).currentVersion,
     pkg.version
+  );
+});
+
+test('双更新通道辅助函数与通道隔离跳过/提醒逻辑正确', () => {
+  assert.equal(normalizeUpdateChannel('beta'), 'beta');
+  assert.equal(normalizeUpdateChannel('stable'), 'stable');
+  assert.equal(normalizeUpdateChannel('unknown'), 'stable');
+  assert.equal(formatUpdateChannelLabel('beta'), '预览版');
+  assert.equal(formatUpdateChannelLabel('stable'), '正式版');
+  assert.equal(isPrereleaseVersion('1.6.3-pre.1'), true);
+  assert.equal(isPrereleaseVersion('v1.6.3-beta.2+build1'), true);
+  assert.equal(isPrereleaseVersion('1.6.2+build1'), false);
+  assert.equal(isPrereleaseVersion('1.6.2'), false);
+
+  const betaConfig = {
+    ...DEFAULT_UPDATER_CONFIG,
+    channel: 'beta',
+    skippedVersion: '1.6.3-pre.1',
+    skippedVersions: { stable: '1.6.2', beta: '1.6.3-pre.1' },
+  };
+  assert.equal(getSkippedVersionForChannel(betaConfig, 'stable'), '1.6.2');
+  assert.equal(getSkippedVersionForChannel(betaConfig, 'beta'), '1.6.3-pre.1');
+
+  const betaFeature = {
+    status: 'available',
+    channel: 'beta',
+    currentVersion: '1.6.2',
+    version: '1.7.0-pre.1',
+    updateKind: 'feature',
+  };
+  assert.equal(
+    shouldAutoPromptUpdate({
+      checkResult: betaFeature,
+      config: betaConfig,
+      dismissedVersions: new Set(['stable:1.7.0-pre.1']),
+    }),
+    true
+  );
+  assert.equal(
+    shouldAutoPromptUpdate({
+      checkResult: betaFeature,
+      config: betaConfig,
+      dismissedVersions: new Set(['beta:1.7.0-pre.1']),
+    }),
+    false
+  );
+  assert.equal(
+    shouldAutoPromptUpdate({
+      checkResult: { ...betaFeature, channel: 'stable' },
+      config: betaConfig,
+      dismissedVersions: new Set(),
+    }),
+    false
+  );
+  assert.equal(
+    hasUpdateBadge({
+      updateState: { phase: 'available', info: { ...betaFeature, version: '1.6.3-pre.1' } },
+      config: betaConfig,
+    }),
+    false
   );
 });

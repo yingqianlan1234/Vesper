@@ -205,3 +205,51 @@ test('启动延时内已手动检查或关闭自动检查，定时器不会覆�
     assert.deepEqual(h.calls, []);
   }, { autoCheck: true });
 });
+
+test('切换更新通道清空 ready 状态并按新通道重新检查，只读版本查询不影响下载就绪', () => scenario(async h => {
+  let channel = 'stable';
+  h.desktop.updaterChannelVersions = async () => ({
+    source: 'github',
+    stableVersion: '1.6.2',
+    betaRawVersion: '1.6.3-pre.1',
+    betaVersion: '1.6.3-pre.1',
+    stableError: null,
+    betaError: null,
+  });
+  const baseSet = h.desktop.updaterConfigSet;
+  h.desktop.updaterConfigSet = async patch => {
+    if (patch.channel) channel = patch.channel;
+    const base = await baseSet(patch);
+    return { ...base, channel };
+  };
+  const baseCheck = h.desktop.updaterCheck;
+  h.desktop.updaterCheck = async args => {
+    const activeChannel = args.channelOverride ?? channel;
+    const res = await baseCheck(args);
+    return {
+      ...res,
+      channel: activeChannel,
+      version: activeChannel === 'beta' ? '1.6.3-pre.1' : '1.6.2',
+    };
+  };
+
+  await act(async () => {
+    await h.api.runUpdateCheck();
+    await h.api.startUpdateDownload();
+  });
+  assert.equal(h.api.updateState.phase, 'ready');
+  await act(async () => {
+    await h.api.refreshChannelVersions();
+  });
+  assert.equal(h.api.updateState.phase, 'ready');
+  assert.equal(h.api.channelVersions.stableVersion, '1.6.2');
+  assert.equal(h.api.channelVersions.betaVersion, '1.6.3-pre.1');
+
+  await act(async () => {
+    await h.api.handleChangeUpdateChannel('beta');
+  });
+  assert.equal(h.api.updateConfig.channel, 'beta');
+  assert.equal(h.api.updateState.phase, 'available');
+  assert.equal(h.api.updateState.info?.version, '1.6.3-pre.1');
+  assert.equal(h.api.updateState.info?.channel, 'beta');
+}));

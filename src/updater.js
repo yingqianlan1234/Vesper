@@ -6,11 +6,45 @@ export const DEFAULT_UPDATER_CONFIG = Object.freeze({
   autoCheck: true,
   promptForAllUpdates: false,
   source: 'github',
+  channel: 'stable',
   customMirror: '',
   defaultMirror: 'https://gh-proxy.com/',
   skippedVersion: null,
+  skippedVersions: Object.freeze({ stable: null, beta: null }),
   pubkeyConfigured: false,
 });
+
+export function normalizeUpdateChannel(channel) {
+  return channel === 'beta' ? 'beta' : 'stable';
+}
+
+export function formatUpdateChannelLabel(channel) {
+  return normalizeUpdateChannel(channel) === 'beta' ? '预览版' : '正式版';
+}
+
+export function isPrereleaseVersion(version) {
+  if (typeof version !== 'string') return false;
+  const cleaned = version.trim().replace(/^[vV]/, '');
+  if (!cleaned) return false;
+  const withoutBuild = cleaned.split('+', 1)[0];
+  return withoutBuild.includes('-');
+}
+
+export function getSkippedVersionForChannel(config, channel) {
+  const activeChannel = normalizeUpdateChannel(channel ?? config?.channel);
+  const byChannel = config?.skippedVersions;
+  if (normalizeUpdateChannel(config?.channel) === activeChannel) {
+    if (config?.skippedVersion) return config.skippedVersion;
+    if (byChannel && typeof byChannel === 'object' && byChannel[activeChannel]) {
+      return byChannel[activeChannel];
+    }
+    return null;
+  }
+  if (byChannel && typeof byChannel === 'object' && Object.hasOwn(byChannel, activeChannel)) {
+    return byChannel[activeChannel] || null;
+  }
+  return null;
+}
 
 export function parseSemver(version) {
   if (typeof version !== 'string') return null;
@@ -131,8 +165,17 @@ export function formatBytes(bytes) {
 
 export function shouldAutoPromptUpdate({ checkResult, config, dismissedVersions }) {
   if (!checkResult || checkResult.status !== 'available' || !checkResult.version) return false;
-  if (config?.skippedVersion && config.skippedVersion === checkResult.version) return false;
-  if (dismissedVersions?.has?.(checkResult.version)) return false;
+  const activeChannel = normalizeUpdateChannel(config?.channel);
+  const resultChannel = checkResult.channel ? normalizeUpdateChannel(checkResult.channel) : activeChannel;
+  if (resultChannel !== activeChannel) return false;
+  const skipped = getSkippedVersionForChannel(config, resultChannel);
+  if (skipped && skipped === checkResult.version) return false;
+  if (
+    dismissedVersions?.has?.(`${resultChannel}:${checkResult.version}`) ||
+    dismissedVersions?.has?.(checkResult.version)
+  ) {
+    return false;
+  }
   if (config?.promptForAllUpdates) return true;
   const kind =
     checkResult.updateKind ||
@@ -146,7 +189,12 @@ export function hasUpdateBadge({ updateState, config }) {
   if (phase === 'available') {
     const version = updateState?.info?.version;
     if (!version) return false;
-    return config?.skippedVersion !== version;
+    const activeChannel = normalizeUpdateChannel(config?.channel);
+    const infoChannel = updateState?.info?.channel
+      ? normalizeUpdateChannel(updateState.info.channel)
+      : activeChannel;
+    if (infoChannel !== activeChannel) return false;
+    return getSkippedVersionForChannel(config, infoChannel) !== version;
   }
   return false;
 }
@@ -182,13 +230,17 @@ export function buildUpdateSummary({ updateConfig, updateState }) {
       hint: `${ver} 已就绪，点击重启安装`,
     };
   }
-  if (phase === 'available' && info?.version && updateConfig?.skippedVersion !== info.version) {
-    return {
-      currentVersion,
-      badgeText: `新版本 v${info.version}`,
-      badgeTone: 'accent',
-      hint: `发现新版本 v${info.version}`,
-    };
+  if (phase === 'available' && info?.version) {
+    const activeChannel = normalizeUpdateChannel(updateConfig?.channel);
+    const infoChannel = info?.channel ? normalizeUpdateChannel(info.channel) : activeChannel;
+    if (infoChannel === activeChannel && getSkippedVersionForChannel(updateConfig, infoChannel) !== info.version) {
+      return {
+        currentVersion,
+        badgeText: `新版本 v${info.version}`,
+        badgeTone: 'accent',
+        hint: `发现新版本 v${info.version}`,
+      };
+    }
   }
   if (phase === 'up-to-date') {
     return { currentVersion, badgeText: `v${currentVersion} 最新`, badgeTone: 'muted', hint: '' };

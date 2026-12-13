@@ -1004,6 +1004,8 @@ fn main() {
             #[cfg(any(windows, target_os = "macos"))]
             updater::app_update_config_set,
             #[cfg(any(windows, target_os = "macos"))]
+            updater::app_update_channel_versions,
+            #[cfg(any(windows, target_os = "macos"))]
             updater::app_update_check,
             #[cfg(any(windows, target_os = "macos"))]
             updater::app_update_download,

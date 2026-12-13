@@ -1,0 +1,404 @@
+/* 更新通道卡片（电台双波段卡槽 · Night Radio Band Selector） */
+.nr-uca-section {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.nr-uca-head {
+  display: flex;
+  align-items: flex-end;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+}
+
+.nr-uca-head-copy {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  min-width: 0;
+}
+
+.nr-uca-title {
+  margin: 0;
+  font-size: 13.5px;
+  font-weight: 700;
+  color: var(--nr-ink);
+  letter-spacing: 0.01em;
+}
+
+.nr-uca-lead {
+  margin: 0;
+  font-size: 12px;
+  line-height: 1.5;
+  color: var(--nr-muted);
+}
+
+.nr-uca-refresh {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  height: 28px;
+  padding: 0 10px;
+  border-radius: var(--r-pill, 999px);
+  border: 1px solid var(--nr-border);
+  background: var(--nr-veil-1);
+  color: var(--nr-muted);
+  font-family: inherit;
+  font-size: 11.5px;
+  font-weight: 600;
+  cursor: pointer;
+  flex-shrink: 0;
+  transition:
+    color var(--dur-ui, 220ms) var(--ease-out, cubic-bezier(0.22, 1, 0.36, 1)),
+    background-color var(--dur-ui, 220ms) var(--ease-out, cubic-bezier(0.22, 1, 0.36, 1)),
+    border-color var(--dur-ui, 220ms) var(--ease-out, cubic-bezier(0.22, 1, 0.36, 1));
+}
+
+.nr-uca-refresh:hover:not(:disabled) {
+  color: var(--nr-ink);
+  background: var(--nr-veil-2);
+  border-color: var(--nr-border-hi);
+}
+
+.nr-uca-refresh:focus-visible {
+  outline: 2px solid var(--nr-accent);
+  outline-offset: 2px;
+}
+
+.nr-uca-refresh:disabled {
+  opacity: 0.52;
+  cursor: not-allowed;
+}
+
+.nr-uca-refresh-icon {
+  width: 13px;
+  height: 13px;
+}
+
+.nr-uca-refresh-icon.is-spin {
+  animation: nr-uca-spin 900ms linear infinite;
+}
+
+@keyframes nr-uca-spin {
+  from {
+    transform: rotate(0deg);
+  }
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+.nr-uca-list {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.nr-uca-card {
+  position: relative;
+  width: 100%;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  padding: 13px 16px 13px 18px;
+  border-radius: 16px;
+  border: 1px solid var(--nr-border);
+  background: var(--nr-veil-1);
+  color: var(--nr-ink);
+  font-family: inherit;
+  text-align: left;
+  cursor: pointer;
+  overflow: hidden;
+  transition:
+    background-color var(--dur-ui, 220ms) var(--ease-out, cubic-bezier(0.22, 1, 0.36, 1)),
+    border-color var(--dur-ui, 220ms) var(--ease-out, cubic-bezier(0.22, 1, 0.36, 1)),
+    transform 140ms var(--ease-out, cubic-bezier(0.22, 1, 0.36, 1));
+}
+
+.nr-uca-card:hover:not(:disabled) {
+  background: var(--nr-veil-2);
+  border-color: var(--nr-border-hi);
+}
+
+.nr-uca-card:active:not(:disabled) {
+  transform: scale(0.994);
+}
+
+.nr-uca-card:focus-visible {
+  outline: 2px solid var(--nr-accent);
+  outline-offset: 2px;
+}
+
+.nr-uca-card:disabled {
+  opacity: 0.56;
+  cursor: not-allowed;
+}
+
+.nr-uca-card.is-selected {
+  background:
+    radial-gradient(280px 130px at 0% 50%, var(--nr-accent-soft), transparent 74%),
+    var(--nr-veil-1);
+  border-color: var(--nr-accent-border);
+}
+
+.nr-uca-card.is-selected:hover:not(:disabled) {
+  background:
+    radial-gradient(300px 140px at 0% 50%, var(--nr-accent-soft), transparent 76%),
+    var(--nr-veil-2);
+  border-color: var(--nr-accent);
+}
+
+/* 左侧电台调谐竖灯：未选中退隐，选中点亮 */
+.nr-uca-rail {
+  position: absolute;
+  left: 0;
+  top: 11px;
+  bottom: 11px;
+  width: 3px;
+  border-radius: 0 3px 3px 0;
+  background: var(--nr-accent);
+  opacity: 0;
+  transform: scaleY(0.35);
+  transition:
+    opacity var(--dur-ui, 220ms) var(--ease-out, cubic-bezier(0.22, 1, 0.36, 1)),
+    transform var(--dur-ui, 220ms) var(--ease-out, cubic-bezier(0.22, 1, 0.36, 1));
+}
+
+.nr-uca-card.is-selected .nr-uca-rail {
+  opacity: 1;
+  transform: scaleY(1);
+}
+
+.nr-uca-main {
+  min-width: 0;
+  flex: 1 1 auto;
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+}
+
+.nr-uca-heading {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+/* 调清未选中圆环对比度，确保深浅主题下均清晰可辨 */
+.nr-uca-radio-dot {
+  width: 16px;
+  height: 16px;
+  border-radius: 50%;
+  border: 1.5px solid var(--nr-faint);
+  background: transparent;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+  transition: border-color var(--dur-ui, 220ms) var(--ease-out, cubic-bezier(0.22, 1, 0.36, 1));
+}
+
+.nr-uca-card:hover:not(:disabled) .nr-uca-radio-dot {
+  border-color: var(--nr-muted);
+}
+
+.nr-uca-radio-core {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: var(--nr-accent);
+  opacity: 0;
+  transform: scale(0.3);
+  transition:
+    opacity var(--dur-ui, 220ms) var(--ease-out, cubic-bezier(0.22, 1, 0.36, 1)),
+    transform var(--dur-ui, 220ms) var(--ease-out, cubic-bezier(0.22, 1, 0.36, 1));
+}
+
+.nr-uca-card.is-selected .nr-uca-radio-dot {
+  border-color: var(--nr-accent);
+}
+
+.nr-uca-card.is-selected .nr-uca-radio-core {
+  opacity: 1;
+  transform: scale(1);
+}
+
+.nr-uca-name {
+  font-size: 14px;
+  font-weight: 700;
+  color: var(--nr-ink);
+  line-height: 1.25;
+}
+
+.nr-uca-code {
+  font-family: var(--font-mono);
+  font-size: 11px;
+  font-weight: 600;
+  color: var(--nr-faint);
+  padding: 1px 7px;
+  border-radius: var(--r-pill, 999px);
+  border: 1px solid var(--nr-border);
+  background: var(--nr-veil-1);
+  line-height: 1.45;
+}
+
+.nr-uca-card.is-selected .nr-uca-code {
+  color: var(--nr-accent);
+  border-color: var(--nr-accent-border);
+  background: var(--nr-accent-soft);
+}
+
+.nr-uca-active-badge {
+  font-size: 11px;
+  font-weight: 600;
+  color: var(--nr-accent);
+  letter-spacing: 0.02em;
+}
+
+.nr-uca-desc {
+  margin: 0;
+  padding-left: 24px;
+  font-size: 12.5px;
+  line-height: 1.5;
+  color: var(--nr-muted);
+}
+
+.nr-uca-ver-col {
+  flex-shrink: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 3px;
+  padding-left: 12px;
+  border-left: 1px solid var(--nr-border);
+  min-width: 116px;
+}
+
+.nr-uca-ver-label {
+  font-size: 11px;
+  color: var(--nr-faint);
+  line-height: 1.3;
+  white-space: nowrap;
+}
+
+.nr-uca-ver-value {
+  font-family: var(--font-mono);
+  font-size: 13px;
+  font-weight: 700;
+  color: var(--nr-ink);
+  line-height: 1.3;
+  white-space: nowrap;
+}
+
+.nr-uca-card.is-selected .nr-uca-ver-value.is-ready {
+  color: var(--nr-accent);
+}
+
+.nr-uca-ver-value.is-loading,
+.nr-uca-ver-value.is-empty {
+  font-weight: 500;
+  font-size: 12px;
+  color: var(--nr-faint);
+}
+
+.nr-uca-note {
+  margin: 0;
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  padding: 9px 12px;
+  border-radius: 12px;
+  border: 1px solid var(--nr-accent-border);
+  background: var(--nr-accent-soft);
+  font-size: 12px;
+  line-height: 1.55;
+  color: var(--nr-ink);
+}
+
+.nr-uca-note-dot {
+  width: 6px;
+  height: 6px;
+  margin-top: 6px;
+  border-radius: 50%;
+  background: var(--nr-accent);
+  flex-shrink: 0;
+}
+
+/* 浅色晨光晶透（Crystal）主题精调 */
+:root[data-theme='crystal'] .nr-uca-card {
+  background: rgba(255, 255, 255, 0.72);
+  border-color: var(--nr-border);
+}
+
+:root[data-theme='crystal'] .nr-uca-card:hover:not(:disabled) {
+  background: rgba(255, 255, 255, 0.92);
+  border-color: var(--nr-border-hi);
+}
+
+:root[data-theme='crystal'] .nr-uca-card.is-selected {
+  background:
+    radial-gradient(280px 140px at 0% 50%, var(--nr-accent-soft), transparent 76%),
+    rgba(255, 255, 255, 0.94);
+  border-color: var(--nr-accent-border);
+}
+
+:root[data-theme='crystal'] .nr-uca-radio-dot {
+  border-color: rgba(15, 23, 42, 0.36);
+}
+
+:root[data-theme='crystal'] .nr-uca-card:hover:not(:disabled) .nr-uca-radio-dot {
+  border-color: rgba(15, 23, 42, 0.56);
+}
+
+:root[data-theme='crystal'] .nr-uca-card.is-selected .nr-uca-radio-dot {
+  border-color: var(--nr-accent);
+}
+
+:root[data-theme='crystal'] .nr-uca-code {
+  background: rgba(15, 23, 42, 0.04);
+}
+
+:root[data-theme='crystal'] .nr-uca-card.is-selected .nr-uca-code {
+  background: var(--nr-accent-soft);
+}
+
+:root[data-theme='crystal'] .nr-uca-refresh {
+  background: rgba(255, 255, 255, 0.78);
+}
+
+@media (max-width: 640px) {
+  .nr-uca-card {
+    flex-direction: column;
+    align-items: stretch;
+    gap: 10px;
+    padding: 12px 14px 12px 16px;
+  }
+
+  .nr-uca-ver-col {
+    flex-direction: row;
+    align-items: center;
+    justify-content: space-between;
+    padding-left: 24px;
+    padding-top: 8px;
+    border-left: none;
+    border-top: 1px solid var(--nr-border);
+    min-width: 0;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .nr-uca-card,
+  .nr-uca-rail,
+  .nr-uca-radio-dot,
+  .nr-uca-radio-core,
+  .nr-uca-refresh {
+    transition: none;
+  }
+
+  .nr-uca-refresh-icon.is-spin {
+    animation: none;
+  }
+}

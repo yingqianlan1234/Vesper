@@ -20,7 +20,9 @@ import { computePlayNextTarget } from '../playback-state.js';
 import {
   FALLBACK_APP_VERSION,
   formatBytes,
+  formatUpdateChannelLabel,
   isSwitchableSourceError,
+  normalizeUpdateChannel,
   parseReleaseNotes,
   validateMirrorPrefix,
 } from '../updater.js';
@@ -1454,6 +1456,8 @@ export const AppUpdateDialog = memo(function AppUpdateDialog({
   const info = state?.info || null;
   const progress = state?.progress || null;
   const currentVersion = config?.currentVersion || FALLBACK_APP_VERSION;
+  const channel = normalizeUpdateChannel(config?.channel);
+  const channelLabel = formatUpdateChannelLabel(channel);
   const source = config?.source === 'mirror' ? 'mirror' : 'github';
   const altSource = source === 'github' ? 'mirror' : 'github';
   const altLabel = altSource === 'mirror' ? '国内加速镜像' : 'GitHub 直连';
@@ -1550,7 +1554,7 @@ export const AppUpdateDialog = memo(function AppUpdateDialog({
                 <span className="nr-update-kind">{updateKindLabel}</span>
               )}
               <span className="nr-update-source-tag">
-                当前通道：{source === 'mirror' ? '国内加速镜像' : 'GitHub 官方直连'}
+                更新通道：{channelLabel} · {source === 'mirror' ? '国内加速镜像' : 'GitHub 官方直连'}
               </span>
             </div>
           </div>
@@ -1622,7 +1626,7 @@ export const AppUpdateDialog = memo(function AppUpdateDialog({
         <div className="nr-update-prefs">
           <div className="nr-update-pref-row">
             <div className="nr-shortcut-master-copy">
-              <strong>下载通道</strong>
+              <strong>下载线路</strong>
               <small>
                 {source === 'mirror'
                   ? `使用 ${config?.customMirror || config?.defaultMirror || 'https://gh-proxy.com/'} 全程代理元数据与安装包，所有包仍经过本地签名校验`

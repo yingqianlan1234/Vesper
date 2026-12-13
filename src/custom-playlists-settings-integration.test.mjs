@@ -197,10 +197,21 @@ window.__TAURI_INTERNALS__ = {
           currentVersion: '1.1.0',
           autoCheck: false,
           source: 'github',
+          channel: 'stable',
           customMirror: '',
           defaultMirror: 'https://gh-proxy.com/',
           skippedVersion: null,
+          skippedVersions: { stable: null, beta: null },
           pubkeyConfigured: true,
+        };
+      case 'app_update_channel_versions':
+        return {
+          source: args?.sourceOverride || 'github',
+          stableVersion: '1.1.0',
+          betaRawVersion: '1.2.0-pre.1',
+          betaVersion: '1.2.0-pre.1',
+          stableError: null,
+          betaError: null,
         };
       case 'feedback_submit':
         if (args?.payload?.title?.includes('模拟失败')) {

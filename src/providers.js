@@ -51,6 +51,7 @@ export const desktop = Object.freeze({
  desktopLyricUpdate:({text,translation,romaji,title,playing,nextText,elapsedMs,durationMs,rate,accentColor})=>invoke('desktop_lyric_update',{text,translation,romaji,title,playing,...(nextText===undefined?{}:{nextText}),...(elapsedMs===undefined?{}:{elapsedMs}),...(durationMs===undefined?{}:{durationMs}),...(rate===undefined?{}:{rate}),...(accentColor===undefined?{}:{accentColor})}),
  updaterConfigGet:()=>invoke('app_update_config_get'),
  updaterConfigSet:patch=>invoke('app_update_config_set',patch||{}),
+ updaterChannelVersions:options=>invoke('app_update_channel_versions',options||{}),
  updaterCheck:options=>invoke('app_update_check',options||{}),
  updaterDownload:()=>invoke('app_update_download'),
  updaterInstall:()=>invoke('app_update_install'),

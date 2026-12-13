@@ -8,6 +8,7 @@ import {
   isOwnedPlaylist,
 } from './utils/format.js';
 import { PlaylistCover, InlineNotice } from './components/Artwork.jsx';
+import { PlaylistStorageNotice } from './components/PlaylistStorageNotice.jsx';
 import { AppHeader } from './components/AppHeader.jsx';
 import { LibraryBar } from './components/LibraryBar.jsx';
 import {
@@ -430,6 +431,7 @@ export function App({
     confirmDeleteCustom,
     setConfirmDeleteCustom,
     customImportStatus,
+    customPlaylistStorage,
     activeCustomPlaylist,
     customTotalTracks,
     openPlaylistPicker,
@@ -474,12 +476,15 @@ export function App({
   const {
     updateConfig,
     updateState,
+    channelVersions,
     showUpdaterDialog,
     setShowUpdaterDialog,
     updaterBusy,
     updateSummary,
     updateAttention,
+    refreshChannelVersions,
     runUpdateCheck,
+    handleChangeUpdateChannel,
     handleChangeUpdateSource,
     handleSaveCustomMirror,
     handleToggleAutoCheck,
@@ -1188,6 +1193,14 @@ export function App({
           />
 
           <section className="lw-library-content">
+            {view === 'library' && (
+              <>
+                <PlaylistStorageNotice notice={customPlaylistStorage} />
+                {activeProvider === 'local' && ws.storageStatus && (
+                  <InlineNotice>{ws.storageStatus}</InlineNotice>
+                )}
+              </>
+            )}
             {activeCustomPlaylist ? (
               <>
                 <div className="section-label">
@@ -1199,8 +1212,8 @@ export function App({
 
                 {customPlaylistNotice && (
                   <InlineNotice
-                    tone={/失败|无法|请先|不支持|重名|已存在/.test(customPlaylistNotice) ? 'err' : 'ok'}
-                    role={/失败|无法|请先|不支持|重名|已存在/.test(customPlaylistNotice) ? 'alert' : 'status'}
+                    tone={/失败|无法|请先|不支持|重名|已存在|未改动/.test(customPlaylistNotice) ? 'err' : 'ok'}
+                    role={/失败|无法|请先|不支持|重名|已存在|未改动/.test(customPlaylistNotice) ? 'alert' : 'status'}
                   >
                     {customPlaylistNotice}
                   </InlineNotice>
@@ -1718,6 +1731,7 @@ export function App({
           onExportCustomPlaylists={handleExportCustomPlaylists}
           onImportCustomPlaylists={handleImportCustomPlaylists}
           customImportStatus={customImportStatus}
+          customPlaylistStorage={customPlaylistStorage}
           playbackRate={playbackRate}
           onChangeRate={changePlaybackRate}
           sleepMode={sleepMode}
@@ -1768,10 +1782,14 @@ export function App({
           canAppUpdater={canAppUpdater}
           updateConfig={updateConfig}
           updateState={updateState}
+          channelVersions={channelVersions}
           updateSummary={updateSummary}
           updaterBusy={updaterBusy}
           onCheckUpdate={() => {
             void runUpdateCheck({ silent: false });
+          }}
+          onRefreshChannelVersions={() => {
+            void refreshChannelVersions();
           }}
           onDownloadUpdate={() => {
             void startUpdateDownload();
@@ -1781,6 +1799,9 @@ export function App({
           }}
           onSkipUpdateVersion={version => {
             void handleSkipUpdateVersion(version);
+          }}
+          onChangeUpdateChannel={nextChannel => {
+            void handleChangeUpdateChannel(nextChannel);
           }}
           onChangeUpdateSource={nextSource => {
             void handleChangeUpdateSource(nextSource);

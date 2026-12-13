@@ -2,7 +2,7 @@ use std::{
     fs::File,
     path::{Path, PathBuf},
     sync::{
-        atomic::{AtomicBool, Ordering},
+        atomic::{AtomicBool, AtomicU64, Ordering},
         Arc, Mutex, MutexGuard,
     },
     time::{Duration, Instant},
@@ -10,6 +10,7 @@ use std::{
 
 use base64::{engine::general_purpose::STANDARD, Engine};
 use reqwest::Url;
+use semver::Version;
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 use tauri::{App, AppHandle, Emitter, Manager, State, WebviewWindow};
@@ -25,6 +26,9 @@ use crate::{
 
 const GITHUB_LATEST_JSON_URL: &str =
     "https://github.com/yingqianlan1234/Vesper/releases/latest/download/latest.json";
+const GITHUB_BETA_JSON_URL: &str =
+    "https://raw.githubusercontent.com/yingqianlan1234/Vesper/updater-channels/beta.json";
+const MANIFEST_LIMIT: usize = 256 * 1024;
 const DEFAULT_MIRROR_PREFIX: &str = "https://gh-proxy.com/";
 const SETTINGS_LIMIT: usize = 4096;
 const MIRROR_LIMIT: usize = 256;
@@ -47,6 +51,24 @@ impl UpdateSource {
     }
 }
 
+#[derive(Clone, Copy, Debug, Default, Deserialize, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "lowercase")]
+enum UpdateChannel {
+    #[default]
+    Stable,
+    Beta,
+}
+
+impl UpdateChannel {
+    fn parse(raw: &str) -> Result<Self> {
+        match raw {
+            "stable" => Ok(Self::Stable),
+            "beta" => Ok(Self::Beta),
+            _ => Err(err("validation", "更新通道无效")),
+        }
+    }
+}
+
 #[derive(Clone, Debug, Deserialize, PartialEq, Eq, Serialize)]
 #[serde(deny_unknown_fields, rename_all = "camelCase")]
 struct UpdateSettingsPreference {
@@ -54,7 +76,11 @@ struct UpdateSettingsPreference {
     auto_check: bool,
     source: UpdateSource,
     custom_mirror: String,
+    #[serde(default)]
+    channel: UpdateChannel,
     skipped_version: Option<String>,
+    #[serde(default)]
+    skipped_beta_version: Option<String>,
 }
 
 impl Default for UpdateSettingsPreference {
@@ -64,8 +90,32 @@ impl Default for UpdateSettingsPreference {
             auto_check: true,
             source: UpdateSource::Github,
             custom_mirror: String::new(),
+            channel: UpdateChannel::Stable,
             skipped_version: None,
+            skipped_beta_version: None,
         }
+    }
+}
+
+impl UpdateSettingsPreference {
+    fn skipped(&self, channel: UpdateChannel) -> Option<&str> {
+        match channel {
+            UpdateChannel::Stable => self.skipped_version.as_deref(),
+            UpdateChannel::Beta => self.skipped_beta_version.as_deref(),
+        }
+    }
+
+    fn set_skipped(&mut self, raw: &str) -> Result<()> {
+        let version = validate_skipped_version(raw)?;
+        match self.channel {
+            UpdateChannel::Stable => self.skipped_version = version,
+            UpdateChannel::Beta => self.skipped_beta_version = version,
+        }
+        Ok(())
+    }
+
+    fn resolve_source(&self, source: Option<&str>) -> Result<UpdateSource> {
+        source.map_or(Ok(self.source), UpdateSource::parse)
     }
 }
 
@@ -98,8 +148,11 @@ fn decode_settings(raw: &[u8]) -> Option<UpdateSettingsPreference> {
         // A prefix that already ends in multiple slashes needs no added slash.
         return None;
     }
-    if let Some(version) = settings.skipped_version.as_deref() {
-        if !valid_skipped_version(version) {
+    for channel in [UpdateChannel::Stable, UpdateChannel::Beta] {
+        if settings
+            .skipped(channel)
+            .is_some_and(|v| !valid_skipped_version(v))
+        {
             return None;
         }
     }
@@ -250,6 +303,8 @@ pub fn is_pubkey_configured(app: &AppHandle) -> bool {
 
 struct PendingUpdate {
     update: Update,
+    channel: UpdateChannel,
+    generation: u64,
     downloaded_bytes: Option<Arc<Vec<u8>>>,
 }
 
@@ -258,6 +313,7 @@ pub(crate) struct UpdaterState {
     settings: Mutex<UpdateSettingsPreference>,
     pending: Mutex<Option<PendingUpdate>>,
     busy: AtomicBool,
+    generation: AtomicU64,
     plugin_ready: bool,
 }
 
@@ -273,6 +329,48 @@ impl UpdaterState {
             .lock()
             .map_err(|_| err("upstream", "更新状态不可用，请重新启动应用"))
     }
+
+    fn save_settings(
+        &self,
+        settings: &mut UpdateSettingsPreference,
+        next: UpdateSettingsPreference,
+    ) -> Result<()> {
+        let route_changed = settings.channel != next.channel
+            || settings.source != next.source
+            || settings.custom_mirror != next.custom_mirror;
+        let _operation = route_changed
+            .then(|| UpdateOperation::start(&self.busy))
+            .transpose()?;
+        let pending = route_changed.then(|| self.lock_pending()).transpose()?;
+        let storage_error = || err("storage", "无法保存更新设置");
+        let path = self.path.as_ref().ok_or_else(storage_error)?;
+        let data = serde_json::to_vec(&next).map_err(|_| storage_error())?;
+        write_if_changed(path, &data).map_err(|_| storage_error())?;
+        *settings = next;
+        if let Some(mut pending) = pending {
+            *pending = None;
+            self.generation.fetch_add(1, Ordering::AcqRel);
+        }
+        Ok(())
+    }
+
+    fn ensure_generation(&self, generation: u64) -> Result<()> {
+        if generation != self.generation.load(Ordering::Acquire) {
+            return Err(stale_update());
+        }
+        Ok(())
+    }
+
+    fn ensure_installable(&self, channel: UpdateChannel, generation: u64) -> Result<()> {
+        if self.lock_settings()?.channel != channel {
+            return Err(stale_update());
+        }
+        self.ensure_generation(generation)
+    }
+}
+
+fn stale_update() -> crate::Error {
+    err("validation", "更新通道或设置已变更，请重新检查更新")
 }
 
 struct UpdateOperation<'a>(&'a AtomicBool);
@@ -308,6 +406,7 @@ pub(crate) fn install(app: &mut App) {
         settings: Mutex::new(settings),
         pending: Mutex::new(None),
         busy: AtomicBool::new(false),
+        generation: AtomicU64::new(0),
         plugin_ready,
     });
 }
@@ -328,7 +427,12 @@ fn config_json(app: &AppHandle, settings: &UpdateSettingsPreference) -> Value {
         "source": settings.source,
         "customMirror": settings.custom_mirror,
         "defaultMirror": DEFAULT_MIRROR_PREFIX,
-        "skippedVersion": settings.skipped_version,
+        "channel": settings.channel,
+        "skippedVersion": settings.skipped(settings.channel),
+        "skippedVersions": {
+            "stable": settings.skipped_version,
+            "beta": settings.skipped_beta_version,
+        },
         "pubkeyConfigured": is_pubkey_configured(app),
     })
 }
@@ -352,6 +456,7 @@ pub(crate) fn app_update_config_set(
     auto_check: Option<bool>,
     source: Option<String>,
     custom_mirror: Option<String>,
+    channel: Option<String>,
     skipped_version: Option<String>,
 ) -> Result<Value> {
     require_main(&window)?;
@@ -366,14 +471,13 @@ pub(crate) fn app_update_config_set(
     if let Some(custom_mirror) = custom_mirror {
         next.custom_mirror = validate_mirror_prefix(&custom_mirror)?;
     }
-    if let Some(skipped_version) = skipped_version {
-        next.skipped_version = validate_skipped_version(&skipped_version)?;
+    if let Some(channel) = channel {
+        next.channel = UpdateChannel::parse(&channel)?;
     }
-    let storage_error = || err("storage", "无法保存更新设置");
-    let path = state.path.as_ref().ok_or_else(storage_error)?;
-    let data = serde_json::to_vec(&next).map_err(|_| storage_error())?;
-    write_if_changed(path, &data).map_err(|_| storage_error())?;
-    *settings = next;
+    if let Some(skipped_version) = skipped_version {
+        next.set_skipped(&skipped_version)?;
+    }
+    state.save_settings(&mut settings, next)?;
     Ok(config_json(&app, &settings))
 }
 
@@ -404,7 +508,189 @@ fn redirect_allowed(url: &Url, mirror_endpoint: Option<&Url>) -> bool {
     url.scheme() == "https"
         && url.username().is_empty()
         && url.password().is_none()
-        && mirror_endpoint.is_none_or(|endpoint| endpoint.origin() == url.origin())
+        && match mirror_endpoint {
+            Some(endpoint) => endpoint.origin() == url.origin(),
+            None => url.host_str().is_some_and(|host| {
+                matches!(host, "github.com" | "codeload.github.com")
+                    || host.ends_with(".githubusercontent.com")
+            }),
+        }
+}
+
+fn update_endpoint(raw: &str, source: UpdateSource, mirror: &str) -> Result<Url> {
+    let url = apply_mirror_url(raw, source, mirror)?;
+    https_url(&url).ok_or_else(|| err("validation", "更新地址无效"))
+}
+
+fn redirect_policy(source: UpdateSource, endpoint: &Url) -> Policy {
+    let mirror = (source == UpdateSource::Mirror).then(|| endpoint.clone());
+    Policy::custom(move |attempt| {
+        if !redirect_allowed(attempt.url(), mirror.as_ref()) {
+            attempt.stop()
+        } else if attempt.previous().len() >= 10 {
+            attempt.error("too many update redirects")
+        } else {
+            attempt.follow()
+        }
+    })
+}
+
+fn newest<T>(stable: Option<T>, beta: Option<T>, version: impl Fn(&T) -> &str) -> Option<T> {
+    let candidate = |item: T| {
+        let parsed = Version::parse(without_version_prefix(version(&item))).ok()?;
+        Some((parsed, item))
+    };
+    match (stable.and_then(&candidate), beta.and_then(candidate)) {
+        (Some((a, stable)), Some((b, beta))) => Some(if b.cmp_precedence(&a).is_gt() {
+            beta
+        } else {
+            stable
+        }),
+        (Some((_, item)), None) | (None, Some((_, item))) => Some(item),
+        (None, None) => None,
+    }
+}
+
+fn beta_check_result<T>(
+    stable: Result<Option<T>>,
+    beta: Result<Option<T>>,
+    version: impl Fn(&T) -> &str,
+) -> Result<Option<T>> {
+    match (stable, beta) {
+        (Ok(a), Ok(b)) => Ok(newest(a, b, version)),
+        (Ok(result), Err(_)) | (Err(_), Ok(result)) => Ok(result),
+        (Err(error), Err(_)) => Err(error),
+    }
+}
+
+async fn both_channels<T: Send + 'static>(
+    stable: impl std::future::Future<Output = Result<T>>,
+    beta: impl std::future::Future<Output = Result<T>> + Send + 'static,
+) -> (Result<T>, Result<T>) {
+    let beta = tauri::async_runtime::spawn(beta);
+    let stable = stable.await;
+    let beta = beta
+        .await
+        .unwrap_or_else(|_| Err(err("upstream", "预览版查询失败")));
+    (stable, beta)
+}
+
+fn manifest_version(body: &[u8]) -> Result<String> {
+    #[derive(Deserialize)]
+    struct Manifest {
+        version: String,
+    }
+    let manifest: Manifest =
+        serde_json::from_slice(body).map_err(|_| err("upstream", "更新清单格式无效"))?;
+    Version::parse(without_version_prefix(&manifest.version))
+        .map(|v| v.to_string())
+        .map_err(|_| err("upstream", "更新清单版本号无效"))
+}
+
+async fn fetch_version(raw: &str, source: UpdateSource, mirror: String) -> Result<String> {
+    let endpoint = update_endpoint(raw, source, &mirror)?;
+    let mut response = updater_http::Client::builder()
+        .https_only(true)
+        .redirect(redirect_policy(source, &endpoint))
+        .timeout(Duration::from_secs(12))
+        .build()
+        .map_err(|e| updater_error(UpdaterError::Reqwest(e)))?
+        .get(endpoint)
+        .send()
+        .await
+        .map_err(|e| updater_error(UpdaterError::Reqwest(e)))?;
+    if !response.status().is_success() {
+        return Err(err("upstream", "更新清单不可用"));
+    }
+    let too_large = || err("upstream", "更新清单过大");
+    if response
+        .content_length()
+        .is_some_and(|n| n > MANIFEST_LIMIT as u64)
+    {
+        return Err(too_large());
+    }
+    let mut body = Vec::new();
+    while let Some(chunk) = response
+        .chunk()
+        .await
+        .map_err(|e| updater_error(UpdaterError::Reqwest(e)))?
+    {
+        if chunk.len() > MANIFEST_LIMIT - body.len() {
+            return Err(too_large());
+        }
+        body.extend_from_slice(&chunk);
+    }
+    manifest_version(&body)
+}
+
+fn channel_versions_json(
+    source: UpdateSource,
+    stable: Result<String>,
+    beta: Result<String>,
+) -> Value {
+    let stable_version = stable.as_ref().ok();
+    let beta_raw = beta.as_ref().ok();
+    json!({
+        "source": source,
+        "stableVersion": stable_version,
+        "betaRawVersion": beta_raw,
+        "betaVersion": newest(stable_version, beta_raw, |v| v.as_str()),
+        "stableError": stable.err().map(|e| e.message),
+        "betaError": beta.err().map(|e| e.message),
+    })
+}
+
+#[tauri::command]
+pub(crate) async fn app_update_channel_versions(
+    window: WebviewWindow,
+    state: State<'_, UpdaterState>,
+    source_override: Option<String>,
+) -> Result<Value> {
+    require_main(&window)?;
+    let settings = state.lock_settings()?.clone();
+    let source = settings.resolve_source(source_override.as_deref())?;
+    let (stable, beta) = both_channels(
+        fetch_version(
+            GITHUB_LATEST_JSON_URL,
+            source,
+            settings.custom_mirror.clone(),
+        ),
+        fetch_version(GITHUB_BETA_JSON_URL, source, settings.custom_mirror),
+    )
+    .await;
+    Ok(channel_versions_json(source, stable, beta))
+}
+
+async fn check_endpoint(
+    app: AppHandle,
+    raw: &str,
+    source: UpdateSource,
+    mirror: String,
+) -> Result<Option<Update>> {
+    let endpoint = update_endpoint(raw, source, &mirror)?;
+    let updater = app
+        .updater_builder()
+        .endpoints(vec![endpoint.clone()])
+        .map_err(updater_error)?
+        .timeout(Duration::from_secs(20))
+        .configure_client(move |builder| {
+            builder
+                .https_only(true)
+                .redirect(redirect_policy(source, &endpoint))
+        })
+        .build()
+        .map_err(updater_error)?;
+    let Some(mut update) = updater.check().await.map_err(updater_error)? else {
+        return Ok(None);
+    };
+    let artifact = https_url(update.download_url.as_str())
+        .ok_or_else(|| err("upstream", "更新源提供的安装包地址无效"))?;
+    if source == UpdateSource::Github && !redirect_allowed(&artifact, None) {
+        return Err(err("upstream", "更新源提供的安装包地址无效"));
+    }
+    update.download_url = update_endpoint(artifact.as_str(), source, &mirror)?;
+    update.timeout = Some(Duration::from_secs(15 * 60));
+    Ok(Some(update))
 }
 
 #[tauri::command]
@@ -413,6 +699,7 @@ pub(crate) async fn app_update_check(
     app: AppHandle,
     state: State<'_, UpdaterState>,
     source_override: Option<String>,
+    channel_override: Option<String>,
 ) -> Result<Value> {
     require_main(&window)?;
     if !is_pubkey_configured(&app) {
@@ -424,57 +711,43 @@ pub(crate) async fn app_update_check(
     if !state.plugin_ready {
         return Err(err("unconfigured", "更新组件初始化失败"));
     }
-    let settings = state.lock_settings()?.clone();
-    let source = source_override
-        .as_deref()
-        .map(UpdateSource::parse)
-        .transpose()?
-        .unwrap_or(settings.source);
-    let endpoint = apply_mirror_url(GITHUB_LATEST_JSON_URL, source, &settings.custom_mirror)?;
-    let endpoint = Url::parse(&endpoint).map_err(|_| err("validation", "更新地址无效"))?;
-    let mirror_endpoint = (source == UpdateSource::Mirror).then(|| endpoint.clone());
-
     let _operation = UpdateOperation::start(&state.busy)?;
+    let settings = state.lock_settings()?.clone();
+    let source = settings.resolve_source(source_override.as_deref())?;
+    let channel = channel_override
+        .as_deref()
+        .map_or(Ok(settings.channel), UpdateChannel::parse)?;
+    let generation = state.generation.load(Ordering::Acquire);
     *state.lock_pending()? = None;
-    let updater = app
-        .updater_builder()
-        .endpoints(vec![endpoint])
-        .map_err(updater_error)?
-        .timeout(Duration::from_secs(20))
-        .configure_client(move |builder| {
-            let mirror_endpoint = mirror_endpoint.clone();
-            builder
-                .https_only(true)
-                .redirect(Policy::custom(move |attempt| {
-                    if !redirect_allowed(attempt.url(), mirror_endpoint.as_ref()) {
-                        attempt.stop()
-                    } else if attempt.previous().len() >= 10 {
-                        attempt.error("too many update redirects")
-                    } else {
-                        attempt.follow()
-                    }
-                }))
-        })
-        .build()
-        .map_err(updater_error)?;
-
-    let Some(mut update) = updater.check().await.map_err(updater_error)? else {
+    let stable = check_endpoint(
+        app.clone(),
+        GITHUB_LATEST_JSON_URL,
+        source,
+        settings.custom_mirror.clone(),
+    );
+    let update = match channel {
+        UpdateChannel::Stable => stable.await?,
+        UpdateChannel::Beta => {
+            let beta = check_endpoint(
+                app.clone(),
+                GITHUB_BETA_JSON_URL,
+                source,
+                settings.custom_mirror,
+            );
+            let (stable, beta) = both_channels(stable, beta).await;
+            beta_check_result(stable, beta, |update| &update.version)?
+        }
+    };
+    let Some(update) = update else {
         return Ok(json!({
             "status": "up-to-date",
             "currentVersion": app.package_info().version.to_string(),
             "source": source,
+            "channel": channel,
         }));
     };
 
-    let artifact = https_url(update.download_url.as_str())
-        .ok_or_else(|| err("upstream", "更新源提供的安装包地址无效"))?;
-    let download_url = apply_mirror_url(artifact.as_str(), source, &settings.custom_mirror)?;
-    update.download_url =
-        Url::parse(&download_url).map_err(|_| err("validation", "更新包地址无效"))?;
-    update.timeout = Some(Duration::from_secs(15 * 60));
-
-    let skipped =
-        state.lock_settings()?.skipped_version.as_deref() == Some(update.version.as_str());
+    let skipped = state.lock_settings()?.skipped(channel) == Some(update.version.as_str());
     let data = json!({
         "status": "available",
         "currentVersion": update.current_version,
@@ -483,10 +756,14 @@ pub(crate) async fn app_update_check(
         "notes": update.body,
         "updateKind": classify_update_kind(&update.current_version, &update.version, update.body.as_deref()),
         "source": source,
+        "channel": channel,
         "skipped": skipped,
     });
+    state.ensure_generation(generation)?;
     *state.lock_pending()? = Some(PendingUpdate {
         update,
+        channel,
+        generation,
         downloaded_bytes: None,
     });
     Ok(data)
@@ -505,17 +782,18 @@ pub(crate) async fn app_update_download(
 ) -> Result<Value> {
     require_main(&window)?;
     let _operation = UpdateOperation::start(&state.busy)?;
-    let update = {
+    let (update, channel, generation) = {
         let pending = state.lock_pending()?;
         let pending = pending
             .as_ref()
             .ok_or_else(|| err("validation", "请先检查更新"))?;
+        state.ensure_generation(pending.generation)?;
         if let Some(bytes) = &pending.downloaded_bytes {
             return Ok(
                 json!({ "status": "ready", "version": pending.update.version, "totalBytes": bytes.len() }),
             );
         }
-        pending.update.clone()
+        (pending.update.clone(), pending.channel, pending.generation)
     };
     let received = Mutex::new((0u64, None));
     let mut last_emit = None::<Instant>;
@@ -555,8 +833,11 @@ pub(crate) async fn app_update_download(
         .await
         .map_err(updater_error)?;
     let data = json!({ "status": "ready", "version": update.version, "totalBytes": bytes.len() });
+    state.ensure_generation(generation)?;
     *state.lock_pending()? = Some(PendingUpdate {
         update,
+        channel,
+        generation,
         downloaded_bytes: Some(Arc::new(bytes)),
     });
     Ok(data)
@@ -570,7 +851,7 @@ pub(crate) async fn app_update_install(
 ) -> Result<()> {
     require_main(&window)?;
     let _operation = UpdateOperation::start(&state.busy)?;
-    let (update, bytes) = {
+    let (update, bytes, channel, generation) = {
         let pending = state.lock_pending()?;
         let pending = pending
             .as_ref()
@@ -579,8 +860,14 @@ pub(crate) async fn app_update_install(
             .downloaded_bytes
             .as_ref()
             .ok_or_else(|| err("validation", "尚未完成更新下载"))?;
-        (pending.update.clone(), Arc::clone(bytes))
+        (
+            pending.update.clone(),
+            Arc::clone(bytes),
+            pending.channel,
+            pending.generation,
+        )
     };
+    state.ensure_installable(channel, generation)?;
 
     #[cfg(windows)]
     crate::background::allow_exit_for_update(&app);
@@ -667,7 +954,7 @@ mod tests {
 
     #[test]
     fn both_update_urls_use_the_selected_route() {
-        for raw in [GITHUB_LATEST_JSON_URL, ARTIFACT] {
+        for raw in [GITHUB_LATEST_JSON_URL, GITHUB_BETA_JSON_URL, ARTIFACT] {
             assert_eq!(
                 apply_mirror_url(raw, UpdateSource::Github, "ignored").unwrap(),
                 raw
@@ -712,6 +999,191 @@ mod tests {
             );
         }
         assert!(redirect_allowed(&Url::parse(ARTIFACT).unwrap(), None));
+    }
+
+    #[test]
+    fn github_redirects_require_trusted_https_hosts() {
+        for host in [
+            "github.com",
+            "raw.githubusercontent.com",
+            "objects.githubusercontent.com",
+            "release-assets.githubusercontent.com",
+            "github-releases.githubusercontent.com",
+            "codeload.github.com",
+            "assets.githubusercontent.com",
+        ] {
+            let url = Url::parse(&format!("https://{host}/asset")).unwrap();
+            assert!(redirect_allowed(&url, None), "{host}");
+        }
+        for url in [
+            "http://github.com/file",
+            "https://user:password@github.com/file",
+            "https://github.com.example.org/",
+            "https://github.com@evil.invalid/",
+            "https://notgithubusercontent.com/",
+            "https://raw.githubusercontent.com.example.org/",
+            "https://example.org/",
+            "https://127.0.0.1/",
+        ] {
+            assert!(!redirect_allowed(&Url::parse(url).unwrap(), None), "{url}");
+        }
+    }
+
+    #[test]
+    fn channel_names_are_exact_and_lowercase() {
+        for (name, channel) in [
+            ("stable", UpdateChannel::Stable),
+            ("beta", UpdateChannel::Beta),
+        ] {
+            assert_eq!(UpdateChannel::parse(name).unwrap(), channel);
+            assert_eq!(json!(channel), name);
+        }
+        for invalid in ["", "Stable", "BETA", "beta ", "nightly"] {
+            let error = UpdateChannel::parse(invalid).unwrap_err();
+            assert_eq!((error.kind, error.message), ("validation", "更新通道无效"));
+        }
+    }
+
+    #[test]
+    fn legacy_settings_preserve_preferences_and_skips_are_independent() {
+        let legacy = br#"{"version":1,"autoCheck":false,"source":"mirror","customMirror":"","skippedVersion":"1.6.2"}"#;
+        let mut settings = decode_settings(legacy).unwrap();
+        assert_eq!(settings.channel, UpdateChannel::Stable);
+        assert_eq!(settings.source, UpdateSource::Mirror);
+        assert!(!settings.auto_check);
+        assert_eq!(settings.skipped(UpdateChannel::Beta), None);
+        settings.channel = UpdateChannel::Beta;
+        settings.set_skipped("V1.6.3-pre.1").unwrap();
+        assert_eq!(settings.skipped(settings.channel), Some("1.6.3-pre.1"));
+        assert_eq!(settings.skipped(UpdateChannel::Stable), Some("1.6.2"));
+        let saved = json!(settings);
+        assert_eq!(saved["skippedBetaVersion"], "1.6.3-pre.1");
+        assert_eq!(
+            decode_settings(saved.to_string().as_bytes()),
+            Some(settings.clone())
+        );
+        settings.channel = UpdateChannel::Stable;
+        settings.set_skipped("").unwrap();
+        assert_eq!(settings.skipped_version, None);
+        assert_eq!(settings.skipped(UpdateChannel::Beta), Some("1.6.3-pre.1"));
+    }
+
+    #[test]
+    fn beta_checks_use_semver_precedence_and_tolerate_missing_or_invalid_versions() {
+        let stable = Some("1.6.2");
+        let beta = Some("1.6.3-pre.1");
+        for (a, b, expected) in [
+            (stable, beta, beta),
+            (Some("1.6.3"), beta, Some("1.6.3")),
+            (
+                Some("1.6.3-pre.2"),
+                Some("1.6.3-pre.10"),
+                Some("1.6.3-pre.10"),
+            ),
+            (Some("1.6.3+aaa"), Some("1.6.3+zzz"), Some("1.6.3+aaa")),
+            (stable, None, stable),
+            (None, beta, beta),
+            (Some("bad"), beta, beta),
+            (stable, Some("bad"), stable),
+            (None, None, None),
+        ] {
+            assert_eq!(beta_check_result(Ok(a), Ok(b), |v| *v).unwrap(), expected);
+        }
+        let failed = || Err(err("upstream", "unavailable"));
+        assert_eq!(
+            beta_check_result(Ok(stable), failed(), |v| *v).unwrap(),
+            stable
+        );
+        assert_eq!(beta_check_result(failed(), Ok(beta), |v| *v).unwrap(), beta);
+        assert_eq!(beta_check_result(Ok(None), failed(), |v| *v).unwrap(), None);
+        assert!(beta_check_result(failed(), failed(), |v| *v).is_err());
+    }
+
+    #[test]
+    fn manifest_versions_are_validated_and_report_errors_per_source() {
+        for (raw, expected) in [
+            ("v1.6.2", "1.6.2"),
+            ("V1.6.3-pre.1+build", "1.6.3-pre.1+build"),
+            ("1.0.0", "1.0.0"),
+        ] {
+            let body = json!({"version": raw}).to_string();
+            assert_eq!(manifest_version(body.as_bytes()).unwrap(), expected);
+        }
+        for invalid in [
+            r#"{"version":"1.2"}"#,
+            r#"{"version":"vv1.2.3"}"#,
+            r#"{"version":"1.0.0-pre.01"}"#,
+            "{}",
+            "404",
+        ] {
+            assert!(manifest_version(invalid.as_bytes()).is_err());
+        }
+        let failed = || Err(err("upstream", "unavailable"));
+        let result = channel_versions_json(UpdateSource::Mirror, Ok("1.6.2".into()), failed());
+        assert_eq!(
+            result,
+            json!({
+                "source": "mirror", "stableVersion": "1.6.2", "betaRawVersion": null,
+                "betaVersion": "1.6.2", "stableError": null, "betaError": "unavailable"
+            })
+        );
+        let result =
+            channel_versions_json(UpdateSource::Github, failed(), Ok("1.6.3-pre.1".into()));
+        assert_eq!(result["betaVersion"], "1.6.3-pre.1");
+        assert_eq!(result["stableError"], "unavailable");
+        assert!(result["betaError"].is_null());
+        let result = channel_versions_json(UpdateSource::Github, failed(), failed());
+        assert!(result["betaVersion"].is_null());
+        assert!(result["stableError"].is_string() && result["betaError"].is_string());
+    }
+
+    #[test]
+    fn only_route_changes_require_idle_and_invalidate_the_generation() {
+        let dir = std::env::temp_dir().join(format!("vesper-route-{:016x}", rand::random::<u64>()));
+        let path = dir.join("update-settings.json");
+        let state = UpdaterState {
+            path: Some(path.clone()),
+            settings: Mutex::new(UpdateSettingsPreference::default()),
+            pending: Mutex::new(None),
+            busy: AtomicBool::new(false),
+            generation: AtomicU64::new(0),
+            plugin_ready: false,
+        };
+        let mut settings = state.lock_settings().unwrap();
+        let operation = UpdateOperation::start(&state.busy).unwrap();
+        let mut next = settings.clone();
+        next.auto_check = false;
+        next.set_skipped("1.6.2").unwrap();
+        state.save_settings(&mut settings, next.clone()).unwrap();
+        state.ensure_generation(0).unwrap();
+        next.channel = UpdateChannel::Beta;
+        assert_eq!(
+            state
+                .save_settings(&mut settings, next.clone())
+                .unwrap_err()
+                .kind,
+            "busy"
+        );
+        assert_eq!(read_settings(Some(&path)), *settings);
+        assert_eq!(settings.channel, UpdateChannel::Stable);
+        drop(operation);
+        state.save_settings(&mut settings, next.clone()).unwrap();
+        state.ensure_generation(1).unwrap();
+        next.source = UpdateSource::Mirror;
+        state.save_settings(&mut settings, next.clone()).unwrap();
+        state.ensure_generation(2).unwrap();
+        next.custom_mirror = "https://mirror.example.com/".into();
+        state.save_settings(&mut settings, next.clone()).unwrap();
+        state.save_settings(&mut settings, next).unwrap();
+        drop(settings);
+        state.ensure_installable(UpdateChannel::Beta, 3).unwrap();
+        for (channel, generation) in [(UpdateChannel::Stable, 3), (UpdateChannel::Beta, 2)] {
+            let error = state.ensure_installable(channel, generation).unwrap_err();
+            assert_eq!(error.kind, "validation");
+            assert_eq!(error.message, "更新通道或设置已变更，请重新检查更新");
+        }
+        std::fs::remove_file(path).unwrap();
+        std::fs::remove_dir(dir).unwrap();
     }
 
     #[test]
@@ -798,6 +1270,7 @@ mod tests {
             json!({ "version": 1, "autoCheck": true, "source": "github", "customMirror": "", "extra": true }),
             json!({ "version": 1, "autoCheck": true, "source": "mirror", "customMirror": "http://x" }),
             json!({ "version": 1, "autoCheck": true, "source": "github", "customMirror": "", "skippedVersion": "1/2" }),
+            json!({ "version": 1, "autoCheck": false, "source": "github", "customMirror": "", "skippedBetaVersion": "1/2" }),
         ];
         for value in invalid {
             write_if_changed(&path, &serde_json::to_vec(&value).unwrap()).unwrap();

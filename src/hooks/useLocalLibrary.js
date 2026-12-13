@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
+import { resolveLocalQueue } from '../local-queue-snapshot.js';
 import { normalizeLocalTrack } from '../utils/format.js';
 import { clearLocalCoverCache, setLocalCoverFetcher } from '../local-cover-cache.js';
 
@@ -43,7 +44,7 @@ export function useLocalLibrary({
     const fetcher = id => local.getCover(id);
     setLocalCoverFetcher(fetcher);
     return () => setLocalCoverFetcher(null);
-  }, [canLocalCover]);
+  }, [canLocalCover, local]);
 
   const applyLocalView = (
     allTracks,
@@ -95,10 +96,11 @@ export function useLocalLibrary({
       while (hasMore && ids.some(id => !tracksById.has(id))) {
         hasMore = await loadLocalTracksPage(tracksById.size, 200);
       }
-      const tracks = ids.map(id => tracksById.get(id)).filter(Boolean);
-      if (!tracks.length) return;
-      const savedIdx = Number.isInteger(savedQueue?.index) ? savedQueue.index : 0;
-      const index = Math.max(0, Math.min(savedIdx, tracks.length - 1));
+      // A track chosen while pages loaded takes precedence over the disk snapshot.
+      if (workRef.current.local.queue || localSaved.current.cleared) return;
+      const resolved = resolveLocalQueue(ids, tracksById, savedQueue);
+      if (!resolved) return;
+      const { tracks, index, position } = resolved;
       const restoredQueue = {
         source: 'local',
         tracks,
@@ -106,15 +108,12 @@ export function useLocalLibrary({
         provider: 'local',
         accountId: 'local',
       };
+      localSaved.current.position = position;
       update('local', { queue: restoredQueue });
       if (!songRef.current && !pendingPlay.current) {
         const track = tracks[index];
-        const position = Number.isFinite(Number(savedQueue?.position))
-          ? Math.max(0, Number(savedQueue.position))
-          : 0;
         const duration = (track.duration || 0) / 1000;
         localSaved.current.resume = { id: track.id, position };
-        localSaved.current.position = position;
         songRef.current = track;
         setSong(track);
         setRestoredProgress({ position, duration });

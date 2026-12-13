@@ -1,4 +1,5 @@
 import React, { memo, useEffect, useRef, useState } from 'react';
+import { PlaylistStorageNotice } from './PlaylistStorageNotice.jsx';
 import {
   NETEASE_QUALITIES,
   QQ_QUALITIES,
@@ -15,10 +16,13 @@ import {
 import {
   FALLBACK_APP_VERSION,
   formatBytes,
+  formatUpdateChannelLabel,
   isSwitchableSourceError,
+  normalizeUpdateChannel,
   parseReleaseNotes,
   validateMirrorPrefix,
 } from '../updater.js';
+import { UpdateChannelCard } from './UpdateChannelCard.jsx';
 import { AMBIENT_LEVELS, THEME_PRESETS } from '../theme-prefs.js';
 import {
   FEEDBACK_CATEGORIES,
@@ -84,6 +88,7 @@ export const SettingsPage = memo(function SettingsPage({
   onExportCustomPlaylists,
   onImportCustomPlaylists,
   customImportStatus,
+  customPlaylistStorage,
   // 播放与听感
   playbackRate,
   onChangeRate,
@@ -126,12 +131,15 @@ export const SettingsPage = memo(function SettingsPage({
   canAppUpdater,
   updateConfig,
   updateState,
+  channelVersions,
   updateSummary,
   updaterBusy,
   onCheckUpdate,
+  onRefreshChannelVersions,
   onDownloadUpdate,
   onInstallUpdate,
   onSkipUpdateVersion,
+  onChangeUpdateChannel,
   onChangeUpdateSource,
   onSaveMirror,
   onToggleAutoCheck,
@@ -338,6 +346,8 @@ export const SettingsPage = memo(function SettingsPage({
   const updPhase = updateState?.phase || 'idle';
   const updInfo = updateState?.info || null;
   const updProgress = updateState?.progress || null;
+  const updChannel = normalizeUpdateChannel(updateConfig?.channel);
+  const updChannelLabel = formatUpdateChannelLabel(updChannel);
   const updSource = updateConfig?.source === 'mirror' ? 'mirror' : 'github';
   const updAltSource = updSource === 'github' ? 'mirror' : 'github';
   const updAltLabel = updAltSource === 'mirror' ? '国内加速镜像' : 'GitHub 直连';
@@ -348,6 +358,23 @@ export const SettingsPage = memo(function SettingsPage({
     (updPhase === 'available' || updPhase === 'downloading' || updPhase === 'ready') && updInfo?.notes
       ? parseReleaseNotes(updInfo.notes)
       : [];
+
+  const updaterLoadedRef = useRef(false);
+  useEffect(() => {
+    if (currentSection === 'updater' && canAppUpdater && !updaterLoadedRef.current) {
+      updaterLoadedRef.current = true;
+      if (!channelVersions?.loading && !channelVersions?.stableVersion && !channelVersions?.betaVersion) {
+        onRefreshChannelVersions?.();
+      }
+    }
+  }, [
+    currentSection,
+    canAppUpdater,
+    channelVersions?.loading,
+    channelVersions?.stableVersion,
+    channelVersions?.betaVersion,
+    onRefreshChannelVersions,
+  ]);
 
   return (
     <main className="nr-settings-page" aria-label="独立设置页">
@@ -474,7 +501,7 @@ export const SettingsPage = memo(function SettingsPage({
                     <div>
                       <h3>本机跨源歌单备份</h3>
                       <p>
-                        当前已在本机保存 <b>{customPlaylistCount}</b> 个跨源歌单、共{' '}
+                        当前有 <b>{customPlaylistCount}</b> 个本机跨源歌单、共{' '}
                         <b>{customTrackCount}</b> 首曲目，不回写任何第三方接口。
                       </p>
                     </div>
@@ -510,8 +537,12 @@ export const SettingsPage = memo(function SettingsPage({
                       }}
                     />
                   </div>
+                  <PlaylistStorageNotice notice={customPlaylistStorage} />
                   {customImportStatus && (
-                    <p className="nr-settings-note" role="status">
+                    <p
+                      className="nr-settings-note"
+                      role={/^(已导入|备份内|已导出)/.test(customImportStatus) ? 'status' : 'alert'}
+                    >
                       {customImportStatus}
                     </p>
                   )}
@@ -1082,7 +1113,7 @@ export const SettingsPage = memo(function SettingsPage({
             <div className="nr-settings-panel" role="region" aria-label="应用更新与关于">
               <header className="nr-settings-head">
                 <h2>应用更新与关于</h2>
-                <p>双更新通道自由切换，安装包均经本地公钥签名校验。</p>
+                <p>支持正式版 / 预览版更新通道与双下载线路，安装包均经本地公钥签名校验。</p>
               </header>
 
               <div className="nr-settings-card">
@@ -1095,7 +1126,7 @@ export const SettingsPage = memo(function SettingsPage({
                     </span>
                     <div className="nr-update-subline">
                       <span className="nr-update-source-tag">
-                        当前通道：{updSource === 'mirror' ? '国内加速镜像' : 'GitHub 官方直连'}
+                        更新通道：{updChannelLabel} · {updSource === 'mirror' ? '国内加速镜像' : 'GitHub 官方直连'}
                       </span>
                     </div>
                   </div>
@@ -1103,6 +1134,16 @@ export const SettingsPage = memo(function SettingsPage({
                     {updateSummary?.badgeText || '待检查'}
                   </span>
                 </div>
+
+                <UpdateChannelCard
+                  channel={updChannel}
+                  currentVersion={updateConfig?.currentVersion || FALLBACK_APP_VERSION}
+                  channelVersions={channelVersions}
+                  disabled={updaterBusy || updPhase === 'downloading'}
+                  busy={updaterBusy}
+                  onSelectChannel={nextChannel => onChangeUpdateChannel?.(nextChannel)}
+                  onRefreshVersions={onRefreshChannelVersions}
+                />
 
                 {updNoteLines.length > 0 && (
                   <div className="nr-update-notes" aria-label="更新说明">
@@ -1141,7 +1182,7 @@ export const SettingsPage = memo(function SettingsPage({
                   </div>
                 )}
 
-                {updPhase === 'error' && updateState?.error && (
+                {updateState?.error && (
                   <div className="nr-update-error-box" role="alert">
                     <p className="nr-dialog-error">{updateState.error}</p>
                     {isSwitchableSourceError(updateState.errorCode) && (
@@ -1159,7 +1200,7 @@ export const SettingsPage = memo(function SettingsPage({
 
                 <div className="nr-update-pref-row">
                   <div className="nr-shortcut-master-copy">
-                    <strong>下载通道</strong>
+                    <strong>下载线路</strong>
                     <small>
                       {updSource === 'mirror'
                         ? `使用 ${updateConfig?.customMirror || updateConfig?.defaultMirror || 'https://gh-proxy.com/'} 全程代理`

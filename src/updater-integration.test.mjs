@@ -24,9 +24,11 @@ let updaterConfig = {
   autoCheck: true,
   promptForAllUpdates: macos,
   source: 'github',
+  channel: 'stable',
   customMirror: '',
   defaultMirror: 'https://gh-proxy.com/',
   skippedVersion: null,
+  skippedVersions: { stable: null, beta: null },
   pubkeyConfigured: true,
 };
 
@@ -103,15 +105,33 @@ window.__TAURI_INTERNALS__ = {
       case 'app_update_config_set': {
         if (typeof args?.autoCheck === 'boolean') updaterConfig.autoCheck = args.autoCheck;
         if (args?.source === 'github' || args?.source === 'mirror') updaterConfig.source = args.source;
+        if (args?.channel === 'stable' || args?.channel === 'beta') updaterConfig.channel = args.channel;
         if (typeof args?.customMirror === 'string') updaterConfig.customMirror = args.customMirror;
         if (typeof args?.skippedVersion === 'string') {
-          updaterConfig.skippedVersion = args.skippedVersion || null;
+          const nextSkipped = args.skippedVersion || null;
+          updaterConfig.skippedVersions[updaterConfig.channel] = nextSkipped;
+          updaterConfig.skippedVersion = nextSkipped;
         }
-        return { ...updaterConfig };
+        return {
+          ...updaterConfig,
+          skippedVersion: updaterConfig.skippedVersions[updaterConfig.channel],
+          skippedVersions: { ...updaterConfig.skippedVersions },
+        };
       }
+      case 'app_update_channel_versions':
+        return {
+          source: args?.sourceOverride || updaterConfig.source,
+          stableVersion: '1.1.1',
+          betaRawVersion: '1.2.0-pre.1',
+          betaVersion: '1.2.0-pre.1',
+          stableError: null,
+          betaError: null,
+        };
       case 'app_update_check': {
         const effectiveSource = args?.sourceOverride || updaterConfig.source;
-        return nextCheckHandler({ source: effectiveSource });
+        const effectiveChannel = args?.channelOverride || updaterConfig.channel;
+        const res = await nextCheckHandler({ source: effectiveSource, channel: effectiveChannel });
+        return res && typeof res === 'object' ? { channel: effectiveChannel, ...res } : res;
       }
       case 'app_update_download':
         return downloadHandler();

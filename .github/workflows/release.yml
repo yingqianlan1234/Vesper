@@ -1,6 +1,8 @@
 name: Release Vesper
 
 on:
+  release:
+    types: [published]
   push:
     tags:
       - 'v*'
@@ -21,9 +23,11 @@ permissions:
 
 jobs:
   verify-release:
+    if: github.event_name != 'release'
     runs-on: ubuntu-latest
     outputs:
       version: ${{ steps.release.outputs.version }}
+      prerelease: ${{ steps.release.outputs.prerelease }}
       tag: ${{ steps.release.outputs.tag }}
       updater: ${{ steps.release.outputs.updater }}
       notes: ${{ steps.release.outputs.notes }}
@@ -57,6 +61,11 @@ jobs:
           PY
           )"
           tag="v$version"
+          prerelease=false
+          if [[ "${version%%+*}" == *-* ]]; then
+            prerelease=true
+          fi
+          echo "prerelease=$prerelease" >> "$GITHUB_OUTPUT"
           if [[ -n "$REQUESTED_TAG" && "$REQUESTED_TAG" != "$tag" ]]; then
             echo "::error::Requested tag does not match the source version ($tag)."
             exit 1
@@ -287,6 +296,8 @@ jobs:
     runs-on: ubuntu-latest
     needs: [verify-release, build-windows, build-macos]
     if: ${{ !cancelled() && needs.verify-release.result == 'success' && needs.build-macos.result == 'success' && (inputs.macos_tag != '' || needs.build-windows.result == 'success') }}
+    outputs:
+      sync_beta: ${{ steps.release_state.outputs.sync_beta }}
     concurrency:
       group: vesper-release-${{ needs.verify-release.outputs.tag }}
       cancel-in-progress: false
@@ -298,6 +309,7 @@ jobs:
       GH_REPO: ${{ github.repository }}
       VERSION: ${{ needs.verify-release.outputs.version }}
       RELEASE_TAG: ${{ needs.verify-release.outputs.tag }}
+      PRERELEASE_FLAG: ${{ needs.verify-release.outputs.prerelease == 'true' && '--prerelease' || '--prerelease=false' }}
       BUILD_UPDATER: ${{ needs.verify-release.outputs.updater }}
       RELEASE_URL: ${{ github.server_url }}/${{ github.repository }}/releases/download/${{ needs.verify-release.outputs.tag }}
     steps:
@@ -387,9 +399,11 @@ jobs:
                 and (.platforms | keys == $keys and all(.[]; (.url | nonblank) and (.signature | nonblank)))
             ' latest.json >/dev/null
 
-            if ! gh release view "$RELEASE_TAG" --json tagName >/dev/null; then
+            if ! existing="$(gh release view "$RELEASE_TAG" --json isDraft,isPrerelease)"; then
               printf '%s\n' "$RELEASE_NOTES" > notes.md
-              gh release create "$RELEASE_TAG" --draft --target "$SOURCE_SHA" --title "Vesper v$VERSION" --notes-file notes.md
+              gh release create "$RELEASE_TAG" --draft "$PRERELEASE_FLAG" --target "$SOURCE_SHA" --title "Vesper v$VERSION" --notes-file notes.md
+            elif jq -e --arg flag "$PRERELEASE_FLAG" '.isDraft and (.isPrerelease != ($flag == "--prerelease"))' <<< "$existing" >/dev/null; then
+              gh release edit "$RELEASE_TAG" "$PRERELEASE_FLAG"
             fi
             gh release upload "$RELEASE_TAG" "${win_files[@]}" "${mac_files[@]}" --clobber
             verify_uploaded "${win_files[@]}" "${mac_files[@]}"
@@ -454,4 +468,128 @@ jobs:
 
       - name: Publish verified draft release
         if: github.event_name == 'workflow_dispatch' && inputs.macos_tag == '' && inputs.draft == false
-        run: gh release edit "$RELEASE_TAG" --draft=false
+        run: gh release edit "$RELEASE_TAG" --draft=false "$PRERELEASE_FLAG"
+
+      - name: Check whether the release is a public prerelease
+        id: release_state
+        run: |
+          sync_beta="$(gh release view "$RELEASE_TAG" --json isDraft,isPrerelease \
+            --jq '.isDraft == false and .isPrerelease == true')"
+          echo "sync_beta=$sync_beta" >> "$GITHUB_OUTPUT"
+
+  sync-beta-channel:
+    runs-on: ubuntu-latest
+    needs: [verify-release, publish-release]
+    # A published event skips the build chain. Recheck the live release in both paths.
+    if: >-
+      !cancelled() && (
+        (github.event_name == 'release' && github.event.release.prerelease && !github.event.release.draft) ||
+        (needs.publish-release.result == 'success' && needs.publish-release.outputs.sync_beta == 'true')
+      )
+    concurrency:
+      group: updater-channels-sync
+      cancel-in-progress: false
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+      RELEASE_TAG: ${{ github.event.release.tag_name || needs.verify-release.outputs.tag }}
+    steps:
+      - name: Verify public prerelease and update beta.json
+        shell: bash
+        run: |
+          set -euo pipefail
+          [[ "$RELEASE_TAG" =~ ^v[0-9][0-9A-Za-z.+-]*$ ]] || { echo 'Invalid release tag'; exit 1; }
+          gh api "repos/$GH_REPO/releases/tags/$RELEASE_TAG" > "$RUNNER_TEMP/release.json"
+          asset_id="$(python3 - <<'PY'
+          import json
+          import os
+          from pathlib import Path
+
+          release = json.loads((Path(os.environ["RUNNER_TEMP"]) / "release.json").read_bytes())
+          if (release["tag_name"] != os.environ["RELEASE_TAG"] or
+                  release["prerelease"] is not True or release["draft"] is not False):
+              raise SystemExit("Expected a public prerelease")
+          asset = next((a for a in release["assets"] if a["name"] == "latest.json"), None)
+          if not asset or asset["state"] != "uploaded" or not 0 < asset["size"] <= 256 * 1024:
+              raise SystemExit("Missing, incomplete or oversized latest.json")
+          print(asset["id"])
+          PY
+          )"
+          gh api -H 'Accept: application/octet-stream' "repos/$GH_REPO/releases/assets/$asset_id" > "$RUNNER_TEMP/latest.json"
+
+          # Start with an orphan branch. Only load the existing index, never check out release code.
+          git init --initial-branch=updater-channels channel
+          cd channel
+          git remote add origin "$GITHUB_SERVER_URL/$GH_REPO.git"
+          git config credential.helper '!gh auth git-credential'
+          remote="$(git ls-remote origin refs/heads/updater-channels)"
+          if [[ -n "$remote" ]]; then
+            git fetch --depth=1 origin refs/heads/updater-channels
+            git reset --mixed FETCH_HEAD
+            if git ls-files --error-unmatch beta.json >/dev/null 2>&1; then
+              git show :beta.json > beta.json
+            fi
+          fi
+
+          python3 - <<'PY'
+          import json
+          import os
+          import re
+          from datetime import datetime
+          from pathlib import Path
+
+          def precedence(raw):
+              # Numeric identifiers sort before text, and a release beats its prereleases.
+              match = re.fullmatch(
+                  r"[vV]?(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)"
+                  r"(?:-([0-9A-Za-z-]+(?:\.[0-9A-Za-z-]+)*))?"
+                  r"(?:\+[0-9A-Za-z-]+(?:\.[0-9A-Za-z-]+)*)?", raw)
+              if not match:
+                  raise SystemExit("Invalid channel SemVer")
+              pre = match[4]
+              parts = []
+              for part in pre.split(".") if pre else []:
+                  if part.isdigit() and len(part) > 1 and part.startswith("0"):
+                      raise SystemExit("Invalid numeric prerelease identifier")
+                  parts.append((0, int(part)) if part.isdigit() else (1, part))
+              return (int(match[1]), int(match[2]), int(match[3]), pre is None, parts)
+
+          temp = Path(os.environ["RUNNER_TEMP"])
+          tag = os.environ["RELEASE_TAG"]
+          data = (temp / "latest.json").read_bytes()
+          manifest = json.loads(data)
+          version = manifest["version"]
+          candidate = precedence(version)
+          if version not in (tag, tag[1:]) or candidate[3]:
+              raise SystemExit("Expected a prerelease manifest matching the release tag")
+          if manifest.get("notes") is not None and not isinstance(manifest["notes"], str):
+              raise SystemExit("Invalid updater notes")
+          if manifest.get("pub_date") is not None and datetime.fromisoformat(manifest["pub_date"]).tzinfo is None:
+              raise SystemExit("Missing publication time zone")
+          release = json.loads((temp / "release.json").read_bytes())
+          urls = {a["browser_download_url"] for a in release["assets"]
+                  if a["state"] == "uploaded" and a["size"] > 0}
+          platforms = manifest["platforms"]
+          if not isinstance(platforms, dict) or not platforms:
+              raise SystemExit("Missing updater platforms")
+          for entry in platforms.values():
+              if (entry["url"] not in urls or not entry["url"].startswith("https://")
+                      or not isinstance(entry["signature"], str) or not entry["signature"].strip()):
+                  raise SystemExit("Invalid updater asset or signature")
+
+          target = Path("beta.json")
+          if target.exists():
+              current = json.loads(target.read_bytes())
+              if candidate < precedence(current["version"]) or current == manifest:
+                  print("Skipping older or unchanged beta manifest")
+                  raise SystemExit(0)
+          target.write_bytes(data)
+          PY
+          git add -- beta.json
+          if git diff --cached --quiet; then
+            exit 0
+          fi
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          git commit -m "Update beta channel to $RELEASE_TAG"
+          git push origin HEAD:refs/heads/updater-channels

@@ -153,23 +153,30 @@ html[data-ambient='off'] .nr-ambient-layer *,
 
 .nr-orb {
   position: absolute;
-  border-radius: 50%;
   pointer-events: none;
 }
 
+/* A moving band above the dock gives the quieter horizon wash a visible
+   direction, without animating hue, repainting gradients, or pulsing. */
 .nr-orb.is-tide {
-  left: 4vw;
-  right: 4vw;
-  bottom: -11vh;
-  height: 28vh;
-  min-height: 190px;
+  --nr-sweep-strength: 56%;
+  inset-inline: 0;
+  margin-inline: auto;
+  width: min(58vw, 750px);
+  bottom: calc(var(--nr-dock-bottom) + 1px);
+  height: clamp(128px, 24vh, 225px);
   background: radial-gradient(
-    ellipse 68% 92% at 50% 86%,
-    color-mix(in srgb, var(--nr-glow) 28%, transparent) 0%,
-    color-mix(in srgb, var(--nr-glow) 11%, transparent) 46%,
-    transparent 76%
+    ellipse 49% 48% at 50% 54%,
+    color-mix(in srgb, var(--nr-horizon-lead) var(--nr-sweep-strength), transparent) 0%,
+    color-mix(in srgb, var(--nr-horizon-lead) 23%, transparent) 43%,
+    transparent 94%
   );
-  animation: nr-tide-flow 14s ease-in-out infinite alternate;
+  opacity: min(1, calc(0.8 * var(--nr-ambient-mul, 1)));
+  animation: nr-tide-flow 6.8s ease-in-out -2.3s infinite alternate;
+}
+
+:root[data-tone='light'] .nr-orb.is-tide {
+  --nr-sweep-strength: 37%;
 }
 
 .nr-orb.is-warm {
@@ -180,12 +187,12 @@ html[data-ambient='off'] .nr-ambient-layer *,
   left: 4vw;
   bottom: -12vh;
   background: radial-gradient(
-    ellipse at 50% 74%,
-    color-mix(in srgb, var(--nr-glow) 32%, transparent) 0%,
-    color-mix(in srgb, var(--nr-glow) 12%, transparent) 45%,
-    transparent 75%
+    ellipse 55% 83% at 42% 76%,
+    color-mix(in srgb, var(--nr-horizon-lead) 32%, transparent) 0%,
+    color-mix(in srgb, var(--nr-horizon-lead) 11%, transparent) 45%,
+    transparent 76%
   );
-  animation: nr-orb-warm-flow 18s ease-in-out -5s infinite alternate;
+  animation: nr-orb-warm-flow 19s ease-in-out -6s infinite alternate;
 }
 
 .nr-orb.is-cool {
@@ -196,39 +203,12 @@ html[data-ambient='off'] .nr-ambient-layer *,
   right: 2vw;
   bottom: -13vh;
   background: radial-gradient(
-    ellipse at 50% 76%,
+    ellipse 54% 84% at 58% 76%,
     var(--nr-horizon-cool) 0%,
     var(--nr-horizon-cool-soft) 46%,
-    transparent 76%
-  );
-  animation: nr-orb-cool-flow 21s ease-in-out -8s infinite alternate;
-}
-
-:root[data-tone='light'] .nr-orb.is-tide {
-  background: radial-gradient(
-    ellipse 72% 94% at 50% 86%,
-    color-mix(in srgb, var(--nr-glow) 34%, color-mix(in srgb, var(--nr-accent) 18%, transparent)) 0%,
-    color-mix(in srgb, var(--nr-glow) 16%, color-mix(in srgb, var(--nr-horizon-cool) 24%, transparent)) 48%,
     transparent 78%
   );
-}
-
-:root[data-tone='light'] .nr-orb.is-warm {
-  background: radial-gradient(
-    ellipse at 50% 74%,
-    color-mix(in srgb, var(--nr-glow) 40%, color-mix(in srgb, var(--nr-accent) 16%, transparent)) 0%,
-    color-mix(in srgb, var(--nr-glow) 18%, color-mix(in srgb, var(--nr-accent) 9%, transparent)) 45%,
-    transparent 76%
-  );
-}
-
-:root[data-tone='light'] .nr-orb.is-cool {
-  background: radial-gradient(
-    ellipse at 50% 76%,
-    var(--nr-horizon-cool) 0%,
-    var(--nr-horizon-cool-soft) 48%,
-    transparent 78%
-  );
+  animation: nr-orb-cool-flow 23s ease-in-out -12s infinite alternate;
 }
 
 /* ==================== 图标与通用圆润按钮 ==================== */
@@ -1593,7 +1573,7 @@ html[data-ambient='off'] .nr-ambient-layer *,
   transform: translateY(-1px) rotate(45deg);
 }
 
-.row.song {
+:is(.row.song, .nr-skeleton-track) {
   flex: 1;
   min-width: 0;
   display: grid;
@@ -1609,13 +1589,13 @@ html[data-ambient='off'] .nr-ambient-layer *,
   text-align: left;
 }
 
-.nr-song-row-wrap.has-actions .row.song {
+.nr-song-row-wrap.has-actions :is(.row.song, .nr-skeleton-track) {
   padding-right: 6px;
 }
 
 /* 同一套列轨道自动给操作区留位；旧版 WebView 仍使用上面的 flex 布局。 */
 @supports (grid-template-columns: subgrid) {
-  .table:not(.nr-skeleton-table) {
+  .table {
     display: grid;
     grid-template-columns: var(--nr-columns) auto;
     column-gap: var(--nr-col-gap);
@@ -1631,7 +1611,7 @@ html[data-ambient='off'] .nr-ambient-layer *,
   }
 
   .table .row.table-head,
-  .table .nr-song-row-wrap .row.song {
+  .table .nr-song-row-wrap :is(.row.song, .nr-skeleton-track) {
     grid-column: 1 / -2;
     grid-template-columns: subgrid;
     padding-right: 0;
@@ -5702,96 +5682,101 @@ html[data-ambient='off'] .nr-ambient-layer *,
   padding: 14px 0 6px;
 }
 
-/* ==================== 歌单切换/加载骨架屏过渡 ==================== */
-.nr-skeleton-wrap {
+/* Loading uses the real table tracks and row geometry; no opacity pulse. */
+.nr-skeleton-table,
+.nr-skeleton-cards {
+  pointer-events: none;
+}
+
+.nr-skeleton-cards :is(.lw-card-name, .nr-rec-title) {
   display: flex;
-  flex-direction: column;
-  gap: 12px;
-  padding-top: 2px;
-  animation: nr-fade-in 180ms var(--ease-out) both;
-}
-
-.nr-skeleton-bar {
-  display: inline-flex;
   align-items: center;
-  gap: 10px;
-  align-self: flex-start;
-  padding: 7px 14px;
-  border-radius: var(--r-pill);
-  border: 1px solid var(--nr-border);
-  background: var(--nr-veil-1);
-  font-size: 13px;
-  color: var(--nr-muted);
+  min-height: 1lh;
 }
 
-.nr-skeleton-dot {
-  width: 8px;
-  height: 8px;
-  border-radius: 50%;
-  background: var(--nr-accent);
-}
-
-.nr-skeleton-table {
+.nr-skeleton-cards .lw-card-meta {
   display: flex;
-  flex-direction: column;
-  gap: 8px;
-}
-
-.nr-skeleton-row {
-  display: grid;
-  grid-template-columns: 36px 40px 1fr 48px;
   align-items: center;
-  gap: 12px;
-  height: 56px;
-  padding: 0 16px;
-  border-radius: var(--r-row);
-  background: var(--nr-veil-1);
-  border: 1px solid var(--nr-border);
-  opacity: 0.55;
-  animation: nr-sk-pulse 1.5s ease-in-out calc(var(--sk-i, 0) * 90ms) infinite alternate;
+  min-height: 1em;
 }
 
-.nr-sk-num,
-.nr-sk-dur,
-.nr-sk-cover,
-.nr-sk-line {
+.nr-skeleton-cards .nr-artist-card :is(.lw-card-name, .lw-card-meta) {
+  justify-content: center;
+}
+
+.nr-sk-fill,
+.nr-sk-line,
+.nr-skeleton-table .nr-row-act i {
   display: block;
-  border-radius: 8px;
   background: var(--nr-veil-2);
 }
 
-.nr-sk-num {
-  width: 18px;
-  height: 12px;
-  margin: 0 auto;
-}
-
-.nr-sk-cover {
-  width: 40px;
-  height: 40px;
-  border-radius: var(--r-thumb);
-}
-
-.nr-sk-main {
-  display: flex;
-  flex-direction: column;
-  gap: 7px;
-  min-width: 0;
-}
-
 .nr-sk-line {
-  height: 12px;
+  height: 10px;
+  max-width: 100%;
+  border-radius: var(--r-pill);
+}
+
+.nr-sk-number .nr-sk-line {
+  width: 14px;
+  margin-inline: auto;
+}
+
+.nr-skeleton-track .lw-track-copy {
+  flex: 1;
+}
+
+.nr-skeleton-track .lw-track-copy small {
+  margin-top: 3px;
 }
 
 .nr-sk-line.is-sub {
-  height: 10px;
-  opacity: 0.65;
+  height: 8px;
 }
 
 .nr-sk-dur {
-  width: 36px;
-  height: 12px;
+  width: 27px;
   margin-left: auto;
+}
+
+.nr-skeleton-table .nr-row-act i {
+  width: 12px;
+  height: 12px;
+  border-radius: 50%;
+}
+
+.nr-library-heading-title {
+  flex: 1 1 8rem;
+  min-width: 0;
+}
+
+.nr-library-heading .playlist-meta {
+  min-width: 0;
+  max-width: 25%;
+}
+
+.nr-library-heading .playlist-detail-cover,
+.nr-library-heading .nr-list-heading-actions {
+  flex-shrink: 0;
+}
+
+.nr-library-heading .playlist-meta span,
+.nr-library-heading-title h1 {
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.nr-library-heading .nr-loading-action {
+  background: var(--nr-veil-1);
+  color: var(--nr-muted);
+  box-shadow: none;
+  opacity: .65;
+  pointer-events: none;
+}
+
+@media (min-width: 700px) {
+  .nr-library-heading { flex-wrap: nowrap; }
 }
 
 /* ==================== 响应式：850×600 窄窗 & 宽屏适配 ==================== */
@@ -5922,7 +5907,7 @@ html[data-ambient='off'] .nr-ambient-layer *,
     --nr-row-inset: 12px;
   }
 
-  .nr-song-row-wrap .row.song {
+  .nr-song-row-wrap :is(.row.song, .nr-skeleton-track) {
     padding-block: 8px;
   }
 
@@ -6090,35 +6075,29 @@ html[data-ambient='off'] .nr-ambient-layer *,
 
 @keyframes nr-orb-warm-flow {
   0% {
-    transform: translate3d(-1.1vw, 0.55vh, 0) scale(0.99);
+    transform: translate3d(-2.8vw, 0.55vh, 0) scale(0.99);
     opacity: calc(0.87 * var(--nr-ambient-mul, 1));
   }
   100% {
-    transform: translate3d(1.55vw, -0.7vh, 0) scale(1.035);
+    transform: translate3d(3.2vw, -1.15vh, 0) scale(1.035);
     opacity: min(1, var(--nr-ambient-mul, 1));
   }
 }
 
 @keyframes nr-orb-cool-flow {
   0% {
-    transform: translate3d(1vw, 0.6vh, 0) scale(0.99);
+    transform: translate3d(2.6vw, 0.6vh, 0) scale(0.99);
     opacity: calc(0.85 * var(--nr-ambient-mul, 1));
   }
   100% {
-    transform: translate3d(-1.4vw, -0.8vh, 0) scale(1.032);
+    transform: translate3d(-3vw, -1.15vh, 0) scale(1.032);
     opacity: min(1, var(--nr-ambient-mul, 1));
   }
 }
 
 @keyframes nr-tide-flow {
-  0% {
-    transform: translate3d(-1.5vw, 0.7vh, 0) scaleX(0.985) scaleY(0.98);
-    opacity: calc(0.86 * var(--nr-ambient-mul, 1));
-  }
-  100% {
-    transform: translate3d(1.6vw, -0.7vh, 0) scaleX(1.022) scaleY(1.045);
-    opacity: min(1, var(--nr-ambient-mul, 1));
-  }
+  from { transform: translate3d(-23vw, 0.65vh, 0) scaleX(0.93); }
+  to   { transform: translate3d(23vw, -0.65vh, 0) scaleX(1.04); }
 }
 
 @keyframes nr-halo-breathe {
@@ -6150,11 +6129,6 @@ html[data-ambient='off'] .nr-ambient-layer *,
   0% { transform: scale(1); }
   45% { transform: scale(1.24); }
   100% { transform: scale(1); }
-}
-
-@keyframes nr-sk-pulse {
-  from { opacity: 0.42; }
-  to { opacity: 0.88; }
 }
 
 /* 缩小到托盘或窗口隐藏时暂停全部动画，保持零消耗 */

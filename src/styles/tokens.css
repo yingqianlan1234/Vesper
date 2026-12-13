@@ -38,8 +38,9 @@
   --nr-thumb-bg: rgba(255, 255, 255, 0.16);
   --nr-thumb-hover: rgba(255, 255, 255, 0.28);
 
-  /* 地平线极光与电台微点阵 */
+  /* 地平线光晕只用主题色；封面漫反射 --nr-glow 留给播放舞台。 */
   --nr-ambient-mul: 1;
+  --nr-horizon-lead: #6582EC;
   --nr-horizon-cool: rgba(74, 152, 244, 0.28);
   --nr-horizon-cool-soft: rgba(96, 174, 214, 0.12);
   --nr-dot-color: rgba(210, 224, 255, 0.075);
@@ -134,6 +135,7 @@
   --nr-cover-overlay: rgba(16, 14, 12, 0.68);
   --nr-cover-fallback: linear-gradient(145deg, #2B241E 0%, #1B1714 100%);
 
+  --nr-horizon-lead: #EAAA67;
   --nr-horizon-cool: rgba(217, 119, 87, 0.25);
   --nr-horizon-cool-soft: rgba(242, 184, 108, 0.11);
   --nr-dot-color: rgba(245, 232, 214, 0.068);
@@ -181,6 +183,7 @@
   --nr-cover-overlay: rgba(14, 22, 36, 0.68);
   --nr-cover-fallback: linear-gradient(145deg, #1F324D 0%, #152338 100%);
 
+  --nr-horizon-lead: #5A9CEC;
   --nr-horizon-cool: rgba(96, 168, 240, 0.24);
   --nr-horizon-cool-soft: rgba(114, 184, 198, 0.10);
   --nr-dot-color: rgba(196, 218, 248, 0.072);
@@ -237,6 +240,7 @@
   --nr-thumb-bg: rgba(15, 23, 42, 0.18);
   --nr-thumb-hover: rgba(15, 23, 42, 0.34);
 
+  --nr-horizon-lead: #538AE1;
   --nr-horizon-cool: rgba(37, 99, 235, 0.34);
   --nr-horizon-cool-soft: rgba(56, 189, 248, 0.20);
   --nr-dot-color: rgba(15, 23, 42, 0.085);
@@ -309,6 +313,7 @@
   --nr-thumb-bg: rgba(198, 214, 255, 0.18);
   --nr-thumb-hover: rgba(198, 214, 255, 0.30);
 
+  --nr-horizon-lead: #9C86FC;
   --nr-horizon-cool: rgba(134, 168, 255, 0.28);
   --nr-horizon-cool-soft: rgba(167, 153, 245, 0.15);
   --nr-dot-color: rgba(198, 214, 255, 0.075);
@@ -377,6 +382,7 @@
   --nr-thumb-bg: rgba(72, 34, 48, 0.18);
   --nr-thumb-hover: rgba(72, 34, 48, 0.34);
 
+  --nr-horizon-lead: #DC6D97;
   --nr-horizon-cool: rgba(214, 128, 158, 0.28);
   --nr-horizon-cool-soft: rgba(232, 174, 198, 0.18);
   --nr-dot-color: rgba(72, 34, 48, 0.075);
@@ -450,6 +456,7 @@
   --nr-thumb-bg: rgba(233, 210, 234, 0.18);
   --nr-thumb-hover: rgba(233, 210, 234, 0.30);
 
+  --nr-horizon-lead: #CF7EAC;
   --nr-horizon-cool: rgba(152, 124, 168, 0.24);
   --nr-horizon-cool-soft: rgba(191, 144, 183, 0.11);
   --nr-dot-color: rgba(235, 202, 229, 0.072);
@@ -523,6 +530,7 @@
   --nr-thumb-bg: rgba(24, 67, 72, 0.20);
   --nr-thumb-hover: rgba(24, 67, 72, 0.36);
 
+  --nr-horizon-lead: #4F9C8E;
   --nr-horizon-cool: rgba(114, 170, 161, 0.22);
   --nr-horizon-cool-soft: rgba(111, 165, 177, 0.13);
   --nr-dot-color: rgba(24, 67, 72, 0.085);

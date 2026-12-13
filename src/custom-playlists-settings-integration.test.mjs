@@ -2,6 +2,7 @@ import { JSDOM } from 'jsdom';
 import { readFile } from 'node:fs/promises';
 import { pathToFileURL } from 'node:url';
 import assert from 'node:assert/strict';
+import { dayKey, monday, shiftDay, LISTENING_DAYS_KEY } from './listening-days.js';
 
 const macos = process.argv.includes('--macos');
 const localMediaOrigin = macos ? 'vesperlocal://localhost' : 'http://vesperlocal.localhost';
@@ -224,6 +225,12 @@ window.__TAURI_INTERNALS__ = {
   },
 };
 
+const currentMonday = monday(new Date());
+window.localStorage.setItem(LISTENING_DAYS_KEY, JSON.stringify({
+  [dayKey(currentMonday)]: 65000,
+  [dayKey(shiftDay(currentMonday, -7))]: 4398000,
+  [dayKey(shiftDay(currentMonday, -26 * 7))]: 25000,
+}));
 const html = await readFile('dist/index.html', 'utf8');
 const file = html.match(/<script\b[^>]*\bsrc="([^"]+)"/)[1];
 await import(pathToFileURL(process.cwd() + '/dist/' + file.replace(/^\//, '')));
@@ -336,7 +343,7 @@ try {
     '跨源混合队列播放不应污染本地队列持久化'
   );
 
-  // 5. 切入独立设置页，逐个切换 6 个分组并验证设置持久化和 Escape 返回不打断唯一 audio
+  // 5. 切入独立设置页，逐个切换设置分组并验证设置持久化和 Escape 返回不打断唯一 audio
   const navSettingsBtn = document.querySelector('.nr-top-settings-btn');
   navSettingsBtn.click();
   await wait(() => document.querySelector('.nr-settings-page'), '进入独立设置页');
@@ -431,10 +438,30 @@ try {
   const storedAudioPrefs = JSON.parse(dom.window.localStorage.getItem('vesper.audioPrefs.v1'));
   assert.equal(storedAudioPrefs.autoOpenStageOnPlay, false, '设置页开关应持久化 autoOpenStageOnPlay');
 
+  buttonByText('听歌周报').click();
+  const total = () => Number(document.querySelector('.nr-weekly-total')?.dataset.ms);
+  await wait(() => total() === 65000, '本机时长恢复');
+  assert.equal(document.querySelectorAll('.nr-weekly-bar').length, 7);
+  assert.equal(document.querySelectorAll('.nr-weekly-cell[tabindex="0"]').length, 1);
+  const today = document.querySelector('.nr-weekly-cell[aria-current="date"]');
+  assert.equal(today.dataset.date, dayKey(new Date()));
+  today.focus();
+  today.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowLeft', bubbles: true }));
+  assert.equal(document.activeElement.dataset.date, dayKey(shiftDay(new Date(), -7)));
+  document.activeElement.click();
+  await wait(() => total() === 4398000, '热图日期切换至所在周');
+  buttonByText('此前 26 周').click();
+  await wait(() => total() === 25000, '半年以前的周报');
+  buttonByText('本周').click();
+  await wait(() => total() === 65000, '回到本周');
+  assert.equal(document.querySelector('audio'), audio);
+  assert.equal(paused, false);
+  assert.equal(calls.some(c => c.cmd.startsWith('netease_listening_')), false);
+
   buttonByText('桌面歌词').click();
   await wait(() => buttonIncludes('穿透锁定'), '进入桌面歌词分组');
   if (macos) {
-    assert.equal(document.querySelectorAll('.nr-settings-aside nav button').length, 6);
+    assert.equal(document.querySelectorAll('.nr-settings-aside nav button').length, 7);
   } else {
 
     buttonByText('全局快捷键').click();

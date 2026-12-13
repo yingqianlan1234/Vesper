@@ -1,6 +1,7 @@
 import { makeFmState } from './playback-state.js';
 import React, { Suspense, lazy, useEffect, useMemo, useRef, useState } from 'react';
 import * as defaultProviders from './providers.js';
+import { createListeningDays } from './listening-days.js';
 import { ListeningTracker as DefaultListeningTracker } from './listening.js';
 import {
   artist,
@@ -15,6 +16,7 @@ import { LibraryBar } from './components/LibraryBar.jsx';
 import {
   SongList,
   TrackListSkeleton,
+  BrowseCardsSkeleton,
   EmptyState,
   LocalEmptyState,
   NowPanel,
@@ -288,6 +290,9 @@ export function App({
     errorText,
     playbackDepsRef,
   });
+
+  const [listeningDays] = useState(createListeningDays);
+  useEffect(() => listeningDays.attach(audio.current), [audio, listeningDays]);
 
   const {
     sleepMode,
@@ -932,10 +937,36 @@ export function App({
       ws.page > 1 ||
       (ws.searchType === 1 ? songs.length >= 40 : (ws.searchItems?.length || 0) >= 40));
 
+  const playlistTotal =
+    activeProvider === 'netease' && ws.trackOrigin === 'playlist' &&
+    (ws.playlistMeta?.hasMore || ws.qqTrackPage > 1)
+      ? ws.playlistMeta?.total
+      : null;
+  const libraryCount = songs.length
+    ? `当前页 ${songs.length} 首${playlistTotal != null ? ` · 共 ${playlistTotal} 首` : ''}`
+    : '搜索与收藏';
+
+  const isSearchLoading = ws.trackOrigin === 'search' && ws.searching;
   const isListLoading =
-    ws.searching ||
+    isSearchLoading ||
     ['正在加载歌单…', '正在加载…', '正在搜索…', '正在读取本地记录…'].includes(message) ||
     (activeProvider === 'local' && localBusy);
+
+  const isCardSearch = activeProvider === 'netease' && ws.trackOrigin === 'search' && ws.searchType !== 1;
+  const loadingCards = isListLoading && (isCardSearch
+    ? (ws.searchType === 100 ? 'artist' : 'search')
+    : ws.trackOrigin === 'recommendation' && ['resources', 'playlists'].includes(ws.recommendationKind)
+      ? 'recommendation'
+      : null);
+  const hasSongHeader = !loadingCards && (songs.length > 0 || isListLoading);
+  const libraryPlaylist = ws.trackOrigin === 'playlist' &&
+    (ws.playlistMeta || (isListLoading ? ws.qqPlaylist : null));
+  const playlistCreator = typeof libraryPlaylist?.creator === 'string'
+    ? libraryPlaylist.creator
+    : libraryPlaylist?.creator?.nickname;
+  const skeletonActions = 1 + (activeProvider === 'netease' && neteaseSignedIn
+    ? Number(!!capabilities.netease.likeTrack) + Number(canRemoveFromPlaylist)
+    : 0);
 
   const playingQueue = mixedQueue || (song ? workspaces[song.provider]?.queue : ws.queue);
   const discover = capabilities[activeProvider]?.getRecommendations &&
@@ -1373,19 +1404,21 @@ export function App({
               <>
                 <div className="section-label">
                   <span>音乐库</span>
-                  <span>{songs.length ? `当前页 ${songs.length} 首` : '搜索与收藏'}</span>
+                  <span className="nr-library-count" role="status">
+                    {isListLoading ? (message?.startsWith('正在') ? message : '正在加载曲目…') : libraryCount}
+                  </span>
                 </div>
 
-                {songs.length > 0 && message && !['搜索歌曲，开始聆听', '歌单为空'].includes(message) && (
+                {songs.length > 0 && message && !isListLoading && !['搜索歌曲，开始聆听', '歌单为空'].includes(message) && (
                   <InlineNotice tone={messageRole === 'alert' ? 'err' : 'ok'} role={messageRole}>
                     {message}
                   </InlineNotice>
                 )}
 
-                <div className="heading">
-                  <div>
-                    <h1>{title}</h1>
-                    {songs.length > 0 && (
+                <div className="heading nr-library-heading">
+                  <div className="nr-library-heading-title">
+                    <h1 title={title}>{title}</h1>
+                    {hasSongHeader && (
                       <p>
                         {batch
                           ? '单击选择 · Shift + 单击选择连续歌曲'
@@ -1398,31 +1431,38 @@ export function App({
                     )}
                   </div>
 
-                  {ws.trackOrigin === 'playlist' && ws.playlistMeta && (
+                  {libraryPlaylist && (
                     <div className="playlist-meta">
                       <PlaylistCover
                         className="playlist-detail-cover"
-                        url={ws.playlistMeta.coverImgUrl}
+                        url={libraryPlaylist.coverImgUrl}
                       />
                       <span>
-                        {ws.playlistMeta.creator ? `创建者：${ws.playlistMeta.creator}` : '创建者未知'}{' '}
-                        · {ws.playlistMeta.total ?? '未知'} 首
+                        {playlistCreator ? `创建者：${playlistCreator}` : '创建者未知'}
+                        {playlistTotal == null && ` · ${libraryPlaylist.total ?? libraryPlaylist.trackCount ?? '未知'} 首`}
                       </span>
                     </div>
                   )}
 
                   <div className="nr-list-heading-actions">
-                    {recommendLists === null && !ws.searching &&
+                    {recommendLists === null && !isSearchLoading &&
                       (ws.trackOrigin !== 'search' || ws.searchType === 1) && batchToolbar}
-                    {!batch && songs.length > 0 && capabilities[activeProvider].resolvePlayback && (
-                      <button
-                        type="button"
-                        className="primary"
-                        aria-label="播放第一首"
-                        onClick={() => play(songs[0], undefined, { autoOpenStage: true })}
-                      >
-                        <Icon name="play" className="nr-icon is-sm" /> <span>播放第一首</span>
-                      </button>
+                    {isListLoading && !songs.length && !loadingCards && (
+                      <span className="nr-soft-btn nr-batch-start nr-loading-action" aria-hidden="true">
+                        批量选择
+                      </span>
+                    )}
+                    {!batch && hasSongHeader && capabilities[activeProvider].resolvePlayback && (
+                      songs.length > 0 ? (
+                        <button type="button" className="primary" aria-label="播放第一首"
+                          onClick={() => play(songs[0], undefined, { autoOpenStage: true })}>
+                          <Icon name="play" className="nr-icon is-sm" /> <span>播放第一首</span>
+                        </button>
+                      ) : (
+                        <span className="primary nr-loading-action" aria-hidden="true">
+                          <Icon name="play" className="nr-icon is-sm" /> <span>播放第一首</span>
+                        </span>
+                      )
                     )}
                   </div>
                 </div>
@@ -1502,7 +1542,9 @@ export function App({
                 />
               )}
 
-            {recommendLists !== null ? (
+            {loadingCards ? (
+              <BrowseCardsSkeleton kind={loadingCards} />
+            ) : recommendLists !== null ? (
               <div className="recommend-lists">
                 {recommendLists.map(l => (
                   <button
@@ -1555,11 +1597,7 @@ export function App({
                 onRemoveFromPlaylist={removeTrackFromCurrentPlaylist}
               />
             ) : isListLoading ? (
-              <TrackListSkeleton
-                message={
-                  message || (activeProvider === 'local' ? '正在扫描本地曲库…' : '正在加载曲目…')
-                }
-              />
+              <TrackListSkeleton actionCount={skeletonActions} />
             ) : activeProvider === 'local' ? (
               <LocalEmptyState
                 foldersCount={localFolders.length}
@@ -1616,7 +1654,7 @@ export function App({
               </div>
             )}
 
-            {songs.length > 0 && message && (
+            {songs.length > 0 && message && !isListLoading && (
               <p className="status" role={messageRole}>
                 {message}
               </p>
@@ -1742,6 +1780,7 @@ export function App({
           onImportCustomPlaylists={handleImportCustomPlaylists}
           customImportStatus={customImportStatus}
           customPlaylistStorage={customPlaylistStorage}
+          listeningDays={listeningDays}
           neteaseListening={neteaseListening}
           playbackRate={playbackRate}
           onChangeRate={changePlaybackRate}

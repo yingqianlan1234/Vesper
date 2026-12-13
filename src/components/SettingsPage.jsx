@@ -32,6 +32,7 @@ import {
   formatFeedbackEnvLines,
   buildFeedbackCopyText,
 } from '../feedback.js';
+import { WeeklyReport } from './WeeklyReport.jsx';
 import { Icon } from './Icons.jsx';
 
 const PLAYBACK_RATES = [0.75, 1, 1.25, 1.5, 2];
@@ -90,6 +91,7 @@ export const SettingsPage = memo(function SettingsPage({
   customImportStatus,
   customPlaylistStorage,
   // 播放与听感
+  listeningDays,
   neteaseListening,
   playbackRate,
   onChangeRate,
@@ -154,6 +156,7 @@ export const SettingsPage = memo(function SettingsPage({
     { id: 'general', label: '常规与数据', icon: 'collection' },
     { id: 'appearance', label: '外观与主题', icon: 'palette' },
     { id: 'playback', label: '播放与听感', icon: 'sliders' },
+    { id: 'weekly', label: '听歌周报', icon: 'timer' },
     ...(canDesktopLyric ? [{ id: 'lyric', label: '桌面歌词', icon: 'desktopLyric' }] : []),
     ...(canGlobalShortcuts ? [{ id: 'shortcuts', label: '全局快捷键', icon: 'keyboard' }] : []),
     ...(canAppUpdater ? [{ id: 'updater', label: '更新与关于', icon: 'update' }] : []),
@@ -623,7 +626,7 @@ export const SettingsPage = memo(function SettingsPage({
                 <div className="nr-settings-card-head">
                   <div>
                     <h3>环境光与地平线极光</h3>
-                    <p>待机时舒缓呼吸，播放时随封面色调轻柔律动；关闭环境光或最小化到托盘时自动静默零消耗。</p>
+                    <p>光晕跟随主题配色，播放时沿底栏流动，暂停时放慢。窗口隐藏时暂停动画，开启系统「减少动态效果」时只保留静态光晕。</p>
                   </div>
                 </div>
                 <div className="nr-seg-pills" role="group" aria-label="环境光强度">
@@ -645,6 +648,8 @@ export const SettingsPage = memo(function SettingsPage({
               </div>
             </div>
           )}
+
+          {currentSection === 'weekly' && <WeeklyReport store={listeningDays} />}
 
           {currentSection === 'playback' && (
             <div className="nr-settings-panel" role="region" aria-label="播放与听感设置">

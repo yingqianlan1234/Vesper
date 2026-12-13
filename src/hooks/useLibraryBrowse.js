@@ -397,7 +397,11 @@ export function useLibraryBrowse({
     }
     const token = browse.current[id].next();
     const generation = identity.current[id].current();
-    update(id, {
+    // Refreshing the same visible page can leave its rows in place while
+    // the new request runs. A different playlist/page still gets placeholders.
+    const refreshingSamePage = w.trackOrigin === 'playlist' &&
+      String(w.qqPlaylist?.id) === String(list.id) && w.qqTrackPage === page && w.songs.length > 0;
+    update(id, refreshingSamePage ? { message: '正在加载歌单…' } : {
       title: list.name,
       songs: [],
       searchItems: [],
@@ -406,6 +410,7 @@ export function useLibraryBrowse({
       trackOrigin: 'playlist',
       qqPlaylist: list,
       qqTrackPage: page,
+      qqHasMore: null,
       playlistMeta: null,
       message: '正在加载歌单…',
     });
@@ -435,16 +440,7 @@ export function useLibraryBrowse({
           id === 'netease'
             ? { ...(d.playlist || {}), total: d.total, hasMore: d.hasMore }
             : { coverImgUrl: list.coverImgUrl, total: d.total },
-        message:
-          id === 'qqmusic'
-            ? found.length
-              ? ''
-              : '本页没有歌曲'
-            : d.hasMore
-              ? `仅显示本页 ${found.length} 首${d.total != null ? '，共 ' + d.total + ' 首' : ''}`
-              : found.length
-                ? ''
-                : '歌单为空',
+        message: found.length ? '' : (id === 'qqmusic' ? '本页没有歌曲' : '歌单为空'),
       });
     } catch (e) {
       if (browse.current[id].isCurrent(token) && identity.current[id].isCurrent(generation)) {
@@ -477,6 +473,7 @@ export function useLibraryBrowse({
       qqPlaylist: null,
       qqTrackPage: 0,
       trackOrigin: 'recommendation',
+      recommendationKind: kind,
       message: '正在加载…',
     });
     try {

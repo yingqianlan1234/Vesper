@@ -77,6 +77,18 @@ export const SearchCategoryResults = memo(function SearchCategoryResults({ searc
   );
 });
 
+function SongTableHeader() {
+  return (
+    <div className="row table-head" aria-hidden="true">
+      <span>#</span>
+      <span>歌曲</span>
+      <span>歌手</span>
+      <span>专辑</span>
+      <span>时长</span>
+    </div>
+  );
+}
+
 export const SongList = memo(function SongList({
   songs,
   batchKeys,
@@ -110,13 +122,7 @@ export const SongList = memo(function SongList({
     activeProvider === 'netease' && neteaseSignedIn && (canLike || canCollect || canRemoveFromPlaylist);
   return (
     <div className="table">
-      <div className="row table-head" aria-hidden="true">
-        <span>#</span>
-        <span>歌曲</span>
-        <span>歌手</span>
-        <span>专辑</span>
-        <span>时长</span>
-      </div>
+      <SongTableHeader />
       {visibleSongs.map((s, i) => {
         const artistName = artist(s);
         const albumName = album(s).name;
@@ -287,26 +293,50 @@ const SKELETON_ROWS = [
   { titleW: '40%', artistW: '25%' },
 ];
 
-export function TrackListSkeleton({ message }) {
+export function TrackListSkeleton({ actionCount }) {
   return (
-    <div className="nr-skeleton-wrap" aria-busy="true">
-      <div className="nr-skeleton-bar" role="status">
-        <span className="nr-skeleton-dot" aria-hidden="true" />
-        <span>{message || '正在加载曲目…'}</span>
-      </div>
-      <div className="table nr-skeleton-table" aria-hidden="true">
-        {SKELETON_ROWS.map((row, idx) => (
-          <div className="nr-skeleton-row" key={idx} style={{ '--sk-i': idx }}>
-            <span className="nr-sk-num" />
-            <span className="nr-sk-cover" />
-            <span className="nr-sk-main">
-              <i className="nr-sk-line" style={{ width: row.titleW }} />
-              <i className="nr-sk-line is-sub" style={{ width: row.artistW }} />
+    <div className="table nr-skeleton-table" aria-hidden="true">
+      <SongTableHeader />
+      {SKELETON_ROWS.map((row, index) => (
+        <div className={`nr-song-row-wrap${actionCount ? ' has-actions' : ''}`} key={index}>
+          <div className="nr-skeleton-track">
+            <span className="nr-sk-number"><i className="nr-sk-line" /></span>
+            <span className="song-name">
+              <span className="song-placeholder nr-sk-fill" />
+              <span className="lw-track-copy">
+                <i className="nr-sk-line" style={{ width: row.titleW }} />
+                <small><i className="nr-sk-line is-sub" style={{ width: row.artistW }} /></small>
+              </span>
             </span>
-            <span className="nr-sk-dur" />
+            <span className="nr-col-artist"><i className="nr-sk-line" style={{ width: row.artistW }} /></span>
+            <span className="nr-col-album"><i className="nr-sk-line" style={{ width: row.titleW }} /></span>
+            <span className="nr-col-dur"><i className="nr-sk-line nr-sk-dur" /></span>
           </div>
-        ))}
-      </div>
+          {actionCount > 0 && (
+            <span className="nr-row-actions">
+              {Array.from({ length: actionCount }, (_, i) => <span className="nr-row-act" key={i}><i /></span>)}
+            </span>
+          )}
+        </div>
+      ))}
+    </div>
+  );
+}
+
+export function BrowseCardsSkeleton({ kind }) {
+  const recommended = kind === 'recommendation';
+  const artist = kind === 'artist';
+  return (
+    <div className={`nr-skeleton-cards ${recommended ? 'recommend-lists' : `lw-card-grid ${artist ? 'nr-artist-grid' : 'nr-search-grid'}`}`} aria-hidden="true">
+      {SKELETON_ROWS.slice(0, 6).map((row, index) => (
+        <div key={index} className={recommended ? 'nr-rec-card' : `lw-card${artist ? ' nr-artist-card' : ''}`}>
+          <span className={`lw-card-cover nr-sk-fill${artist ? ' nr-artist-cover' : ''}`} />
+          <span className={recommended ? 'nr-rec-title' : 'lw-card-name'}>
+            <i className="nr-sk-line" style={{ width: row.titleW }} />
+          </span>
+          {!recommended && <span className="lw-card-meta"><i className="nr-sk-line is-sub" style={{ width: row.artistW }} /></span>}
+        </div>
+      ))}
     </div>
   );
 }

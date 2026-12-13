@@ -14,6 +14,7 @@ for (const n of ['MutationObserver', 'HTMLElement', 'Event', 'KeyboardEvent', 'M
 }
 
 const calls = [];
+let albumHold;
 let ownedTracks = [
   { id: 10, name: '自建歌一', artists: [{ name: '歌手甲' }], album: { name: '专辑甲' }, duration: 180000 },
   { id: 20, name: '自建歌二', artists: [{ name: '歌手乙' }], album: { name: '专辑乙' }, duration: 200000 },
@@ -82,6 +83,7 @@ window.__TAURI_INTERNALS__ = {
           };
         }
         if (args.searchType === 10) {
+          await albumHold;
           return {
             result: {
               albums: [{ id: 501, name: '专辑测试', artist: { name: '歌手己' }, size: 8 }],
@@ -216,8 +218,15 @@ try {
     offset: 40,
   });
 
+  let releaseAlbum;
+  albumHold = new Promise(resolve => { releaseAlbum = resolve; });
   buttonByText('专辑').click();
+  await wait(() => document.querySelector('.nr-skeleton-cards .lw-card'));
+  assert.equal(document.querySelector('.nr-skeleton-table'), null, '专辑加载时应使用同列数的卡片骨架');
+  assert.equal(document.querySelectorAll('.row.song').length, 0, '不会把旧单曲行留在专辑加载状态');
+  releaseAlbum();
   await wait(() => document.body.textContent.includes('专辑测试'));
+  assert.equal(document.querySelector('.nr-skeleton-cards'), null);
   assert.equal(calls.filter(c => c.cmd === 'netease_search').at(-1).args.searchType, 10);
 
   buttonByText('歌单').click();

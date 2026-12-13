@@ -1,23 +1,23 @@
 {
-  "version": "v1.6.3-pre.2",
-  "notes": "[patch]\n\n## Vesper v1.6.3-pre.2\n\n这是供真机验证的 Beta 预览版，基于 v1.6.3-pre.1。正式版用户无需升级，QQ 音乐及自动更新设置不变。\n\n### 网易云播放记录同步（实验）\n\n- 入口：「设置 → 播放与听感」。默认关闭，登录网易云后可以为本次运行手动开启。\n- 只有开启后新播放的在线网易云歌曲，实际播放满 30 秒，才会在切歌或播完时尝试上报。暂停、缓冲、拖动进度、试听、本地文件和云盘不计入；不补报旧记录。\n- 会向当前网易云账号发送歌曲 ID 和实际播放秒数，不自动重发。若网易云拒绝将停止发送。关闭后不再发送新请求，已发送的请求无法撤回。\n- 这是实验功能。接口接收不代表时长、等级或年报入账，实际结果仍待真机验证；建议用独立测试账号先和官方客户端的时长表现做对照。\n\n### 下载\n\n- Windows x64：`Vesper_1.6.3-pre.2_x64-setup.exe`\n- macOS（Apple Silicon / Intel）：`Vesper_1.6.3-pre.2_universal.dmg`\n\n正式通道不受影响。已使用预览版（Beta）通道的用户可以在「设置 → 更新与关于」检查更新。",
-  "pub_date": "2026-12-13T08:06:17Z",
+  "version": "v1.6.3-pre.3",
+  "notes": "[patch]\n\n## Vesper v1.6.3-pre.3\n\n这是基于 v1.6.3-pre.2 的 Beta 预览版。正式更新通道不变。\n\n### 播放界面\n\n- 封面色成为歌词渐变的起点；黑白封面和取色失败时使用固定彩光。逐字效果仍跟随实际词标，普通歌词只添整行淡彩。\n- 进度条悬停可预览对应歌词，不会移动播放位置。舞台侧面的封面点哪张就播哪首；底栏切歌键仍遵循播放模式。长队列滚远时可一键回到当前曲，不重新播放。\n- 调整舞台、切歌、歌词跟随、曲库、底栏、背景与弹窗的动效。快速反向操作不再残留离场层；减弱动态和隐藏窗口会减少或暂停装饰动效。\n\n### 网易云播放记录同步（实验）\n\n- 入口：「设置 → 播放与听感」。默认关闭，手动开启后在本机按网易云账号记住选择；换账号不会继承。\n- 修复同账号刷新期间收到明确拒绝却仍显示同步开启，以及重启后歌单加载过慢可能让首曲漏报的问题。同步恢复超时时仍可播放，不补发未经许可的记录。\n- 仍只尝试上报符合条件的在线曲目和有效播放秒数。是否计入网易云官方听歌时长、等级或年报，待真机验证。\n\n### 下载\n\n- Windows x64：`Vesper_1.6.3-pre.3_x64-setup.exe`\n- macOS（Apple Silicon / Intel）：`Vesper_1.6.3-pre.3_universal.dmg`\n\n已选 Beta 通道的用户可在「设置 → 更新与关于」检查更新；正式版用户无需升级。",
+  "pub_date": "2026-12-13T09:34:39Z",
   "platforms": {
     "windows-x86_64": {
-      "url": "https://github.com/yingqianlan1234/Vesper/releases/download/v1.6.3-pre.2/Vesper_1.6.3-pre.2_x64-setup.exe",
-      "signature": "dW50cnVzdGVkIGNvbW1lbnQ6IHNpZ25hdHVyZSBmcm9tIHRhdXJpIHNlY3JldCBrZXkKUlVTeFhqc3hUVGlIRVZmcEJFcEI3ZWs1UmZINGZFSXpoajNtOUJ0TVVYVUZMSVFSTmx6QUREYTdHa05XTnRHNHMwMVl5dDU2QmRWMXFnT3BBd24vUEpGYjYvUUpKak8zUXdFPQp0cnVzdGVkIGNvbW1lbnQ6IHRpbWVzdGFtcDoxNzk3MTQ5MTIxCWZpbGU6VmVzcGVyXzEuNi4zLXByZS4yX3g2NC1zZXR1cC5leGUJdmVyc2lvbjoxLjYuMy1wcmUuMgpGVC84dFlqWUQ5N0JadDBSS21yUXNBVGthTjlwWUhySXczM3pZMTRJUVZwRVRoWWd0U3FLd2t5VC9VRjZ4aWtPNjNuRnZRZnJEWUNWRXVDVldBUkxBUT09Cg=="
+      "url": "https://github.com/yingqianlan1234/Vesper/releases/download/v1.6.3-pre.3/Vesper_1.6.3-pre.3_x64-setup.exe",
+      "signature": "dW50cnVzdGVkIGNvbW1lbnQ6IHNpZ25hdHVyZSBmcm9tIHRhdXJpIHNlY3JldCBrZXkKUlVTeFhqc3hUVGlIRVNUWVZxU00vclgrWHFJNXVyclFoSEhlMFhiazQwbzYxT1JhMG80MGhlTmkweGhVZjFuc0VQYlUzWi9DekU1Y1VQU3J3cmt3d2FuZVY4bGdLMHNzR1EwPQp0cnVzdGVkIGNvbW1lbnQ6IHRpbWVzdGFtcDoxNzk3MTU0MTg0CWZpbGU6VmVzcGVyXzEuNi4zLXByZS4zX3g2NC1zZXR1cC5leGUJdmVyc2lvbjoxLjYuMy1wcmUuMwprMTVFQXQ1dk1NKzhDTWs0U3I5OHZ5WTF5Y0sxUWNjUmxJN2wzVUVpaXZ5dTJidGl4N0J1d01pWTZ6Y2tiRmtYUGM1dG1rRmJVb3VPY1ZzbDJjRVNCZz09Cg=="
     },
     "windows-x86_64-nsis": {
-      "url": "https://github.com/yingqianlan1234/Vesper/releases/download/v1.6.3-pre.2/Vesper_1.6.3-pre.2_x64-setup.exe",
-      "signature": "dW50cnVzdGVkIGNvbW1lbnQ6IHNpZ25hdHVyZSBmcm9tIHRhdXJpIHNlY3JldCBrZXkKUlVTeFhqc3hUVGlIRVZmcEJFcEI3ZWs1UmZINGZFSXpoajNtOUJ0TVVYVUZMSVFSTmx6QUREYTdHa05XTnRHNHMwMVl5dDU2QmRWMXFnT3BBd24vUEpGYjYvUUpKak8zUXdFPQp0cnVzdGVkIGNvbW1lbnQ6IHRpbWVzdGFtcDoxNzk3MTQ5MTIxCWZpbGU6VmVzcGVyXzEuNi4zLXByZS4yX3g2NC1zZXR1cC5leGUJdmVyc2lvbjoxLjYuMy1wcmUuMgpGVC84dFlqWUQ5N0JadDBSS21yUXNBVGthTjlwWUhySXczM3pZMTRJUVZwRVRoWWd0U3FLd2t5VC9VRjZ4aWtPNjNuRnZRZnJEWUNWRXVDVldBUkxBUT09Cg=="
+      "url": "https://github.com/yingqianlan1234/Vesper/releases/download/v1.6.3-pre.3/Vesper_1.6.3-pre.3_x64-setup.exe",
+      "signature": "dW50cnVzdGVkIGNvbW1lbnQ6IHNpZ25hdHVyZSBmcm9tIHRhdXJpIHNlY3JldCBrZXkKUlVTeFhqc3hUVGlIRVNUWVZxU00vclgrWHFJNXVyclFoSEhlMFhiazQwbzYxT1JhMG80MGhlTmkweGhVZjFuc0VQYlUzWi9DekU1Y1VQU3J3cmt3d2FuZVY4bGdLMHNzR1EwPQp0cnVzdGVkIGNvbW1lbnQ6IHRpbWVzdGFtcDoxNzk3MTU0MTg0CWZpbGU6VmVzcGVyXzEuNi4zLXByZS4zX3g2NC1zZXR1cC5leGUJdmVyc2lvbjoxLjYuMy1wcmUuMwprMTVFQXQ1dk1NKzhDTWs0U3I5OHZ5WTF5Y0sxUWNjUmxJN2wzVUVpaXZ5dTJidGl4N0J1d01pWTZ6Y2tiRmtYUGM1dG1rRmJVb3VPY1ZzbDJjRVNCZz09Cg=="
     },
     "darwin-aarch64": {
-      "url": "https://github.com/yingqianlan1234/Vesper/releases/download/v1.6.3-pre.2/Vesper.app.tar.gz",
-      "signature": "dW50cnVzdGVkIGNvbW1lbnQ6IHNpZ25hdHVyZSBmcm9tIHRhdXJpIHNlY3JldCBrZXkKUlVTeFhqc3hUVGlIRWRjNzhpZTBmQTI0VXBzbjZ1Rk4zVWtLY2t6NHEzL1BRRGVSbjZmUFJ5SmNpWmwyNGQyb1V0dHFSRUIxazJWNWJFYW8wWVdOVlJaQ1BWWStWYXQ4akFjPQp0cnVzdGVkIGNvbW1lbnQ6IHRpbWVzdGFtcDoxNzk3MTQ4ODM5CWZpbGU6VmVzcGVyLmFwcC50YXIuZ3oJdmVyc2lvbjoxLjYuMy1wcmUuMgpzb1hvRk5LL0ZBZ2pCL3FaQ2d0VXNYdU9oNXByZUhWZFRMdkZXci9LZXprOEZUeTI2Ty9DMUJVWXh1dS9sNmQwanNEallXMllqUGZVM05RaE04VmVCUT09Cg=="
+      "url": "https://github.com/yingqianlan1234/Vesper/releases/download/v1.6.3-pre.3/Vesper.app.tar.gz",
+      "signature": "dW50cnVzdGVkIGNvbW1lbnQ6IHNpZ25hdHVyZSBmcm9tIHRhdXJpIHNlY3JldCBrZXkKUlVTeFhqc3hUVGlIRVpnN1pobERPRkY5QUFpSHp0MjZWa0YxdzhUWCs1UmVUWEJucFJFMWlGVitsYlNFVVBNTS9RS21wUTA2KzVRMHo2ajFWN04xbWY0R3UzVU15QWNYZlFBPQp0cnVzdGVkIGNvbW1lbnQ6IHRpbWVzdGFtcDoxNzk3MTU0NDA1CWZpbGU6VmVzcGVyLmFwcC50YXIuZ3oJdmVyc2lvbjoxLjYuMy1wcmUuMwpNemdaMEU0d1B4WFFiZHEvY0lnM2ZHY2IzVHV0TG9XMzNrUUdLTXorODBJSTJaL2tGVG82Zi9mRDFOZExaMlBOQVJHLzFQRmNidTI2VjVEdGtCZjdDdz09Cg=="
     },
     "darwin-x86_64": {
-      "url": "https://github.com/yingqianlan1234/Vesper/releases/download/v1.6.3-pre.2/Vesper.app.tar.gz",
-      "signature": "dW50cnVzdGVkIGNvbW1lbnQ6IHNpZ25hdHVyZSBmcm9tIHRhdXJpIHNlY3JldCBrZXkKUlVTeFhqc3hUVGlIRWRjNzhpZTBmQTI0VXBzbjZ1Rk4zVWtLY2t6NHEzL1BRRGVSbjZmUFJ5SmNpWmwyNGQyb1V0dHFSRUIxazJWNWJFYW8wWVdOVlJaQ1BWWStWYXQ4akFjPQp0cnVzdGVkIGNvbW1lbnQ6IHRpbWVzdGFtcDoxNzk3MTQ4ODM5CWZpbGU6VmVzcGVyLmFwcC50YXIuZ3oJdmVyc2lvbjoxLjYuMy1wcmUuMgpzb1hvRk5LL0ZBZ2pCL3FaQ2d0VXNYdU9oNXByZUhWZFRMdkZXci9LZXprOEZUeTI2Ty9DMUJVWXh1dS9sNmQwanNEallXMllqUGZVM05RaE04VmVCUT09Cg=="
+      "url": "https://github.com/yingqianlan1234/Vesper/releases/download/v1.6.3-pre.3/Vesper.app.tar.gz",
+      "signature": "dW50cnVzdGVkIGNvbW1lbnQ6IHNpZ25hdHVyZSBmcm9tIHRhdXJpIHNlY3JldCBrZXkKUlVTeFhqc3hUVGlIRVpnN1pobERPRkY5QUFpSHp0MjZWa0YxdzhUWCs1UmVUWEJucFJFMWlGVitsYlNFVVBNTS9RS21wUTA2KzVRMHo2ajFWN04xbWY0R3UzVU15QWNYZlFBPQp0cnVzdGVkIGNvbW1lbnQ6IHRpbWVzdGFtcDoxNzk3MTU0NDA1CWZpbGU6VmVzcGVyLmFwcC50YXIuZ3oJdmVyc2lvbjoxLjYuMy1wcmUuMwpNemdaMEU0d1B4WFFiZHEvY0lnM2ZHY2IzVHV0TG9XMzNrUUdLTXorODBJSTJaL2tGVG82Zi9mRDFOZExaMlBOQVJHLzFQRmNidTI2VjVEdGtCZjdDdz09Cg=="
     }
   }
 }

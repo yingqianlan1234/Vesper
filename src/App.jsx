@@ -9,6 +9,7 @@ import {
 } from './utils/format.js';
 import { PlaylistCover, InlineNotice } from './components/Artwork.jsx';
 import { PlaylistStorageNotice } from './components/PlaylistStorageNotice.jsx';
+import { Icon } from './components/Icons.jsx';
 import { AppHeader } from './components/AppHeader.jsx';
 import { LibraryBar } from './components/LibraryBar.jsx';
 import {
@@ -1231,7 +1232,7 @@ export function App({
                         aria-label="播放本机歌单第一首"
                         onClick={() => playCustomTrack(customFilteredSongs[0], customFilteredSongs)}
                       >
-                        ▶ <span>播放全部</span>
+                        <Icon name="play" className="nr-icon is-sm" /> <span>播放全部</span>
                       </button>
                     )}
                   </div>
@@ -1408,7 +1409,7 @@ export function App({
                         aria-label="播放第一首"
                         onClick={() => play(songs[0], undefined, { autoOpenStage: true })}
                       >
-                        ▶ <span>播放第一首</span>
+                        <Icon name="play" className="nr-icon is-sm" /> <span>播放第一首</span>
                       </button>
                     )}
                   </div>

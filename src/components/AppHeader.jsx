@@ -61,6 +61,7 @@ export const AppHeader = memo(function AppHeader({
   const [tunerOpen, setTunerOpen] = useState(false);
   const [isMaximized, setIsMaximized] = useState(false);
   const tunerRef = useRef(null);
+  const triggerRef = useRef(null);
   const hasCustomTitlebar = isTauriRuntime() && capabilities?.desktop?.customTitlebar === true;
   const canUseQq = capabilities?.qqmusic?.available !== false;
 
@@ -75,7 +76,7 @@ export const AppHeader = memo(function AppHeader({
     ...(canLocalLibrary ? [{ id: 'local', label: '本地' }] : []),
   ];
 
-  // 点击外部或按 Esc 自动收起波段扩张胶囊
+  // 来源面板浮在顶栏下方；Esc 只关面板，不再同时离开歌词舞台。
   useEffect(() => {
     if (!tunerOpen) return undefined;
     const onPointerDown = e => {
@@ -84,7 +85,10 @@ export const AppHeader = memo(function AppHeader({
       }
     };
     const onKeyDown = e => {
-      if (e.key === 'Escape') setTunerOpen(false);
+      if (e.key !== 'Escape' || e.defaultPrevented || e.isComposing) return;
+      e.preventDefault();
+      setTunerOpen(false);
+      triggerRef.current?.focus({ preventScroll: true });
     };
     document.addEventListener('pointerdown', onPointerDown);
     document.addEventListener('keydown', onKeyDown);
@@ -148,6 +152,7 @@ export const AppHeader = memo(function AppHeader({
 
   const handleSelectProvider = nextId => {
     setTunerOpen(false);
+    triggerRef.current?.focus({ preventScroll: true });
     switchProvider(nextId);
     if (view !== 'library') {
       setView('library');
@@ -163,18 +168,23 @@ export const AppHeader = memo(function AppHeader({
       <div className="nr-top-left">
         <div
           ref={tunerRef}
+          onBlur={e => {
+            if (e.relatedTarget && !e.currentTarget.contains(e.relatedTarget)) setTunerOpen(false);
+          }}
           className="nr-brand-tuner"
           data-expanded={tunerOpen ? 'true' : 'false'}
         >
           <button
             type="button"
             className="brand nr-tuner-trigger"
+            ref={triggerRef}
             aria-expanded={tunerOpen}
+            aria-controls="nr-source-options"
             aria-label={`Vesper，当前来源 ${currentProviderLabel}，点击切换来源`}
             title="点击展开切换音乐来源"
             onClick={() => setTunerOpen(v => !v)}
           >
-            <span className="nr-lamp-dot" aria-hidden="true" />
+            <Icon name="vesper" className="nr-icon nr-tuner-star" />
             <span className="nr-tuner-brand">Vesper</span>
             <span className="nr-tuner-sep" aria-hidden="true">·</span>
             <span className="nr-tuner-current">{currentProviderLabel}</span>
@@ -182,6 +192,8 @@ export const AppHeader = memo(function AppHeader({
           </button>
 
           <div
+            id="nr-source-options"
+            inert={!tunerOpen}
             className="nr-tuner-drawer provider-switch"
             role="group"
             aria-label="浏览平台"
@@ -195,7 +207,9 @@ export const AppHeader = memo(function AppHeader({
                   aria-pressed={activeProvider === opt.id}
                   onClick={() => handleSelectProvider(opt.id)}
                 >
+                  <Icon name={opt.id === 'local' ? 'folder' : opt.id === 'qqmusic' ? 'song' : 'cloud'} />
                   {opt.label}
+                  {activeProvider === opt.id && <Icon name="checkCircle" className="nr-icon is-sm" />}
                 </button>
               ))}
             </div>

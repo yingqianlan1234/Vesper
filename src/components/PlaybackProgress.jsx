@@ -3,6 +3,7 @@ import { time } from '../utils/format.js';
 
 // 进度更新严格收口在这个小组件内部，不触发主页面重绘。
 export const PlaybackProgress = memo(function PlaybackProgress({ audio, restored, onSeek, onSeekEnd, variant }) {
+  const [hoverAt, setHoverAt] = useState(null);
   const [elapsed, setElapsed] = useState(0);
   const [duration, setDuration] = useState(0);
 
@@ -11,6 +12,7 @@ export const PlaybackProgress = memo(function PlaybackProgress({ audio, restored
     if (!a) return;
     const progress = () => setElapsed(Math.floor(Number.isFinite(a.currentTime) ? a.currentTime : 0));
     const metadata = () => {
+      setHoverAt(null);
       setDuration(Number.isFinite(a.duration) ? a.duration : 0);
       progress();
     };
@@ -45,23 +47,39 @@ export const PlaybackProgress = memo(function PlaybackProgress({ audio, restored
   return (
     <div className="progress" data-variant={variant}>
       <span className="progress-time">{duration ? time(elapsed) : '--:--'}</span>
-      <input
-        type="range"
-        aria-label="播放进度"
-        aria-valuetext={duration ? `${time(elapsed)}，共 ${time(duration)}` : '时长未知'}
-        style={{ '--nr-p': `${ratio}%` }}
-        min="0"
-        max={duration || 0}
-        value={Math.min(elapsed, duration || 0)}
-        disabled={!duration}
-        onPointerUp={onSeekEnd}
-        onKeyUp={onSeekEnd}
-        onChange={e => {
-          const next = Number(e.target.value);
-          onSeek(next);
-          setElapsed(next);
-        }}
-      />
+      <div className="nr-seek-track">
+        <input
+          type="range"
+          aria-label="播放进度"
+          aria-valuetext={duration ? `${time(elapsed)}，共 ${time(duration)}` : '时长未知'}
+          style={{ '--nr-p': `${ratio}%` }}
+          min="0"
+          max={duration || 0}
+          value={Math.min(elapsed, duration || 0)}
+          disabled={!duration}
+          onPointerMove={e => {
+            if (!duration || e.pointerType === 'touch') return;
+            const { left, width } = e.currentTarget.getBoundingClientRect();
+            // The range thumb travels between its two centre points.
+            const fraction = (e.clientX - left - 7) / Math.max(1, width - 14);
+            setHoverAt(Math.min(duration, Math.max(0, Math.round(fraction * duration))));
+          }}
+          onPointerLeave={() => setHoverAt(null)}
+          onPointerCancel={() => setHoverAt(null)}
+          onPointerUp={onSeekEnd}
+          onKeyUp={onSeekEnd}
+          onChange={e => {
+            const next = Number(e.target.value);
+            onSeek(next);
+            setElapsed(next);
+          }}
+        />
+        {duration > 0 && hoverAt !== null && (
+          <span className="nr-seek-tip" aria-hidden="true" style={{ left: `${hoverAt / duration * 100}%` }}>
+            {time(hoverAt)}
+          </span>
+        )}
+      </div>
       <span className="progress-time">
         {duration ? `−${time(Math.max(0, duration - elapsed))}` : '--:--'}
       </span>

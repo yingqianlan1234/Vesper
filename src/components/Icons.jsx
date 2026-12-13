@@ -1,108 +1,37 @@
 import React, { memo } from 'react';
 
-// 统一 24x24 光学网格 SVG 图标库：支持多元素组合、填充强调与独立模式图标
+// 24 px 网格；轮廓类图标留 2~3 px 光学边距，实心播控轮廓内收。
+const speaker = <path d="M3 9.5Q3 9 4 9h3l4.3-3.6a.8.8 0 0 1 1.3.6v12a.8.8 0 0 1-1.3.6L7 15H4q-1 0-1-1Z" fill="currentColor" fillOpacity=".2" />;
+const heart = 'M12 20.5C9.5 18.9 2.5 14.1 2.5 9a5 5 0 0 1 9.5-2.2A5 5 0 0 1 21.5 9c0 5.1-7 9.9-9.5 11.5Z';
+const loop = <path d="M3 11v-.5A4 4 0 0 1 7 6.5h13.5l-3-3m3 3-3 3M21 13v.5a4 4 0 0 1-4 4H3.5l3 3m-3-3 3-3" />;
+const sequential = <path d="M3 5.5h15M3 11.5h10m-10 6h18l-3.5-3.4m3.5 3.4-3.5 3.4" />;
+const skip = <path fill="currentColor" stroke="none" d="M4.5 5.9c0-1.1 1.2-1.7 2.1-1.1L16 11q1.5 1 0 2l-9.4 6.2c-.9.6-2.1 0-2.1-1.1ZM18.6 4.5q1.3 0 1.3 1.3v12.4a1.3 1.3 0 0 1-2.6 0V5.8q0-1.3 1.3-1.3Z" />;
 const ICONS = {
-  prev: (
+  vesper: (
     <>
-      <path d="M6.2 6.5v11" />
-      <path
-        d="M17.6 6.7a1 1 0 0 0-1.5-.86l-7.8 4.9a1 1 0 0 0 0 1.72l7.8 4.9a1 1 0 0 0 1.5-.86V6.7Z"
-        fill="currentColor"
-        stroke="none"
-      />
+      <path d="M2 18.5Q12 14 22 18.5" strokeOpacity=".9" />
+      <path d="M14 1.8c1.3 4.9 2.1 5.7 7 7-4.9 1.3-5.7 2.1-7 7-1.3-4.9-2.1-5.7-7-7 4.9-1.3 5.7-2.1 7-7Z" fill="currentColor" stroke="none" />
     </>
   ),
-  next: (
-    <>
-      <path d="M17.8 6.5v11" />
-      <path
-        d="M6.4 6.7a1 1 0 0 1 1.5-.86l7.8 4.9a1 1 0 0 1 0 1.72l-7.8 4.9a1 1 0 0 1-1.5-.86V6.7Z"
-        fill="currentColor"
-        stroke="none"
-      />
-    </>
-  ),
-  modeSequential: (
-    <>
-      <path d="M4.5 7h11.5" />
-      <path d="M4.5 12h9" />
-      <path d="M4.5 17h13.5" />
-      <path d="M15.5 14.2 19 17l-3.5 2.8" />
-    </>
-  ),
-  modeLoop: (
-    <>
-      <path d="M17.2 4.8 19.8 7.4 17.2 10" />
-      <path d="M4.5 11.2V9.8A2.4 2.4 0 0 1 6.9 7.4h12.6" />
-      <path d="M6.8 19.2 4.2 16.6 6.8 14" />
-      <path d="M19.5 12.8v1.4a2.4 2.4 0 0 1-2.4 2.4H4.5" />
-    </>
-  ),
-  modeRepeatOne: (
-    <>
-      <path d="M17.2 4.6 19.8 7.1 17.2 9.6" />
-      <path d="M4.5 10.8V9.5A2.4 2.4 0 0 1 6.9 7.1h12.6" />
-      <path d="M6.8 19.4 4.2 16.9 6.8 14.4" />
-      <path d="M19.5 13.2v1.3a2.4 2.4 0 0 1-2.4 2.4H4.5" />
-      <path d="M11.1 10.6 12.4 9.7v4.7" strokeWidth="1.95" />
-    </>
-  ),
-  modeShuffle: (
-    <>
-      <path d="M17.3 5 20 7.7 17.3 10.4" />
-      <path d="M17.3 13.6 20 16.3 17.3 19" />
-      <path d="M4.2 16.3h3.2c1.8 0 2.9-1.1 4.4-4.3 1.5-3.2 2.6-4.3 4.4-4.3h3.5" />
-      <path d="M4.2 7.7h3.2c1.2 0 2.1.5 3 1.8" />
-      <path d="M13.6 14.5c.9 1.3 1.8 1.8 3 1.8h3.1" />
-    </>
-  ),
-  // 向后兼容名
-  mode: (
-    <>
-      <path d="M4.5 7h11.5" />
-      <path d="M4.5 12h9" />
-      <path d="M4.5 17h13.5" />
-      <path d="M15.5 14.2 19 17l-3.5 2.8" />
-    </>
-  ),
-  volume: (
-    <>
-      <path
-        d="M4.2 9.6h3.2l4.1-3.3a.8.8 0 0 1 1.3.6v10.2a.8.8 0 0 1-1.3.6L7.4 14.4H4.2a1 1 0 0 1-1-1v-2.8a1 1 0 0 1 1-1Z"
-        fill="currentColor"
-        fillOpacity="0.16"
-      />
-      <path d="M15.6 9.3a4.1 4.1 0 0 1 0 5.4" />
-      <path d="M18.2 6.8a7.4 7.4 0 0 1 0 10.4" />
-    </>
-  ),
-  volumeLow: (
-    <>
-      <path
-        d="M4.2 9.6h3.2l4.1-3.3a.8.8 0 0 1 1.3.6v10.2a.8.8 0 0 1-1.3.6L7.4 14.4H4.2a1 1 0 0 1-1-1v-2.8a1 1 0 0 1 1-1Z"
-        fill="currentColor"
-        fillOpacity="0.16"
-      />
-      <path d="M15.6 9.3a4.1 4.1 0 0 1 0 5.4" />
-    </>
-  ),
-  mute: (
-    <>
-      <path
-        d="M4.2 9.6h3.2l4.1-3.3a.8.8 0 0 1 1.3.6v10.2a.8.8 0 0 1-1.3.6L7.4 14.4H4.2a1 1 0 0 1-1-1v-2.8a1 1 0 0 1 1-1Z"
-        fill="currentColor"
-        fillOpacity="0.12"
-      />
-      <path d="m15.6 9.6 4.6 4.8" />
-      <path d="m20.2 9.6-4.6 4.8" />
-    </>
-  ),
+  cloud: <path d="M8 18.5h9a4.5 4.5 0 1 0 0-9 6.5 6.5 0 0 0-12.6 1.3A4 4 0 0 0 6 18.5Z" />,
+  artist: <><circle cx="12" cy="7.5" r="4" /><path d="M4 20.5a8.1 6.4 0 0 1 16 0" /></>,
+  album: <><circle cx="12" cy="12" r="9.25" /><circle cx="12" cy="12" r="2.75" /><path d="M5.8 12a6.2 6.2 0 0 1 5-6" /></>,
+  song: <><path d="M12 16.5v-13q1.5 3 5 4.2 4 1.5 2 5.6" /><ellipse cx="8" cy="17" rx="4" ry="3.4" fill="currentColor" /></>,
+  play: <path fill="currentColor" stroke="none" d="M5.5 5.1c0-1.4 1.4-2.2 2.6-1.5l11.2 6.9q1.8 1.5 0 3L8.1 20.4c-1.2.7-2.6-.1-2.6-1.5Z" />,
+  prev: <g transform="translate(24 0) scale(-1 1)">{skip}</g>,
+  next: skip,
+  mode: sequential,
+  modeSequential: sequential,
+  modeLoop: loop,
+  modeRepeatOne: <>{loop}<path d="m10.5 10.5 2-1.25v5.5" /></>,
+  modeShuffle: <path d="M3 17.5h2.4c6 0 7.2-11 13.2-11H21l-3-3m3 3-3 3M3 6.5h2.4q2.3 0 4.1 2.2m5 6.6q1.8 2.2 4.1 2.2H21l-3-3m3 3-3 3" />,
+  volume: <>{speaker}<path d="M16 8.5a5 5 0 0 1 0 7m3-10a9.3 9.3 0 0 1 0 13" /></>,
+  volumeLow: <>{speaker}<path d="M16 8.5a5 5 0 0 1 0 7" /></>,
+  mute: <>{speaker}<path d="m16 9 5.5 6M16 15l5.5-6" /></>,
   queue: (
     <>
-      <path d="M4.5 6.8h12.5" />
-      <path d="M4.5 12h10" />
-      <path d="M4.5 17.2h7.5" />
-      <path d="M16.2 14.3a.6.6 0 0 1 .9-.5l3.2 1.9a.6.6 0 0 1 0 1l-3.2 1.9a.6.6 0 0 1-.9-.5v-3.8Z" fill="currentColor" stroke="none" />
+      <path d="M3 5.5h17M3 12h8M3 18.5h8" />
+      <path d="M15 11q0-1 1-.4l5.5 3.6q.9.6 0 1.2L16 19q-1 .6-1-.4Z" fill="currentColor" stroke="none" />
     </>
   ),
   lyrics: (
@@ -123,26 +52,12 @@ const ICONS = {
   ),
   settings: (
     <>
-      <path d="M4.5 7.2h15" />
-      <circle cx="9.2" cy="7.2" r="2.1" fill="var(--nr-night-0, #0E1624)" />
-      <path d="M4.5 12h15" />
-      <circle cx="15" cy="12" r="2.1" fill="var(--nr-night-0, #0E1624)" />
-      <path d="M4.5 16.8h15" />
-      <circle cx="10.8" cy="16.8" r="2.1" fill="var(--nr-night-0, #0E1624)" />
+      <path d="m9.5 3 .5-.5h4l.5.5.5 2 1.6 1 2-.5.8.3 2 3.5-.1.7-1.6 1.5v1l1.6 1.5.1.7-2 3.5-.8.3-2-.5-1.6 1-.5 2-.5.5h-4l-.5-.5-.5-2-1.6-1-2 .5-.8-.3-2-3.5.1-.7 1.6-1.5v-1L1.7 10l-.1-.7 2-3.5.8-.3 2 .5L8 5Z" transform="translate(.4 0) scale(.97 1)" />
+      <circle cx="12" cy="12" r="3.2" />
     </>
   ),
-  refresh: (
-    <>
-      <path d="M19.8 12a7.8 7.8 0 1 1-2.2-5.4" />
-      <path d="M19.8 4.4v4.6h-4.6" />
-    </>
-  ),
-  search: (
-    <>
-      <circle cx="10.8" cy="10.8" r="6.4" />
-      <path d="m19.6 19.6-4.1-4.1" />
-    </>
-  ),
+  refresh: <path d="M20.5 4v6h-6M20 9a8.4 8.4 0 1 0 .1 5" />,
+  search: <><circle cx="10.5" cy="10.5" r="7.5" /><path d="m16 16 5 5" /></>,
   moon: (
     <path d="M18.6 14.4A7.1 7.1 0 0 1 9.6 5.4a7.1 7.1 0 1 0 9 9Z" />
   ),
@@ -159,15 +74,8 @@ const ICONS = {
       <path d="m17.2 6.8-10.4 10.4" />
     </>
   ),
-  heart: (
-    <path d="M12 20.1s-7-4.5-8.9-9.1C1.8 7.9 3.6 4.8 7 4.8c2 0 3.7 1.1 5 2.7 1.3-1.6 3-2.7 5-2.7 3.4 0 5.2 3.1 3.9 6.2-1.9 4.6-8.9 9.1-8.9 9.1Z" />
-  ),
-  heartFill: (
-    <path
-      d="M12 20.1s-7-4.5-8.9-9.1C1.8 7.9 3.6 4.8 7 4.8c2 0 3.7 1.1 5 2.7 1.3-1.6 3-2.7 5-2.7 3.4 0 5.2 3.1 3.9 6.2-1.9 4.6-8.9 9.1-8.9 9.1Z"
-      fill="currentColor"
-    />
-  ),
+  heart: <path d={heart} />,
+  heartFill: <path d={heart} fill="currentColor" />,
   dislike: (
     <>
       <path d="M12 19.6s-6.3-4.1-8.1-8.3C2.7 8.4 4.4 5.5 7.4 5.5c1.6 0 3.1.8 4.2 2" />
@@ -178,8 +86,8 @@ const ICONS = {
   ),
   plus: (
     <>
-      <path d="M12 5.2v13.6" />
-      <path d="M5.2 12h13.6" />
+      <path d="M12 4v16" />
+      <path d="M4 12h16" />
     </>
   ),
   trash: (
@@ -283,42 +191,17 @@ const ICONS = {
   ),
   compass: (
     <>
-      <circle cx="12" cy="12" r="8.4" />
-      <polygon points="14.8,9.2 13.4,13.4 9.2,14.8 10.6,10.6" fill="currentColor" fillOpacity="0.24" />
+      <circle cx="12" cy="12" r="9.25" />
+      <path d="m16.5 7.5-2.7 6.3-6.3 2.7 2.7-6.3Z" strokeWidth="1.5" />
+      <path d="m16.5 7.5-2.7 6.3-3.6-3.6Z" fill="currentColor" stroke="none" />
     </>
   ),
-  radio: (
-    <>
-      <circle cx="12" cy="12" r="2.2" fill="currentColor" stroke="none" />
-      <path d="M8.1 15.9a5.5 5.5 0 0 1 0-7.8" />
-      <path d="M15.9 8.1a5.5 5.5 0 0 1 0 7.8" />
-      <path d="M5.4 18.6a9.3 9.3 0 0 1 0-13.2" />
-      <path d="M18.6 5.4a9.3 9.3 0 0 1 0 13.2" />
-    </>
-  ),
-  history: (
-    <>
-      <path d="M4.6 12a7.4 7.4 0 1 0 2.1-5.2L4.6 8.8" />
-      <path d="M4.6 4.8v4h4" />
-      <path d="M12 8.2v4.1l2.8 1.6" />
-    </>
-  ),
-  chevronDown: (
-    <path d="m7.2 9.8 4.8 4.8 4.8-4.8" />
-  ),
-  arrowLeft: (
-    <>
-      <path d="M18.4 12H5.6" />
-      <path d="m10.8 6.8-5.2 5.2 5.2 5.2" />
-    </>
-  ),
-  timer: (
-    <>
-      <circle cx="12" cy="13" r="7.4" />
-      <path d="M12 9.4v3.8l2.5 1.5" />
-      <path d="M9.5 3.8h5" />
-    </>
-  ),
+  radio: <><rect x="2.5" y="7.5" width="19" height="13" rx="3" /><circle cx="9" cy="14" r="3" />
+    <path d="m5 7.5 13-5M15 12.5h3m-3 3h2" /></>,
+  history: <path d="M3.5 4v5h5M4 8a8.8 8.8 0 1 1-.4 7M12 7.5v5l3 2" />,
+  chevronDown: <path d="m5.5 9 6.5 6.5L18.5 9" />,
+  arrowLeft: <path d="M21 12H3l6.5-6.5M3 12l6.5 6.5" />,
+  timer: <><circle cx="12" cy="13.5" r="8" /><path d="M9.5 2h5m4 6 2-2M12 13.5l2.5-3.5" /></>,
   winMin: (
     <path d="M6.5 12h11" />
   ),

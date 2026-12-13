@@ -65,7 +65,7 @@ export const SearchCategoryResults = memo(function SearchCategoryResults({ searc
             <span className={'lw-card-cover' + (isArtist ? ' nr-artist-cover' : '')}>
               <PlaylistCover className="lw-card-img" url={cover} />
               {isPlaylist && (
-                <span className="lw-card-play" aria-hidden="true"><Icon name="next" /></span>
+                <span className="lw-card-play" aria-hidden="true"><Icon name="collection" /></span>
               )}
             </span>
             <b className="lw-card-name">{item.name}</b>
@@ -145,6 +145,7 @@ export const SongList = memo(function SongList({
                 : isPlayingRow ? ' is-selected' : isPickedRow ? ' is-picked' : '') +
               (hasRowActions ? ' has-actions' : '')
             }
+            style={i < 12 ? { '--nr-row': i } : undefined}
             key={`${s.provider || activeProvider}-${s.id}-${i}`}
           >
             <button
@@ -525,7 +526,7 @@ export const EmptyState = memo(function EmptyState({
                 <span className="lw-card-cover">
                   <PlaylistCover className="lw-card-img" url={l.coverImgUrl} />
                   <span className="lw-card-play" aria-hidden="true">
-                    <Icon name="next" />
+                    <Icon name="collection" />
                   </span>
                 </span>
                 <b className="lw-card-name">{l.name}</b>

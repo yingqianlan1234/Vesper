@@ -1,8 +1,7 @@
 import { useLayoutEffect, useRef, useState } from 'react';
 
 const easeOut = 'cubic-bezier(0.22, 1, 0.36, 1)';
-const stretchEasing = 'cubic-bezier(0.36, 0.08, 0.64, 0.92)';
-const stretchDuration = 500;
+const stretchEasing = 'cubic-bezier(0.32, 0.02, 0.24, 1)';
 const selectors = {
   settings: '.nr-settings-page',
   stage: '.nr-radio-stage',
@@ -86,6 +85,7 @@ export function usePageTransitions(view, settingsSection) {
     const end = toStage ? expanded : collapsed;
     const distance = Number.parseFloat(collapsed.top) - Number.parseFloat(expanded.top);
     const travel = Math.abs(Number.parseFloat(end.top) - Number.parseFloat(start.top));
+    const stretchDuration = toStage ? 420 : 340;
     const duration = inFlightShape && distance > 0
       ? Math.max(110, stretchDuration * Math.min(1, travel / distance))
       : stretchDuration;
@@ -105,8 +105,8 @@ export function usePageTransitions(view, settingsSection) {
       { opacity: 0, offset: 1 },
     ];
     const deckRise = [
-      { transform: 'translateY(32px)', offset: 0 },
-      { transform: 'translateY(32px)', offset: 0.28 },
+      { transform: 'translateY(18px)', offset: 0 },
+      { transform: 'translateY(18px)', offset: 0.28 },
       { transform: 'translateY(0)', offset: 0.95 },
       { transform: 'translateY(0)', offset: 1 },
     ];

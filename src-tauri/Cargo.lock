@@ -4874,9 +4874,11 @@ dependencies = [
  "tauri-plugin-single-instance",
  "tauri-plugin-updater",
  "time",
+ "tokio",
  "webview2-com",
  "windows",
  "windows-numerics",
+ "windows-registry",
 ]
 
 [[package]]

@@ -25,14 +25,14 @@ function isPrerelease(version) {
 }
 
 function formatVersionReadout(id, versions) {
-  if (versions?.loading) {
-    return { text: '获取中…', state: 'loading' };
-  }
   const value = id === 'beta'
     ? (versions?.betaVersion || versions?.stableVersion || null)
     : (versions?.stableVersion || null);
   if (value) {
     return { text: `v${String(value).replace(/^[vV]/, '')}`, state: 'ready' };
+  }
+  if (versions?.loading) {
+    return { text: '获取中…', state: 'loading' };
   }
   const hasError = id === 'beta' ? (versions?.betaError && versions?.stableError) : versions?.stableError;
   return { text: hasError ? '暂未获取' : '—', state: 'empty' };
@@ -84,7 +84,7 @@ export function UpdateChannelCard({
             type="button"
             className="nr-uca-refresh"
             disabled={disabled || loading}
-            onClick={() => onRefreshVersions()}
+            onClick={() => onRefreshVersions({ force: true })}
           >
             <svg
               className={'nr-uca-refresh-icon' + (loading ? ' is-spin' : '')}

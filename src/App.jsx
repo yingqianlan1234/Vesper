@@ -1799,8 +1799,8 @@ export function App({
           onCheckUpdate={() => {
             void runUpdateCheck({ silent: false });
           }}
-          onRefreshChannelVersions={() => {
-            void refreshChannelVersions();
+          onRefreshChannelVersions={options => {
+            void refreshChannelVersions(options);
           }}
           onDownloadUpdate={() => {
             void startUpdateDownload();

@@ -556,7 +556,7 @@ export const SettingsPage = memo(function SettingsPage({
             <div className="nr-settings-panel" role="region" aria-label="外观与主题设置">
               <header className="nr-settings-head">
                 <h2>外观与主题</h2>
-                <p>四套光学配色方案与地平线环境光氛围，即时生效并自动记住。</p>
+                <p>{`${THEME_PRESETS.length} 套深浅光学配色方案与地平线环境光氛围，即时生效并自动记住。`}</p>
               </header>
 
               <div className="nr-settings-card">

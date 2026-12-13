@@ -375,20 +375,39 @@ try {
   }
 
   buttonByText('外观与主题').click();
-  await wait(() => document.querySelectorAll('.nr-theme-card').length === 4, '展示 4 套主题预览卡片');
+  await wait(() => document.querySelectorAll('.nr-theme-card').length === 8, '展示 8 套主题预览卡片');
 
   document.querySelector('[data-theme-option="warm"]').click();
   await wait(() => document.documentElement.dataset.theme === 'warm', '切换暖炭玄岩主题');
   assert.equal(document.querySelector('.app').dataset.theme, 'warm');
+  assert.equal(document.documentElement.dataset.tone, 'dark');
 
   document.querySelector('[data-theme-option="crystal"]').click();
   await wait(() => document.documentElement.dataset.theme === 'crystal', '切换白昼冷晶浅色主题');
+  assert.equal(document.documentElement.dataset.tone, 'light');
+
+  document.querySelector('[data-theme-option="starlight-blue"]').click();
+  await wait(() => document.documentElement.dataset.theme === 'starlight-blue', '切换星夜蓝调主题');
+  assert.equal(document.documentElement.dataset.tone, 'dark');
+
+  document.querySelector('[data-theme-option="sakura-mist"]').click();
+  await wait(() => document.documentElement.dataset.theme === 'sakura-mist', '切换樱雾初晴浅色主题');
+  assert.equal(document.documentElement.dataset.tone, 'light');
+
+  document.querySelector('[data-theme-option="plum-velvet"]').click();
+  await wait(() => document.documentElement.dataset.theme === 'plum-velvet', '切换梅绒暮幕主题');
+  assert.equal(document.documentElement.dataset.tone, 'dark');
+
+  document.querySelector('[data-theme-option="celadon"]').click();
+  await wait(() => document.documentElement.dataset.theme === 'celadon', '切换青瓷汀影浅色主题');
+  assert.equal(document.documentElement.dataset.tone, 'light');
 
   document.querySelector('[data-theme-option="night-radio"]').click();
   await wait(() => document.documentElement.dataset.theme === 'night-radio', '切换深夜雨窗主题');
 
   document.querySelector('[data-theme-option="obsidian"]').click();
   await wait(() => document.documentElement.dataset.theme === 'obsidian', '切回深空黑曜主题');
+  assert.equal(document.documentElement.dataset.tone, 'dark');
 
   buttonByText('关闭').click();
   await wait(() => document.documentElement.dataset.ambient === 'off', '关闭环境光');

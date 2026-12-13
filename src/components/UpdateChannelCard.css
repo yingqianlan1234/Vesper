@@ -192,7 +192,7 @@
   width: 16px;
   height: 16px;
   border-radius: 50%;
-  border: 1.5px solid var(--nr-faint);
+  border: 1.5px solid var(--nr-radio-border, var(--nr-faint));
   background: transparent;
   display: inline-flex;
   align-items: center;
@@ -202,7 +202,7 @@
 }
 
 .nr-uca-card:hover:not(:disabled) .nr-uca-radio-dot {
-  border-color: var(--nr-muted);
+  border-color: var(--nr-radio-border-hover, var(--nr-muted));
 }
 
 .nr-uca-radio-core {
@@ -246,7 +246,7 @@
 }
 
 .nr-uca-card.is-selected .nr-uca-code {
-  color: var(--nr-accent);
+  color: var(--nr-accent-text, var(--nr-accent));
   border-color: var(--nr-accent-border);
   background: var(--nr-accent-soft);
 }
@@ -254,7 +254,7 @@
 .nr-uca-active-badge {
   font-size: 11px;
   font-weight: 600;
-  color: var(--nr-accent);
+  color: var(--nr-accent-text, var(--nr-accent));
   letter-spacing: 0.02em;
 }
 
@@ -294,7 +294,7 @@
 }
 
 .nr-uca-card.is-selected .nr-uca-ver-value.is-ready {
-  color: var(--nr-accent);
+  color: var(--nr-accent-text, var(--nr-accent));
 }
 
 .nr-uca-ver-value.is-loading,
@@ -327,53 +327,45 @@
   flex-shrink: 0;
 }
 
-/* 浅色晨光晶透（Crystal）主题精调 */
-:root[data-theme='crystal'] .nr-uca-card {
-  background: rgba(255, 255, 255, 0.72);
+/* 所有浅色主题统一卡片材质与圆环对比度（跟随 data-tone="light" + 语义变量） */
+:root[data-tone='light'] .nr-uca-card {
+  background: color-mix(in srgb, var(--nr-night-2) 76%, transparent);
   border-color: var(--nr-border);
 }
 
-:root[data-theme='crystal'] .nr-uca-card:hover:not(:disabled) {
-  background: rgba(255, 255, 255, 0.92);
+:root[data-tone='light'] .nr-uca-card:hover:not(:disabled) {
+  background: color-mix(in srgb, var(--nr-night-2) 94%, transparent);
   border-color: var(--nr-border-hi);
 }
 
-:root[data-theme='crystal'] .nr-uca-card.is-selected {
+:root[data-tone='light'] .nr-uca-card.is-selected {
   background:
     radial-gradient(280px 140px at 0% 50%, var(--nr-accent-soft), transparent 76%),
-    rgba(255, 255, 255, 0.94);
+    color-mix(in srgb, var(--nr-night-2) 96%, transparent);
   border-color: var(--nr-accent-border);
 }
 
-:root[data-theme='crystal'] .nr-uca-radio-dot {
-  border-color: rgba(15, 23, 42, 0.36);
-}
-
-:root[data-theme='crystal'] .nr-uca-card:hover:not(:disabled) .nr-uca-radio-dot {
-  border-color: rgba(15, 23, 42, 0.56);
-}
-
-:root[data-theme='crystal'] .nr-uca-card.is-selected .nr-uca-radio-dot {
+:root[data-tone='light'] .nr-uca-card.is-selected .nr-uca-radio-dot {
   border-color: var(--nr-accent);
 }
 
-:root[data-theme='crystal'] .nr-uca-code {
-  background: rgba(15, 23, 42, 0.04);
+:root[data-tone='light'] .nr-uca-code {
+  background: var(--nr-veil-1);
 }
 
-:root[data-theme='crystal'] .nr-uca-card.is-selected .nr-uca-code {
-  color: #9A3F0E;
-  border-color: rgba(154, 63, 14, 0.34);
+:root[data-tone='light'] .nr-uca-card.is-selected .nr-uca-code {
+  color: var(--nr-accent-text, var(--nr-accent));
+  border-color: var(--nr-accent-border);
   background: var(--nr-accent-soft);
 }
 
-:root[data-theme='crystal'] .nr-uca-active-badge,
-:root[data-theme='crystal'] .nr-uca-card.is-selected .nr-uca-ver-value.is-ready {
-  color: #9A3F0E;
+:root[data-tone='light'] .nr-uca-active-badge,
+:root[data-tone='light'] .nr-uca-card.is-selected .nr-uca-ver-value.is-ready {
+  color: var(--nr-accent-text, var(--nr-accent));
 }
 
-:root[data-theme='crystal'] .nr-uca-refresh {
-  background: rgba(255, 255, 255, 0.78);
+:root[data-tone='light'] .nr-uca-refresh {
+  background: color-mix(in srgb, var(--nr-night-2) 82%, transparent);
 }
 
 @media (max-width: 640px) {

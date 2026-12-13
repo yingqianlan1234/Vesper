@@ -141,7 +141,7 @@ export function useAccounts({
 
   const restore = async (id = activeRef.current) => {
     const token = account.current[id].next();
-    update(id, { accountBusy: true });
+    update(id, { accountBusy: true, accountIdentityVerified: false });
     try {
       const p = await getProvider(id);
       if (!p.capabilities.restoreSession) {
@@ -165,7 +165,10 @@ export function useAccounts({
       if ((old.profile?.userId || null) !== (next?.userId || null) || old.identityUnknown) {
         clearAccountContent(id);
       }
-      update(id, { profile: next || null, identityUnknown: false });
+      update(id, {
+        profile: next || null, identityUnknown: false,
+        accountIdentityVerified: Boolean(next?.userId),
+      });
       if (id === 'netease' && next?.userId) {
         void restoreSaved(
           next.userId,
@@ -201,7 +204,7 @@ export function useAccounts({
     const id = activeRef.current;
     const token = account.current[id].next();
     browse.current[id].next();
-    update(id, { accountBusy: true });
+    update(id, { accountBusy: true, accountIdentityVerified: false });
     try {
       const p = await getProvider(id);
       if (id === 'netease') {
@@ -247,7 +250,7 @@ export function useAccounts({
   const completeQqWeb = async () => {
     const id = 'qqmusic';
     const token = account.current[id].next();
-    update(id, { accountBusy: true });
+    update(id, { accountBusy: true, accountIdentityVerified: false });
     try {
       const p = await getProvider(id);
       const d = await p.loginComplete();
@@ -279,7 +282,7 @@ export function useAccounts({
       resetFm(id);
       fm.current.qqmusic.suspended = true;
     }
-    update(id, { accountBusy: true });
+    update(id, { accountBusy: true, accountIdentityVerified: false });
     try {
       const p = await getProvider(id);
       const result = await p.logout();

@@ -86,10 +86,10 @@
   --shadow-card: 0 14px 32px -10px rgba(4, 6, 12, 0.56);
 
   /* 动效节奏（事件驱动，无常驻重循环） */
-  --dur-press: 120ms;
-  --dur-ui: 220ms;
-  --dur-stage: 360ms;
-  --ease-out: cubic-bezier(0.22, 1, 0.36, 1);
+  --dur-press: 110ms;
+  --dur-ui: 190ms;
+  --dur-stage: 320ms;
+  --ease-out: cubic-bezier(0.22, 0.82, 0.32, 1);
 
   /* 层级 */
   --z-dock: 30;

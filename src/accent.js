@@ -1,6 +1,7 @@
 // 一次性离屏封面取色。只读像素，不常驻、不轮询。
 // 结果写入根节点 CSS 变量 --lw-a / --lw-on，不进 React state。
-const CACHE = new Map(); // url -> {a, on} | 'fail'
+const CACHE = new Map(); // url -> {a, on, monochrome, lyric} | 'fail'
+const pending = new Map();
 const TIMEOUT_MS = 4000;
 
 const srgbToLinear = c => (c <= 0.04045 ? c / 12.92 : Math.pow((c + 0.055) / 1.055, 2.4));
@@ -66,16 +67,61 @@ function histogram(data, minLuma) {
   }
   let best = null;
   for (const e of buckets.values()) if (!best || e.n > best.n) best = e;
-  return best ? [Math.round(best.r / best.n), Math.round(best.g / best.n), Math.round(best.b / best.n)] : null;
+  return best ? { best, buckets } : null;
 }
 
-function dominantPixel(data) {
-  return histogram(data, 55) || histogram(data, 25);
+function bucketLab({ n, r, g, b }) {
+  const rgb = [r, g, b].map(sum => srgbToLinear(Math.round(sum / n) / 255));
+  return linearToOklab(...rgb);
 }
 
-function clampToSpec(rgb) {
-  const lin = rgb.map(v => srgbToLinear(v / 255));
-  const [L, a, b] = linearToOklab(lin[0], lin[1], lin[2]);
+// Group nearby tones in the existing histogram, not in a second image pass.
+// A tiny colored logo on a monochrome cover shouldn't tint a whole line.
+function lyricPalette(buckets, total, hue, chroma) {
+  const bands = new Map();
+  let colored = 0;
+  for (const bucket of buckets.values()) {
+    const [, a, b] = bucketLab(bucket);
+    if (Math.hypot(a, b) < .045) continue;
+    colored += bucket.n;
+    const delta = (Math.atan2(b, a) * 180 / Math.PI - hue + 540) % 360 - 180;
+    if (Math.abs(delta) < 26) continue;
+    const key = Math.round(delta / 15);
+    const band = bands.get(key) || { count: 0, sum: 0 };
+    band.count += bucket.n;
+    band.sum += delta * bucket.n;
+    bands.set(key, band);
+  }
+  if (colored < total * .08 || chroma < .045) return null;
+  let second = null;
+  for (const band of bands.values()) {
+    if (band.count >= colored * .08 && (!second || band.count > second.count)) second = band;
+  }
+  // Start at the original hue. Single-color art drifts toward a related
+  // neighbor; complementary colors stay on a bounded arc.
+  const origin = (Math.round(hue) + 360) % 360;
+  const neighbor = origin <= 105 || origin >= 345 ? -48 : 48;
+  const span = second ? clamp(Math.round(second.sum / second.count), -122, 122) : neighbor;
+  return { origin, span, chroma: clamp(chroma, .075, .13) };
+}
+
+export function lyricPaletteStyle(accent) {
+  const palette = accent?.lyric;
+  return {
+    // Missing, monochrome or weak artwork keeps the original prism.
+    '--lyric-origin': palette?.origin ?? 188,
+    '--lyric-span': palette?.span ?? 168,
+    '--lyric-chroma': palette?.chroma ?? .13,
+    '--lyric-line-span': palette?.span ?? 101,
+    '--lyric-line-strength': palette ? '78%' : '45%',
+  };
+}
+
+export function accentFromPixels(data) {
+  const histogramData = histogram(data, 55) || histogram(data, 25);
+  if (!histogramData) return null;
+  const { best, buckets } = histogramData;
+  const [L, a, b] = bucketLab(best);
   const C = Math.hypot(a, b);
   // 黑白封面：低饱和 -> 用 --lw-ink 的 70%，并关闭彩色光晕
   if (C < 0.04) return { a: 'color-mix(in srgb, var(--lw-ink) 70%, transparent)', on: '#101214', monochrome: true };
@@ -83,7 +129,9 @@ function clampToSpec(rgb) {
   const C2 = clamp(C, 0.08, 0.20);
   const scale = C === 0 ? 0 : C2 / C;
   const hex = toHex(L2, a * scale, b * scale);
-  return { a: hex, on: onColorFor(hex), monochrome: false };
+  const hue = Math.atan2(b, a) * 180 / Math.PI;
+  const lyric = lyricPalette(buckets, data.length / 4, hue, C);
+  return { a: hex, on: onColorFor(hex), monochrome: false, lyric };
 }
 
 export function cachedAccent(url) {
@@ -94,7 +142,8 @@ export function cachedAccent(url) {
 export function extractAccent(url) {
   const hit = CACHE.get(url);
   if (hit) return Promise.resolve(hit === 'fail' ? null : hit);
-  return new Promise(resolve => {
+  if (pending.has(url)) return pending.get(url);
+  const request = new Promise(resolve => {
     let settled = false;
     const finish = v => {
       if (settled) return;
@@ -109,6 +158,7 @@ export function extractAccent(url) {
       img.crossOrigin = 'anonymous';
       img.decoding = 'async';
       img.onload = () => {
+        if (settled) return;
         try {
           const size = 64;
           const canvas = document.createElement('canvas');
@@ -117,8 +167,7 @@ export function extractAccent(url) {
           if (!ctx) return finish(null);
           ctx.drawImage(img, 0, 0, size, size);
           const { data } = ctx.getImageData(0, 0, size, size);
-          const dom = dominantPixel(data);
-          finish(dom ? clampToSpec(dom) : null);
+          finish(accentFromPixels(data));
         } catch {
           finish(null); // 跨域污染等
         }
@@ -128,5 +177,7 @@ export function extractAccent(url) {
     } catch {
       finish(null);
     }
-  });
+  }).finally(() => pending.delete(url));
+  pending.set(url, request);
+  return request;
 }

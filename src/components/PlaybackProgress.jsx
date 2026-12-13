@@ -1,8 +1,9 @@
 import React, { memo, useEffect, useState } from 'react';
+import { lyricIndexAt } from '../lyrics.js';
 import { time } from '../utils/format.js';
 
 // 进度更新严格收口在这个小组件内部，不触发主页面重绘。
-export const PlaybackProgress = memo(function PlaybackProgress({ audio, restored, onSeek, onSeekEnd, variant }) {
+export const PlaybackProgress = memo(function PlaybackProgress({ audio, lyrics = [], restored, onSeek, onSeekEnd, variant }) {
   const [hoverAt, setHoverAt] = useState(null);
   const [elapsed, setElapsed] = useState(0);
   const [duration, setDuration] = useState(0);
@@ -17,6 +18,7 @@ export const PlaybackProgress = memo(function PlaybackProgress({ audio, restored
       progress();
     };
     const clear = () => {
+      setHoverAt(null);
       setElapsed(0);
       setDuration(0);
     };
@@ -44,6 +46,16 @@ export const PlaybackProgress = memo(function PlaybackProgress({ audio, restored
 
   const ratio = duration ? Math.min(100, (elapsed / duration) * 100) : 0;
 
+  const previewAt = duration && hoverAt !== null ? Math.min(duration, hoverAt) : null;
+  const cue = previewAt === null ? null : lyrics[lyricIndexAt(lyrics, previewAt)]?.text?.trim();
+  const previewPointer = e => {
+    if (!duration) return;
+    const { left, width } = e.currentTarget.getBoundingClientRect();
+    // Match the range thumb's travel and one-second step.
+    const fraction = (e.clientX - left - 7) / Math.max(1, width - 14);
+    setHoverAt(Math.min(duration, Math.max(0, Math.round(fraction * duration))));
+  };
+
   return (
     <div className="progress" data-variant={variant}>
       <span className="progress-time">{duration ? time(elapsed) : '--:--'}</span>
@@ -57,26 +69,34 @@ export const PlaybackProgress = memo(function PlaybackProgress({ audio, restored
           max={duration || 0}
           value={Math.min(elapsed, duration || 0)}
           disabled={!duration}
+          onPointerDown={previewPointer}
           onPointerMove={e => {
-            if (!duration || e.pointerType === 'touch') return;
-            const { left, width } = e.currentTarget.getBoundingClientRect();
-            // The range thumb travels between its two centre points.
-            const fraction = (e.clientX - left - 7) / Math.max(1, width - 14);
-            setHoverAt(Math.min(duration, Math.max(0, Math.round(fraction * duration))));
+            // Native touch dragging reports its actual slider position via onChange.
+            if (e.pointerType !== 'touch') previewPointer(e);
           }}
           onPointerLeave={() => setHoverAt(null)}
           onPointerCancel={() => setHoverAt(null)}
-          onPointerUp={onSeekEnd}
-          onKeyUp={onSeekEnd}
+          onBlur={() => setHoverAt(null)}
+          onPointerUp={e => {
+            if (e.pointerType === 'touch') setHoverAt(null);
+            onSeekEnd?.(e);
+          }}
+          onKeyUp={e => {
+            setHoverAt(null);
+            onSeekEnd?.(e);
+          }}
           onChange={e => {
             const next = Number(e.target.value);
+            setHoverAt(next);
             onSeek(next);
             setElapsed(next);
           }}
         />
-        {duration > 0 && hoverAt !== null && (
-          <span className="nr-seek-tip" aria-hidden="true" style={{ left: `${hoverAt / duration * 100}%` }}>
-            {time(hoverAt)}
+        {previewAt !== null && (
+          <span className="nr-seek-tip" aria-hidden="true"
+            style={{ '--seek-anchor': `${previewAt / duration * 100}%` }}>
+            <span>{time(previewAt)}</span>
+            {cue && <span className="nr-seek-lyric" dir="auto">{cue}</span>}
           </span>
         )}
       </div>

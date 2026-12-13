@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { invoke } from '@tauri-apps/api/core';
-import { parseSongLyrics } from '../lyrics.js';
+import { lyricIndexAt, parseSongLyrics } from '../lyrics.js';
 import { isNeteaseCatalogListen } from '../listening.js';
 import { createLocalQueueWriter, localQueueSnapshot } from '../local-queue-snapshot.js';
 import { installMediaSession, updateMediaSession } from '../media-session.js';
@@ -73,6 +73,7 @@ export function usePlayback({
   setMixedQueue,
   setView,
   listening,
+  prepareNeteaseFirstStream,
   diagnosticsOn,
   setLastDiagnostic,
   sampleListening,
@@ -343,15 +344,7 @@ export function usePlayback({
     /interrupted by a call to pause|interrupted by a new load request/i.test(String(e?.message || ''));
 
   const syncLyric = position => {
-    const list = lyricsRef.current;
-    let lo = 0;
-    let hi = list.length;
-    while (lo < hi) {
-      const mid = Math.floor((lo + hi) / 2);
-      if (list[mid].at <= position) lo = mid + 1;
-      else hi = mid;
-    }
-    const index = lo - 1;
+    const index = lyricIndexAt(lyricsRef.current, position);
     if (index !== lyricIndexRef.current) {
       lyricIndexRef.current = index;
       lyricIndexStore.setIndex(index);
@@ -980,6 +973,13 @@ export function usePlayback({
               data => ({ data }),
               () => ({ failed: true })
             );
+      if (isNeteaseCatalogListen(targetSong, snapshot.source)) {
+        const pendingRestore = prepareNeteaseFirstStream?.(targetSong.accountId);
+        if (pendingRestore) {
+          await pendingRestore;
+          if (!valid()) return;
+        }
+      }
       const { streamUrl, trialBanner: resolvedBanner, nextTrackQuality, permit } = await resolveTrackStream(
         p,
         id,

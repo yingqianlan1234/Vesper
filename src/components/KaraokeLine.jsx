@@ -2,6 +2,9 @@ import React, { useLayoutEffect, useRef } from 'react';
 
 const covered = 'inset(0 100% 0 0)';
 const revealed = 'inset(0 0% 0 0)';
+// Read the cover's palette through inherited CSS variables so late image
+// decoding doesn't recreate the audio-clock animations or their listeners.
+const spectrumHue = progress => `calc(var(--lyric-origin, 188) + var(--lyric-span, 168) * ${progress})`;
 
 // Each overlay uses the boundaries of one sung syllable or word from the source.
 // Only currently sung tokens change on each video frame; the audio clock owns their progress.
@@ -12,11 +15,16 @@ export function KaraokeLine({ line, audio }) {
     const media = audio.current;
     if (!media || !root.current) return;
     const motion = window.matchMedia?.('(prefers-reduced-motion: reduce)');
+    const prismGlint = typeof window.CSS?.registerProperty === 'function';
+    root.current.toggleAttribute('data-prism-glint', prismGlint);
     const tracks = Array.from(root.current.querySelectorAll('.nr-sung-fill'), (element, i) => {
       const { start, end = start } = line.words[i];
       // A paused Web Animation lets WebKit reveal an already drawn layer.
       // Its timeline is sampled explicitly: media "playing" can precede audible playback.
-      const animation = element.animate?.([{ clipPath: covered }, { clipPath: revealed }], {
+      const animation = element.animate?.([
+        { clipPath: covered, '--lyric-glint-position': '0%' },
+        { clipPath: revealed, '--lyric-glint-position': '100%' },
+      ], {
         duration: 1000, fill: 'both',
       });
       animation?.pause();
@@ -30,9 +38,15 @@ export function KaraokeLine({ line, audio }) {
     let waiting = false;
     const reveal = (track, fraction) => {
       if (track.fraction === fraction) return;
+      const wasSinging = track.fraction > 0 && track.fraction < 1;
+      const isSinging = fraction > 0 && fraction < 1;
+      if (wasSinging !== isSinging) track.element.toggleAttribute('data-singing', isSinging);
       track.fraction = fraction;
       if (track.animation) track.animation.currentTime = fraction * 1000;
-      else track.element.style.clipPath = 'inset(0 ' + ((1 - fraction) * 100) + '% 0 0)';
+      else {
+        track.element.style.clipPath = 'inset(0 ' + ((1 - fraction) * 100) + '% 0 0)';
+        if (prismGlint) track.element.style.setProperty('--lyric-glint-position', (fraction * 100) + '%');
+      }
     };
     const reset = () => {
       next = 0;
@@ -81,13 +95,23 @@ export function KaraokeLine({ line, audio }) {
     };
   }, [audio, line]);
 
+  // Sample the same spectrum at adjacent word boundaries, so uneven word
+  // groups and different lyric formats don't change where the colors fall.
+  const widths = line.words.map(word => Array.from(word.text).length);
+  const width = widths.reduce((sum, length) => sum + length, 0) || 1;
+  let offset = 0;
   return (
     <span className="nr-lyric-main nr-karaoke" aria-hidden="true" ref={root}>
-      {line.words.map((word, i) => (
-        <span className="nr-sung-word" key={i} style={{ '--hue': 187 + 142 * i / Math.max(1, line.words.length - 1) }}>
-          {word.text}<span className="nr-sung-fill" data-text={word.text} />
-        </span>
-      ))}
+      {line.words.map((word, i) => {
+        const start = spectrumHue(offset / width);
+        offset += widths[i];
+        const end = spectrumHue(offset / width);
+        return (
+          <span className="nr-sung-word" key={i} style={{ '--lyric-hue-start': start, '--lyric-hue-end': end }}>
+            {word.text}<span className="nr-sung-fill" data-text={word.text} />
+          </span>
+        );
+      })}
     </span>
   );
 }

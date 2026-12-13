@@ -798,7 +798,7 @@ export const SettingsPage = memo(function SettingsPage({
                     <div className="nr-settings-field">
                       <span className="nr-more-label">网易云播放记录同步（实验）</span>
                       <p className="nr-settings-note">
-                        仅向当前网易云账号发送确实听过的在线歌曲和有效秒数。听满 30 秒后，在切歌或播完时尝试同步。重启默认关闭，不补历史，也不保证计入官方时长或年报。
+                        仅向当前网易云账号发送确实听过的在线歌曲和有效秒数。听满 30 秒后，在切歌或播完时尝试同步。默认关闭；开关按账号记在本机。不补历史，也不保证计入官方时长或年报。
                       </p>
                       <button
                         type="button"
@@ -808,7 +808,7 @@ export const SettingsPage = memo(function SettingsPage({
                         disabled={!neteaseListening.signedIn || neteaseListening.busy}
                         onClick={() => void neteaseListening.setEnabled(!neteaseListening.enabled)}
                       >
-                        {neteaseListening.enabled ? '本次已开启' : '本次关闭'}
+                        {neteaseListening.enabled ? '已开启' : '已关闭'}
                       </button>
                       {!neteaseListening.signedIn && <p className="nr-settings-note">登录网易云后可用。</p>}
                       {neteaseListening.message && (

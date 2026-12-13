@@ -145,7 +145,6 @@ export const SongList = memo(function SongList({
                 : isPlayingRow ? ' is-selected' : isPickedRow ? ' is-picked' : '') +
               (hasRowActions ? ' has-actions' : '')
             }
-            style={i < 12 ? { '--nr-row': i } : undefined}
             key={`${s.provider || activeProvider}-${s.id}-${i}`}
           >
             <button

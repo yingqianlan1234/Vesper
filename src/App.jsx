@@ -279,6 +279,7 @@ export function App({
     setMixedQueue,
     setView,
     listening,
+    prepareNeteaseFirstStream: neteaseListening?.prepareFirstStream,
     diagnosticsOn,
     setLastDiagnostic,
     sampleListening,
@@ -1858,7 +1859,6 @@ export function App({
             />
           }
           play={play}
-          skipTrack={skipTrack}
           trackQuality={trackQuality}
           neteaseSignedIn={neteaseSignedIn}
           canLike={!!capabilities.netease.likeTrack}
@@ -1887,6 +1887,7 @@ export function App({
         pending={!!pendingPlay.current}
         activeProvider={activeProvider}
         audio={audio}
+        lyrics={lyrics}
         restoredProgress={restoredProgress}
         onToggleStage={() => {
           setShowNowDetails(false);

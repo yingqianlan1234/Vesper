@@ -129,14 +129,11 @@ export const PlayButton = memo(function PlayButton({ playing, buffering, pending
       data-buffering={buffering || pending ? 'true' : 'false'}
     >
       <svg className="nr-play-glyph" viewBox="0 0 24 24" aria-hidden="true" focusable="false">
-        {state === 'pause' ? (
-          <>
-            <rect x="6.8" y="5.6" width="3.6" height="12.8" rx="1.6" />
-            <rect x="13.6" y="5.6" width="3.6" height="12.8" rx="1.6" />
-          </>
-        ) : (
-          <path d="M8.5 5.8a1.3 1.3 0 0 1 2-.1l8.4 5.4a1.3 1.3 0 0 1 0 2.2l-8.4 5.4a1.3 1.3 0 0 1-2-1.1V5.8Z" />
-        )}
+        <path className="nr-play-triangle" d="M6 5.6c0-1.4 1.4-2.2 2.6-1.5l10.5 6.4q1.8 1.5 0 3L8.6 19.9C7.4 20.6 6 19.8 6 18.4Z" />
+        <g className="nr-pause-bars">
+          <rect x="5.5" y="4.5" width="4.6" height="15" rx="1.8" />
+          <rect x="13.9" y="4.5" width="4.6" height="15" rx="1.8" />
+        </g>
       </svg>
     </button>
   );

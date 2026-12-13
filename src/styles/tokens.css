@@ -69,7 +69,7 @@
   /* 字体体系（利落现代 + 唱片衬线 + 等宽数字） */
   --font-serif: 'Noto Serif SC', 'STZhongsong', 'Songti SC', serif;
   --font-sans: 'MiSans', 'Noto Sans SC', 'Microsoft YaHei UI', system-ui, sans-serif;
-  --font-mono: 'Cascadia Mono', 'IBM Plex Mono', Consolas, monospace;
+  --font-mono: 'Vesper Plex', 'Cascadia Mono', 'IBM Plex Mono', Consolas, monospace;
 
   /* 圆润触感圆角 */
   --r-pill: 999px;

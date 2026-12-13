@@ -52,7 +52,7 @@ export const RadioStage = memo(function RadioStage({
   const songKey = song ? `${song.provider}:${song.id}` : 'empty';
 
   // 根据前后曲目切换索引推导过渡方向，不重挂载外层播控按钮以免丢失焦点
-  const prevTrackRef = useRef({ songKey, index: curIdx });
+  const prevTrackRef = useRef({ songKey, index: curIdx, headingDir: 'same' });
   let dir = 'same';
   if (prevTrackRef.current.songKey !== songKey) {
     if (prevTrackRef.current.index >= 0 && curIdx >= 0 && curIdx < prevTrackRef.current.index) {
@@ -61,9 +61,11 @@ export const RadioStage = memo(function RadioStage({
       dir = 'next';
     }
   }
-  useEffect(() => {
-    prevTrackRef.current = { songKey, index: curIdx };
-  }, [songKey, curIdx]);
+  // 播放状态异步更新不应在标题入场过渡中途撤掉方向类。
+  const headingDir = dir === 'same' ? prevTrackRef.current.headingDir : dir;
+  useLayoutEffect(() => {
+    prevTrackRef.current = { songKey, index: curIdx, headingDir };
+  }, [songKey, curIdx, headingDir]);
 
   const prev2 = curIdx >= 2 ? tracks[curIdx - 2] : null;
   const prev1 = curIdx >= 1 ? tracks[curIdx - 1] : null;
@@ -697,16 +699,23 @@ export const RadioStage = memo(function RadioStage({
               )}
             </span>
             {tracks.length > 0 && curIdx >= 0 && (
-              <span className="nr-wave-pos">
-                {String(curIdx + 1).padStart(2, '0')} / {String(tracks.length).padStart(2, '0')}
-              </span>
+              <>
+                <span
+                  aria-hidden="true"
+                  className="nr-tuning-scale"
+                  style={{ '--nr-position': tracks.length === 1 ? 0.5 : curIdx / (tracks.length - 1) }}
+                />
+                <span className="nr-wave-pos">
+                  <b>{String(curIdx + 1).padStart(2, '0')}</b> / {String(tracks.length).padStart(2, '0')}
+                </span>
+              </>
             )}
           </div>
 
           <div className="lw-stage-info nr-stage-info">
-            <div key={songKey} className="nr-stage-heading" data-dir={dir}>
+            <div key={songKey} className="nr-stage-heading" data-dir={headingDir}>
               <div className="nr-stage-title-row">
-                <h1>{song?.name || (waitingFmProvider ? '私人 FM' : '从一首歌开始')}</h1>
+                <h1 title={song?.name}>{song?.name || (waitingFmProvider ? '私人 FM' : '从一首歌开始')}</h1>
                 {song && ((showNeteaseActions && (canLike || canTrashFm)) || canCollect) && (
                   <div className="nr-stage-actions">
                     {showNeteaseActions && canLike && (
@@ -748,7 +757,7 @@ export const RadioStage = memo(function RadioStage({
                   </div>
                 )}
               </div>
-              <p>
+              <p title={song ? [artist(song), albumName].filter(Boolean).join(' · ') : undefined}>
                 {song
                   ? [artist(song), albumName].filter(Boolean).join(' · ')
                   : waitingFmProvider
@@ -776,8 +785,9 @@ export const RadioStage = memo(function RadioStage({
       {waveSlice.length > 0 && (
         <div className="nr-upnext-strip" aria-label="当前波段曲目">
           <div className="nr-strip-label">
-            <span>当前波段 · {playingQueue?.type === 'fm' ? '私人 FM 推荐流' : '播放队列'}</span>
-            <span>点击任意卡片直接切歌</span>
+            <Icon name="radio" className="nr-icon is-sm" />
+            <span>{playingQueue?.type === 'fm' ? '私人 FM' : '当前波段'}</span>
+            <span className="nr-strip-count">{start + 1}–{start + waveSlice.length} / {tracks.length}</span>
           </div>
           <div className="nr-strip-viewport">
             {exitingPills.length > 0 && (
@@ -817,7 +827,10 @@ export const RadioStage = memo(function RadioStage({
                   aria-current={isCurrent ? 'true' : undefined}
                   onClick={() => play(track, { ...playingQueue, index })}
                 >
-                  <SongArtwork song={track} size={80} className="nr-next-thumb" />
+                  <span className="nr-strip-art">
+                    <SongArtwork song={track} size={80} className="nr-next-thumb" />
+                    {isCurrent && <span className="nr-eq-bars" aria-hidden="true"><i /><i /><i /></span>}
+                  </span>
                   <span className="nr-next-txt">
                     <b title={track.name}>{track.name}</b>
                     <small title={artist(track)}>{artist(track)}</small>

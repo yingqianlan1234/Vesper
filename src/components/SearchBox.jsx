@@ -3,9 +3,9 @@ import { Icon } from './Icons.jsx';
 import { splitHighlightParts } from '../search-suggest.js';
 
 const KIND_ICON = {
-  song: 'lyrics',
-  artist: 'compass',
-  album: 'collection',
+  song: 'song',
+  artist: 'artist',
+  album: 'album',
   playlist: 'queue',
   history: 'history',
 };

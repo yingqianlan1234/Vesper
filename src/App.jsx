@@ -12,6 +12,8 @@ import { PlaylistCover, InlineNotice } from './components/Artwork.jsx';
 import { PlaylistStorageNotice } from './components/PlaylistStorageNotice.jsx';
 import { Icon } from './components/Icons.jsx';
 import { AppHeader } from './components/AppHeader.jsx';
+import { MomentsDialog } from './components/MomentsDialog.jsx';
+import { momentFor, momentTarget } from './moments.js';
 import { LibraryBar } from './components/LibraryBar.jsx';
 import {
   SongList,
@@ -245,6 +247,11 @@ export function App({
     restoreQq,
     play,
     advanceQueue,
+    stopAfter,
+    stopPlan,
+    insertTrack,
+    returnFromInterlude,
+    pauseForSleep,
     cancelQueueAdvance,
     skipNotice,
     cancelPlaylistFill,
@@ -298,7 +305,7 @@ export function App({
     sleepMode,
     setSleepMode,
     sleepRef,
-    selectSleepMode,
+    selectSleepMode: selectTimer,
     audioPrefs,
     audioPrefsRef,
     audioOutputSupported,
@@ -312,17 +319,16 @@ export function App({
     stopSmoothFade,
     triggerSmoothFade,
     themePrefs,
-    ambientLayerRef,
     handleChangeTheme,
     handleChangeAmbient,
     currentAccentRef,
   } = useThemeAndAudioPrefs({
+    onSleepElapsed: pauseForSleep,
     audio,
     settings,
     song,
     songRef,
     activeRef,
-    playing,
     canLocalCover,
     local,
     update,
@@ -610,6 +616,7 @@ export function App({
     logout,
   } = useAccounts({
     getProvider,
+    qqWorkspace: workspaces.qqmusic,
     qqSaved,
     setFmStageProvider,
     capabilities,
@@ -642,7 +649,14 @@ export function App({
     },
   });
 
+  const selectSleepMode = mode => {
+    stopAfter(null);
+    selectTimer(mode);
+  };
+
   playbackDepsRef.current = {
+    selectSleepMode: selectTimer,
+    sleepRef,
     stopSmoothFade,
     triggerSmoothFade,
     audioPrefsRef,
@@ -686,15 +700,22 @@ export function App({
       void initLocalLibrary();
       return;
     }
-    if (workRef.current[id].identityUnknown && !workRef.current[id].accountBusy) restore(id);
+    const workspace = workRef.current[id];
+    if (workspace.identityUnknown && !workspace.accountBusy && !workspace.qqIssue) restore(id);
   };
 
   const hasCloseDialog = Boolean(closeDialog);
   const hasUpdaterDialog = Boolean(showUpdaterDialog);
   const hasPickerTrack = Boolean(pickerTrack);
   const hasQr = Boolean(qr);
+  const [moments, setMoments] = useState(null);
+  const openMoments = (at = restoredProgress?.position ?? audio.current?.currentTime) => {
+    // Snapshot the instant before the user spends time typing a note.
+    setMoments({ draft: trackQuality?.isTrial || pendingPlay.current ? null : momentFor(song, at) });
+  };
   const searchOverlayBlocking = Boolean(
     hasCloseDialog ||
+      moments ||
       confirmClear ||
       showQueue ||
       showShortcuts ||
@@ -746,7 +767,7 @@ export function App({
                 ? '.qr-dialog'
                 : qqWebOpen
                   ? '.qq-auth-dialog'
-                  : null;
+                  : moments ? '.nr-moments' : null;
     if (!selector) return;
     const previous = document.activeElement;
     const box = document.querySelector(selector);
@@ -787,6 +808,7 @@ export function App({
     hasPickerTrack,
     hasQr,
     qqWebOpen,
+    moments,
   ]);
 
   // 全局键盘快捷键（保留原优先级与顺序）
@@ -819,6 +841,9 @@ export function App({
         } else if (qqWebOpen) {
           void cancelQqWeb();
           e.preventDefault();
+        } else if (moments) {
+          setMoments(null);
+          e.preventDefault();
         } else if (confirmRecent) {
           setConfirmRecent(false);
           e.preventDefault();
@@ -838,6 +863,7 @@ export function App({
         }
         return;
       }
+      if (moments) return;
       const target = e.target;
       const editable = !!(
         target?.closest?.('input,textarea,select,[contenteditable]:not([contenteditable="false"])') ||
@@ -853,7 +879,7 @@ export function App({
       }
       if (editable || e.altKey || e.metaKey) return;
       if (!e.ctrlKey && e.code === 'Space') {
-        if (target?.closest?.('.nr-batch-start, .nr-batch-toolbar button, .nr-current-trigger')) return;
+        if (target?.closest?.('.nr-batch-start, .nr-batch-toolbar button, .nr-current-trigger, .nr-moments-trigger')) return;
         if (e.repeat) {
           e.preventDefault();
           return;
@@ -969,6 +995,21 @@ export function App({
     : 0);
 
   const playingQueue = mixedQueue || (song ? workspaces[song.provider]?.queue : ws.queue);
+  const replayMoment = async pin => {
+    if (pendingPlay.current) return false;
+    const target = momentTarget(pin, workRef.current, playingQueue);
+    if (!target) return false;
+    const { song: track, queue, startAt } = target;
+    const a = audio.current;
+    if (song?.provider === track.provider && song.id === track.id && (song.mediaMid || null) === (track.mediaMid || null) &&
+        song.accountId === track.accountId && !restoredProgress && a?.getAttribute('src')) {
+      if (trackQuality?.isTrial || startAt >= a.duration) return false;
+      seekTo(startAt);
+      if (a.paused) togglePlayback();
+      return true;
+    }
+    return (await play(track, queue, { startAt })) === true;
+  };
   const discover = capabilities[activeProvider]?.getRecommendations &&
     !(activeProvider === 'qqmusic' && platformFlavor.qqmusic === 'mock')
     ? recommendationCapabilities?.[activeProvider] : null;
@@ -1060,6 +1101,9 @@ export function App({
     );
   };
 
+  const interlude = mixedQueue?.type === 'interlude' ? mixedQueue : null;
+  const onInsert = song && playingQueue && playingQueue.type !== 'fm' && playingQueue.source !== 'fm' &&
+    !stopPlan && !interlude && !trackQuality?.isTrial && sleepMode === 'off' ? insertTrack : null;
   const sleepLabel =
     sleepMode === 'off' ? '' : sleepMode === 'track' ? '播完本首' : `${sleepMode}分`;
 
@@ -1079,7 +1123,7 @@ export function App({
       data-playing={playing ? 'true' : 'false'}
       style={{ '--lw-accent': accentFor(song) }}
     >
-      <div className="nr-ambient-layer" ref={ambientLayerRef} aria-hidden="true">
+      <div className="nr-ambient-layer" aria-hidden="true">
         <span className="nr-ambient-grid" />
         <div className="nr-ambient-orbs">
           <span className="nr-orb is-tide" />
@@ -1098,6 +1142,7 @@ export function App({
         }}
       />
       <AppHeader
+        onMoments={() => openMoments()}
         capabilities={capabilities}
         platformFlavor={platformFlavor}
         canLocalLibrary={canLocalLibrary}
@@ -1127,6 +1172,7 @@ export function App({
         onClearHistory={() => clearProviderSearchHistory(activeProvider)}
         profile={profile}
         identityUnknown={identityUnknown}
+        qqIssue={ws.qqIssue}
         accountBusy={accountBusy}
         restore={restore}
         login={login}
@@ -1174,7 +1220,7 @@ export function App({
         openRecent={openRecent}
         recommend={recommend}
         recommendationCapabilities={discover}
-        lists={lists}
+        lists={ws.qqIssue && identityUnknown ? [] : lists}
         openList={openList}
         listStatus={listStatus}
         ws={ws}
@@ -1220,7 +1266,7 @@ export function App({
             ws={ws}
             mixedQueue={mixedQueue}
             lyrics={lyrics}
-            lyricIndexStore={lyricIndexStore}
+            lyricIndexStore={showNowDetails ? lyricIndexStore : null}
             lyricStatus={lyricStatus}
             showLyrics={view === 'stage'}
             setShowLyrics={next => setView(next ? 'stage' : 'library')}
@@ -1374,6 +1420,7 @@ export function App({
                     playing={playing}
                     buffering={buffering}
                     play={t => playCustomTrack(t, customFilteredSongs)}
+                    onInsert={onInsert}
                     setSelectedTrack={setSelectedTrack}
                     neteaseSignedIn={neteaseSignedIn}
                     canLike={false}
@@ -1583,6 +1630,7 @@ export function App({
                 playing={playing}
                 buffering={buffering}
                 play={s => play(s, undefined, { autoOpenStage: true })}
+                onInsert={onInsert}
                 setSelectedTrack={setSelectedTrack}
                 neteaseSignedIn={neteaseSignedIn}
                 canLike={!!capabilities.netease.likeTrack}
@@ -1895,6 +1943,7 @@ export function App({
               indexStore={lyricIndexStore}
               status={lyricStatus}
               onSeek={at => seekTo(at, { commit: true })}
+              onMoment={openMoments}
             />
           }
           play={play}
@@ -1918,6 +1967,10 @@ export function App({
 
       <div className="nr-dock-transition-surface" ref={surfaceRef} aria-hidden="true" />
       <FloatingDock
+        stopPlan={stopPlan}
+        cancelStop={() => stopAfter(null)}
+        interlude={interlude}
+        onReturn={() => returnFromInterlude()}
         skipNotice={skipNotice}
         view={view}
         song={song}
@@ -1936,7 +1989,7 @@ export function App({
         onSeek={value => seekTo(value, { commit: false })}
         skipTrack={skipTrack}
         togglePlayback={togglePlayback}
-        mode={mode}
+        mode={stopPlan ? 'sequential' : mode}
         onCycleMode={cycleMode}
         muted={muted}
         volume={volume}
@@ -2085,7 +2138,8 @@ export function App({
           if (diagnosticsOn.current) setLastDiagnostic(listening.current.diagnosticSnapshot());
           setPlaying(false);
           if (sleepRef.current.mode === 'track') {
-            playWantedRef.current = false;
+            pauseForSleep();
+            if (mixedQueueRef.current?.returnTo) void returnFromInterlude(true);
             sleepRef.current.mode = 'off';
             setSleepMode('off');
             const curProvider = songRef.current?.provider || activeRef.current;
@@ -2135,6 +2189,9 @@ export function App({
       />
 
       <QueueDrawer
+        stopPlan={stopPlan}
+        stopAfter={stopAfter}
+        onReturn={() => returnFromInterlude()}
         showQueue={showQueue}
         setShowQueue={setShowQueue}
         confirmClear={confirmClear}
@@ -2153,6 +2210,10 @@ export function App({
         reorderMixedQueue={reorderMixedQueue}
       />
 
+      {moments && (
+        <MomentsDialog draft={moments.draft} workspaces={workspaces}
+          onClose={() => setMoments(active => active === moments ? null : active)} onReplay={replayMoment} />
+      )}
       <QqAuthDialog
         open={qqWebOpen}
         busy={workspaces.qqmusic.accountBusy}

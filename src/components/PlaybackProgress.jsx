@@ -11,17 +11,30 @@ export const PlaybackProgress = memo(function PlaybackProgress({ audio, lyrics =
   useEffect(() => {
     const a = audio.current;
     if (!a) return;
-    const progress = () => setElapsed(Math.floor(Number.isFinite(a.currentTime) ? a.currentTime : 0));
+    const readPosition = () => setElapsed(Math.floor(Number.isFinite(a.currentTime) ? a.currentTime : 0));
+    let deferred = false;
+    const progress = () => {
+      deferred = document.visibilityState === 'hidden';
+      if (!deferred) readPosition();
+    };
+    const syncVisible = () => {
+      // Hidden WebViews may omit timeupdate. Preserve a paused restore unless
+      // the media clock actually emitted an update or seek while hidden.
+      if (document.visibilityState !== 'hidden' && (deferred || !a.paused)) progress();
+    };
     const metadata = () => {
       setHoverAt(null);
       setDuration(Number.isFinite(a.duration) ? a.duration : 0);
-      progress();
+      deferred = false;
+      readPosition();
     };
     const clear = () => {
+      deferred = false;
       setHoverAt(null);
       setElapsed(0);
       setDuration(0);
     };
+    document.addEventListener('visibilitychange', syncVisible);
     a.addEventListener('timeupdate', progress);
     a.addEventListener('seeked', progress);
     a.addEventListener('loadedmetadata', metadata);
@@ -29,6 +42,7 @@ export const PlaybackProgress = memo(function PlaybackProgress({ audio, lyrics =
     a.addEventListener('emptied', clear);
     metadata();
     return () => {
+      document.removeEventListener('visibilitychange', syncVisible);
       a.removeEventListener('timeupdate', progress);
       a.removeEventListener('seeked', progress);
       a.removeEventListener('loadedmetadata', metadata);

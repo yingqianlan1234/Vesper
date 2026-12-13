@@ -1,11 +1,41 @@
-import React, { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
+import React, { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { useVisibleLyricIndex } from '../hooks/useVisibleLyricIndex.js';
 import { useStageMotion } from '../hooks/useStageMotion.js';
 import { KaraokeLine } from './KaraokeLine.jsx';
 import { Icon } from './Icons.jsx';
 
-const noopSubscribe = () => () => {};
-const fallbackSnapshot = () => -1;
 const rowShift = row => parseFloat(window.getComputedStyle(row).translate?.split(' ')[1]) || 0;
+
+function lyricButton(line, i, actions, canMark, { activeIndex = -1, audio, showTrans, showRomaji } = {}) {
+  const distance = Math.abs(i - activeIndex);
+  const current = i === activeIndex;
+  const karaoke = current && audio && line.words?.length > 0;
+  return (
+    <button
+      key={i}
+      type="button"
+      className={'lyric-line' + (current ? ' current-line' : '')}
+      aria-current={current ? 'true' : undefined}
+      aria-label={karaoke
+        ? [line.text, showRomaji && line.romaji, showTrans && line.translation].filter(Boolean).join('，')
+        : undefined}
+      data-depth={activeIndex < 0 ? 3 : Math.min(3, distance)}
+      data-moment-row={canMark ? i : undefined}
+      title={canMark ? '点击跳转 · 右键收藏这一句' : undefined}
+      onClick={() => actions.current.onSeek(line.at)}
+    >
+      {karaoke
+        ? <KaraokeLine line={line} audio={audio} />
+        : <span className="nr-lyric-main">{line.text}</span>}
+      {showRomaji && line.romaji && distance <= 2 && (
+        <small className="nr-lyric-romaji">{line.romaji}</small>
+      )}
+      {showTrans && line.translation && distance <= 1 && (
+        <small className="lw-lyric-translation">{line.translation}</small>
+      )}
+    </button>
+  );
+}
 
 export const LyricPanel = memo(function LyricPanel({
   lyrics,
@@ -15,28 +45,39 @@ export const LyricPanel = memo(function LyricPanel({
   status,
   onClose,
   onSeek,
+  onMoment,
   stage,
   embedded = false,
   transitioning = false,
 }) {
-  const storeIndex = useSyncExternalStore(
-    indexStore ? indexStore.subscribe : noopSubscribe,
-    indexStore ? indexStore.getSnapshot : fallbackSnapshot
-  );
+  const storeIndex = useVisibleLyricIndex(indexStore);
   const activeIndex = indexStore ? storeIndex : index;
   const motion = useStageMotion();
   const box = useRef(null);
   const heldPointer = useRef(null);
   const timer = useRef(null);
-  const rowAnimations = useRef([]);
+  const rowAnimations = useRef(new Map());
   const rowOffsets = useRef(new Map());
   const stopRowMotion = () => {
-    for (const animation of rowAnimations.current) animation.cancel();
-    rowAnimations.current = [];
+    for (const animation of rowAnimations.current.values()) animation.cancel();
+    rowAnimations.current.clear();
   };
   const [following, setFollowing] = useState(true);
   const [showTrans, setShowTrans] = useState(true);
   const [showRomaji, setShowRomaji] = useState(false);
+
+  // A cue only changes the active row and two neighbors on either side.
+  // Keep every other button (including tab order and seek targets) in place.
+  const actions = useRef({ onSeek });
+  useLayoutEffect(() => { actions.current = { onSeek }; }, [onSeek]);
+  const canMark = Boolean(onMoment);
+  const plainRows = useMemo(() =>
+    lyrics.map((line, i) => lyricButton(line, i, actions, canMark)), [lyrics, canMark]);
+  const rows = plainRows.slice();
+  const focus = { activeIndex, audio, showTrans, showRomaji };
+  for (let i = Math.max(0, activeIndex - 2); i <= Math.min(lyrics.length - 1, activeIndex + 2); i++) {
+    rows[i] = lyricButton(lyrics[i], i, actions, canMark, focus);
+  }
 
   const [hasTranslation, hasRomaji] = useMemo(
     () => [lyrics.some(line => !!line.translation), lyrics.some(line => !!line.romaji)],
@@ -57,7 +98,7 @@ export const LyricPanel = memo(function LyricPanel({
     const container = box.current;
     // FLIP has already scrolled the container to its destination. Carry the
     // unfinished visual offset into scrollTop before the user takes over.
-    if (container && rowAnimations.current.length) {
+    if (container && rowAnimations.current.size) {
       const current = container.querySelector('[aria-current="true"]');
       const top = container.scrollTop - (current ? rowShift(current) : 0);
       stopRowMotion();
@@ -141,8 +182,13 @@ export const LyricPanel = memo(function LyricPanel({
       offsets.set(row, top);
       if (!snap && row.animate) {
         // Retarget from the visible position, including any unfinished previous transition.
-        const shift = rowAnimations.current.length ? rowShift(row) : 0;
+        const previous = rowAnimations.current.get(row);
+        const shift = previous && previous.playState !== 'finished' ? rowShift(row) : 0;
         const distance = (rowOffsets.current.get(row) ?? top) - top + delta + shift;
+        // No need for a Web Animation if the whole path is outside the clip.
+        const end = top - target;
+        if (Math.min(end, end + distance) > container.clientHeight ||
+            Math.max(end, end + distance) + row.offsetHeight < 0) continue;
         moves.push({ row, distance });
       }
     }
@@ -157,7 +203,7 @@ export const LyricPanel = memo(function LyricPanel({
     const duration = Math.abs(delta) > 110 ? 300 : 240;
     for (const { row, distance } of moves) {
       if (Math.abs(distance) < 1) continue;
-      rowAnimations.current.push(row.animate([
+      rowAnimations.current.set(row, row.animate([
         { translate: '0 ' + distance + 'px' }, { translate: '0 0px' },
       ], { duration, easing: 'cubic-bezier(.24, .78, .28, 1)' }));
     }
@@ -225,6 +271,14 @@ export const LyricPanel = memo(function LyricPanel({
         onScroll={following ? undefined : resumeAfterIdle}
         onTouchStart={suspend}
         onPointerDown={suspend}
+        onContextMenu={canMark ? e => {
+          const row = e.target.closest?.('button[data-moment-row]');
+          const at = row && lyrics[Number(row.dataset.momentRow)]?.at;
+          if (!Number.isFinite(at)) return;
+          e.preventDefault();
+          row.focus({ preventScroll: true });
+          onMoment(at);
+        } : undefined}
         onKeyDown={e => {
           if (['ArrowUp', 'ArrowDown', 'PageUp', 'PageDown', 'Home', 'End'].includes(e.key)) {
             suspend();
@@ -234,29 +288,7 @@ export const LyricPanel = memo(function LyricPanel({
         aria-label="歌词列表"
       >
         {lyrics.length ? (
-          lyrics.map((l, i) => (
-            <button
-              key={i}
-              type="button"
-              className={'lyric-line' + (i === activeIndex ? ' current-line' : '')}
-              aria-current={i === activeIndex ? 'true' : undefined}
-              aria-label={i === activeIndex && audio && l.words?.length
-                ? [l.text, showRomaji && l.romaji, showTrans && l.translation].filter(Boolean).join('，')
-                : undefined}
-              data-depth={activeIndex < 0 ? 3 : Math.min(3, Math.abs(i - activeIndex))}
-              onClick={() => onSeek(l.at)}
-            >
-              {i === activeIndex && audio && l.words?.length > 0
-                ? <KaraokeLine line={l} audio={audio} />
-                : <span className="nr-lyric-main">{l.text}</span>}
-              {showRomaji && l.romaji && Math.abs(i - activeIndex) <= 2 && (
-                <small className="nr-lyric-romaji">{l.romaji}</small>
-              )}
-              {showTrans && l.translation && Math.abs(i - activeIndex) <= 1 && (
-                <small className="lw-lyric-translation">{l.translation}</small>
-              )}
-            </button>
-          ))
+          rows
         ) : (
           <div className="lw-lyric-state" role={status === 'error' ? 'alert' : 'status'}>
             <strong>

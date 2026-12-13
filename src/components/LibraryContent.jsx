@@ -1,12 +1,10 @@
-import React, { memo, useMemo, useSyncExternalStore } from 'react';
+import React, { memo, useMemo } from 'react';
+import { useVisibleLyricIndex } from '../hooks/useVisibleLyricIndex.js';
 import { artist, album, time, lyricalLines } from '../utils/format.js';
 import { PlaylistCover, SongArtwork, SourceTag, InlineNotice } from './Artwork.jsx';
 import { Icon } from './Icons.jsx';
 import { SearchBox } from './SearchBox.jsx';
 import { customTrackKey } from '../custom-playlists.js';
-
-const noopSubscribe = () => () => {};
-const fallbackLyricSnapshot = () => -1;
 
 const SEARCH_TYPES = [
   { id: 1, label: '单曲' },
@@ -100,6 +98,7 @@ export const SongList = memo(function SongList({
   playing,
   buffering,
   play,
+  onInsert,
   setSelectedTrack,
   neteaseSignedIn,
   canLike,
@@ -227,6 +226,17 @@ export const SongList = memo(function SongList({
             </button>
             {hasRowActions && (
               <div className="nr-row-actions">
+                {onInsert && !isPlayingRow && !s.unavailable && (
+                  <button
+                    type="button"
+                    className="nr-row-act nr-interlude-btn"
+                    aria-label={`临时插播 ${s.name}`}
+                    title="临时插播一首，播完回到原进度"
+                    onClick={() => onInsert(s)}
+                  >
+                    <Icon name="interlude" className="nr-icon is-xs" />
+                  </button>
+                )}
                 {hasNeteaseRowBtn && canLike && (
                   <button
                     type="button"
@@ -591,17 +601,14 @@ export const NowPanel = memo(function NowPanel({
   qqDiagnostic,
   toggleQqDiagnostic,
 }) {
-  const storeIndex = useSyncExternalStore(
-    lyricIndexStore ? lyricIndexStore.subscribe : noopSubscribe,
-    lyricIndexStore ? lyricIndexStore.getSnapshot : fallbackLyricSnapshot
-  );
+  const storeIndex = useVisibleLyricIndex(lyricIndexStore);
   const lwLyrics = useMemo(() => lyricalLines(lyrics), [lyrics]);
   const previewLines = (() => {
-    if (!lyricIndexStore || !Array.isArray(lyrics)) {
+    if (!Array.isArray(lyrics)) {
       return Array.isArray(lwPreview) ? lwPreview : [];
     }
     const line = lyrics[storeIndex];
-    const lwCur = lwLyrics.findIndex(l => line && l.at >= line.at);
+    const lwCur = line ? lwLyrics.findIndex(l => l.at >= line.at) : -1;
     return lwCur >= 0 ? lwLyrics.slice(lwCur, lwCur + 2) : lwLyrics.slice(0, 2);
   })();
   return (

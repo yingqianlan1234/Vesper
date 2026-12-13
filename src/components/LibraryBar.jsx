@@ -271,7 +271,7 @@ export const LibraryBar = memo(function LibraryBar({
                   </button>
                 ))}
 
-                {!profile && (
+                {!profile && !ws?.qqIssue && (
                   <span className="side-note">
                     {activeProvider === 'qqmusic'
                       ? platformFlavor.qqmusic === 'mock'
@@ -285,7 +285,7 @@ export const LibraryBar = memo(function LibraryBar({
                     {listStatus}
                   </span>
                 )}
-                {activeProvider === 'qqmusic' && profile && platformFlavor.qqmusic !== 'mock' && (
+                {activeProvider === 'qqmusic' && profile && !identityUnknown && platformFlavor.qqmusic !== 'mock' && (
                   <button
                     type="button"
                     className="nr-soft-btn"

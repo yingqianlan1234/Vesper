@@ -23,6 +23,7 @@ export const AppHeader = memo(function AppHeader({
   isListLoading,
   view,
   libraryVisible = view === 'library',
+  onMoments,
   setView,
   activeProvider,
   switchProvider,
@@ -46,6 +47,7 @@ export const AppHeader = memo(function AppHeader({
   onClearHistory,
   profile,
   identityUnknown,
+  qqIssue,
   accountBusy,
   restore,
   login,
@@ -54,7 +56,7 @@ export const AppHeader = memo(function AppHeader({
   updateAttention = false,
   updateHint = '',
 }) {
-  const accountName = identityUnknown ? '身份未知' : profile?.nickname || '';
+  const accountName = qqIssue ? '暂未验证' : identityUnknown ? '身份未知' : profile?.nickname || '';
   const refreshText = identityUnknown ? '刷新账号' : (accountName || '账号') + ' · 刷新';
   const signedIn = !!(profile || identityUnknown);
 
@@ -216,6 +218,11 @@ export const AppHeader = memo(function AppHeader({
           </div>
         </div>
 
+        <button type="button" className="nr-soft-btn nr-moments-trigger"
+          onClick={onMoments} aria-haspopup="dialog" aria-label="我的片刻" title="我的片刻 · 标记当前进度">
+          <Icon name="moment" className="nr-icon is-sm" />
+          {libraryVisible && <span>我的片刻</span>}
+        </button>
         {!libraryVisible && (
           <button
             type="button"
@@ -263,9 +270,15 @@ export const AppHeader = memo(function AppHeader({
             {(activeProvider === 'netease' || capabilities[activeProvider].login) &&
               (signedIn ? (
                 <>
-                  <span className="account-name" title={accountName}>
-                    {accountName}
-                  </span>
+                  {qqIssue?.offerLogin ? (
+                    <button type="button" className="account is-login" disabled={accountBusy} onClick={login}>
+                      重新授权
+                    </button>
+                  ) : (
+                    <span className="account-name" title={accountName}>
+                      {accountName}
+                    </span>
+                  )}
                   <button
                     type="button"
                     className="account-refresh"

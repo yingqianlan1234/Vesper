@@ -31,6 +31,38 @@ try{const built=await build({configFile:false,logLevel:'error',plugins:[react(),
  a.dispatchEvent(new Event('seeked'));
  assert.deepEqual(fills(), ['inset(0 100% 0 0)', 'inset(0 100% 0 0)'], '回拖到起唱之前应复位');
  assert.equal(document.querySelector('.current-line [data-singing]'), null, '回拖要清掉当前唱词强调');
+ const setHidden = hidden => {
+   Object.defineProperty(document, 'visibilityState', { configurable: true, value: hidden ? 'hidden' : 'visible' });
+   Object.defineProperty(document, 'hidden', { configurable: true, value: hidden });
+   document.dispatchEvent(new Event('visibilitychange'));
+ };
+ const slider = document.querySelector('input[aria-label="播放进度"]');
+ const hiddenBefore = globalThis.__progressEvents;
+ setHidden(true);
+ await wait(() => !document.querySelector('.current-line'));
+ assert.equal(fills().length, 0, '隐藏主窗口释放逐字动画');
+ for (let i = 1; i <= 3; i++) {
+   a.currentTime = i;
+   a.dispatchEvent(new Event('timeupdate'));
+   await settle();
+   assert.equal(slider.value, '0', '隐藏时不更新滑块');
+   assert.equal(document.querySelector('.current-line'), null, '隐藏时不更新舞台歌词');
+ }
+ assert.equal(globalThis.__progressEvents - hiddenBefore, 3, '隐藏时逐事件计时不能中断');
+ setHidden(false);
+ await wait(() => slider.value === '3' && document.querySelector('.current-line')?.textContent === '乙行');
+ setHidden(true);
+ await wait(() => !document.querySelector('.current-line'));
+ a.currentTime = 4;
+ setHidden(false);
+ await wait(() => slider.value === '4');
+ setHidden(true);
+ await wait(() => !document.querySelector('.current-line'));
+ a.currentTime = 0.7;
+ a.dispatchEvent(new Event('seeked'));
+ setHidden(false);
+ await wait(() => slider.value === '0' && document.querySelector('.current-line [data-singing]'));
+ assert.equal(document.querySelector('.current-line').textContent, '甲行', '后台回拖后恢复到当前唱词');
  a.currentTime=0.8;a.dispatchEvent(new Event('timeupdate'));await wait(()=>document.querySelector('.lyric-panel .current-line')?.textContent==='乙行');assert.equal(fills().length,0,'纯行标歌词不能生成虚构字标');assert.equal(document.querySelectorAll('audio').length,1);a.currentTime=0;a.dispatchEvent(new Event('seeked'));await wait(()=>!document.querySelector('.lyric-panel .current-line'));a.currentTime=0.6;a.dispatchEvent(new Event('seeked'));await wait(()=>document.querySelector('.lyric-panel .current-line')?.textContent==='甲行');a.currentTime=12;a.dispatchEvent(new Event('seeked'));await wait(()=>document.querySelector('input[aria-label="播放进度"]').value==='12');assert(a.src.endsWith('/audio'));const beforeStageSrc=a.src;button('返回曲库').click();await wait(()=>document.querySelector('.app').dataset.view==='library');const libraryDock=document.querySelector('.nr-dock-island'), dockPlay=libraryDock.querySelector('.play-toggle'), progressSlider=document.querySelector('input[aria-label="播放进度"]');document.querySelector('.nr-current-trigger').click();await wait(()=>document.querySelector('.app').dataset.view==='stage');await wait(()=>document.querySelector('input[aria-label="播放进度"]')?.value==='12');assert.equal(document.querySelector('.nr-dock-island .play-toggle'),dockPlay,'展开后保留原位的播放键');assert.equal(document.querySelector('.nr-dock-island'),libraryDock,'舞台沿用同一播放胶囊');assert.equal(document.querySelector('input[aria-label="播放进度"]'),progressSlider,'切换舞台不能重建进度滑块');assert(document.querySelector('.lw-stage-controls .progress[data-variant="stage"]'),'舞台独立进度控件');assert.equal(document.querySelector('.lw-stage-cover .play-toggle'),null,'舞台封面不再叠加重复播放按钮');assert.equal(document.querySelector('audio'),a,'切换舞台不能重建 audio');assert.equal(a.src,beforeStageSrc);assert.equal(a.paused,false,'切换舞台不能暂停');
  await wait(()=>dockPlay.dataset.state==='pause');
  dockPlay.click();await wait(()=>a.paused&&dockPlay.dataset.state==='play');

@@ -90,6 +90,12 @@ const ICONS = {
       <path d="M4 12h16" />
     </>
   ),
+  moment: (
+    <>
+      <path d="M6 5.6A1.6 1.6 0 0 1 7.6 4h8.8A1.6 1.6 0 0 1 18 5.6V20l-6-4-6 4Z" />
+      <path d="M9.5 10.5v-1M12 12V8m2.5 2.5v-1" />
+    </>
+  ),
   trash: (
     <>
       <path d="M4.8 7.2h14.4" />
@@ -228,6 +234,12 @@ const ICONS = {
       <circle cx="15" cy="12" r="1.25" fill="currentColor" stroke="none" />
       <circle cx="9" cy="17.5" r="1.25" fill="currentColor" stroke="none" />
       <circle cx="15" cy="17.5" r="1.25" fill="currentColor" stroke="none" />
+    </>
+  ),
+  interlude: (
+    <>
+      <path d="M6 4.5v9l7-4.5Z" fill="currentColor" stroke="none" />
+      <path d="M15 6h1.5a6 6 0 0 1 0 12H5m3.5-3.5L5 18l3.5 3.5" />
     </>
   ),
   playNext: (

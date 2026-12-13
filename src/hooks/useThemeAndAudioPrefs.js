@@ -1,4 +1,4 @@
-import { useEffect, useLayoutEffect, useRef, useState } from 'react';
+import { useEffect, useEffectEvent, useLayoutEffect, useRef, useState } from 'react';
 import { invoke } from '@tauri-apps/api/core';
 import { coverUrl } from '../cover.js';
 import { cachedAccent, extractAccent, lyricPaletteStyle } from '../accent.js';
@@ -22,7 +22,7 @@ import { validHexColor } from './useDesktopControls.js';
 if (typeof window !== 'undefined') window.__extractAccent = extractAccent;
 
 /**
- * 封装主题外观、环境波浪速率、封面漫反射取色、音频输出设备、平滑淡入、倍速与睡眠定时。
+ * 封装主题外观、封面漫反射取色、音频输出设备、平滑淡入、倍速与睡眠定时。
  */
 export function useThemeAndAudioPrefs({
   audio,
@@ -30,11 +30,11 @@ export function useThemeAndAudioPrefs({
   song,
   songRef,
   activeRef,
-  playing,
   canLocalCover,
   local,
   update,
   onAccentChange,
+  onSleepElapsed,
 }) {
   // 睡眠定时（纯前端实用辅助，单次定时器驱动）
   const [sleepMode, setSleepMode] = useState('off');
@@ -49,8 +49,6 @@ export function useThemeAndAudioPrefs({
   const cancelFadeRef = useRef(null);
 
   const [themePrefs, setThemePrefs] = useState(() => loadThemePrefs());
-  const ambientLayerRef = useRef(null);
-  const ambientRateRef = useRef({ rate: 0.38, initialized: false, rafId: null });
   const currentAccentRef = useRef('#F2A65A');
 
   const onAccentChangeRef = useRef(onAccentChange);
@@ -70,7 +68,7 @@ export function useThemeAndAudioPrefs({
         sleepRef.current.timer = null;
         sleepRef.current.mode = 'off';
         setSleepMode('off');
-        if (audio.current && !audio.current.paused) audio.current.pause();
+        onSleepElapsed();
         const curProvider = songRef.current?.provider || activeRef.current;
         update(curProvider, { message: `睡眠定时（${minutes} 分钟）已到，已暂停播放` });
       }, minutes * 60 * 1000);
@@ -132,42 +130,30 @@ export function useThemeAndAudioPrefs({
   };
 
   const stopSmoothFade = ({ restoreVolume = true } = {}) => {
-    if (cancelFadeRef.current) {
-      const cancel = cancelFadeRef.current;
-      cancelFadeRef.current = null;
-      cancel();
-    }
-    if (fadeActiveRef.current) {
-      fadeActiveRef.current = false;
-      if (restoreVolume && audio.current) {
-        audio.current.volume = settings.current.volume;
-      }
-    }
+    if (!fadeActiveRef.current) return;
+    const cancel = cancelFadeRef.current;
+    cancelFadeRef.current = null;
+    fadeActiveRef.current = false;
+    cancel?.();
+    if (restoreVolume && audio.current) audio.current.volume = settings.current.volume;
   };
 
   const triggerSmoothFade = targetVol => {
     stopSmoothFade({ restoreVolume: false });
     if (!audioPrefsRef.current.smoothFadeIn || !audio.current || audio.current.muted) return;
     fadeActiveRef.current = true;
-    const cancel = runSmoothFadeIn(audio.current, targetVol, true, 140);
-    cancelFadeRef.current = () => {
-      cancel();
+    const cancel = runSmoothFadeIn(audio.current, targetVol, true, 140, () => {
+      cancelFadeRef.current = null;
       fadeActiveRef.current = false;
-    };
-    setTimeout(() => {
-      if (cancelFadeRef.current) {
-        cancelFadeRef.current = null;
-        fadeActiveRef.current = false;
-        if (audio.current && !audio.current.muted) {
-          audio.current.volume = Math.max(0, Math.min(1, Number(targetVol) || 0));
-        }
-      }
-    }, 180);
+    });
+    if (fadeActiveRef.current) cancelFadeRef.current = cancel;
   };
 
+  const settleHiddenFade = useEffectEvent(() => stopSmoothFade());
   useEffect(() => {
     const syncHidden = () => {
       document.documentElement.dataset.hidden = document.hidden ? 'true' : 'false';
+      if (document.hidden) settleHiddenFade();
     };
     syncHidden();
     document.addEventListener('visibilitychange', syncHidden);
@@ -270,71 +256,6 @@ export function useThemeAndAudioPrefs({
     return undefined;
   }, [song, canLocalCover, local]);
 
-  // Ease only the ambient animation clocks, not the whole player or its audio.
-  useEffect(() => {
-    const state = ambientRateRef.current;
-    const layer = ambientLayerRef.current;
-    const motion = window.matchMedia?.('(prefers-reduced-motion: reduce)');
-    const targetRate = playing ? 1 : 0.38;
-    const stop = () => {
-      if (state.rafId !== null) globalThis.cancelAnimationFrame?.(state.rafId);
-      state.rafId = null;
-    };
-
-    const sync = (snap = false) => {
-      stop();
-      if (themePrefs.ambient === 'off' || motion?.matches || document.hidden ||
-        typeof layer?.getAnimations !== 'function') {
-        state.rate = targetRate;
-        state.initialized = false;
-        return;
-      }
-
-      // Snapshot only decorative loops. Re-querying every frame can force style
-      // work and could also retime a CSS transition that just started.
-      const tracks = layer.getAnimations({ subtree: true })
-        .filter(animation => animation.effect?.getTiming?.()?.iterations === Infinity);
-      const apply = rate => {
-        state.rate = rate;
-        for (const animation of tracks) {
-          if (animation.playbackRate === rate) continue;
-          if (typeof animation.updatePlaybackRate === 'function') animation.updatePlaybackRate(rate);
-          else animation.playbackRate = rate;
-        }
-      };
-
-      const from = state.rate;
-      const ease = state.initialized && !snap && tracks.length > 0 &&
-        typeof globalThis.requestAnimationFrame === 'function' &&
-        typeof globalThis.cancelAnimationFrame === 'function' &&
-        Math.abs(targetRate - from) > 0.005;
-      state.initialized = tracks.length > 0;
-      if (!ease) {
-        apply(targetRate);
-        return;
-      }
-
-      let started;
-      const step = now => {
-        started ??= now;
-        const t = Math.min(1, (now - started) / 520);
-        apply(from + (targetRate - from) * (1 - (1 - t) ** 3));
-        state.rafId = t < 1 ? globalThis.requestAnimationFrame(step) : null;
-      };
-      state.rafId = globalThis.requestAnimationFrame(step);
-    };
-
-    sync();
-    const onEnvironmentChange = () => sync(true);
-    document.addEventListener('visibilitychange', onEnvironmentChange);
-    motion?.addEventListener?.('change', onEnvironmentChange);
-    return () => {
-      stop();
-      document.removeEventListener('visibilitychange', onEnvironmentChange);
-      motion?.removeEventListener?.('change', onEnvironmentChange);
-    };
-  }, [playing, themePrefs.ambient]);
-
   return {
     sleepMode,
     setSleepMode,
@@ -353,7 +274,6 @@ export function useThemeAndAudioPrefs({
     stopSmoothFade,
     triggerSmoothFade,
     themePrefs,
-    ambientLayerRef,
     handleChangeTheme,
     handleChangeAmbient,
     currentAccentRef,

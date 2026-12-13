@@ -1,5 +1,6 @@
 import React, { memo, useEffect, useRef, useState } from 'react';
-import { artist, NETEASE_QUALITIES, QQ_QUALITIES, QUALITY_LABELS, formatBitrate } from '../utils/format.js';
+import '../styles/queue-plans.css';
+import { time, artist, NETEASE_QUALITIES, QQ_QUALITIES, QUALITY_LABELS, formatBitrate } from '../utils/format.js';
 import { SongArtwork, SourceTag, PlayButton } from './Artwork.jsx';
 import { PlaybackProgress } from './PlaybackProgress.jsx';
 import { Icon } from './Icons.jsx';
@@ -41,6 +42,10 @@ export const FloatingDock = memo(function FloatingDock({
   onSeekEnd,
   skipTrack,
   skipNotice,
+  stopPlan,
+  cancelStop,
+  interlude,
+  onReturn,
   togglePlayback,
   mode,
   onCycleMode,
@@ -139,7 +144,28 @@ export const FloatingDock = memo(function FloatingDock({
   const tempoActive = playbackRate !== 1 || Boolean(sleepLabel);
 
   const inStage = view === 'stage';
-  const playbackStatus = <div className="nr-playback-status" role="status">{skipNotice}</div>;
+  const back = interlude?.returnTo;
+  const playbackStatus = (
+    <div className="nr-playback-status" role="status">
+      {skipNotice}
+      {back && (
+        <button type="button" disabled={pending} className="nr-return-song" onClick={onReturn}
+          title={`返回《${back.song.name}》 ${time(back.position)}`}>
+          <Icon name="interlude" className="nr-icon is-xs" />
+          <span>插播 · 返回《{back.song.name}》</span>
+          {time(back.position)}
+        </button>
+      )}
+      {stopPlan && (
+        <button type="button" className="nr-cancel-stop" onClick={cancelStop}
+          aria-label={`取消收台：${stopPlan.name}`} title="取消收台">
+          <Icon name="moon" className="nr-icon is-xs" />
+          <span>顺序播到《{stopPlan.name}》收台</span>
+          <Icon name="winClose" className="nr-icon is-xs" />
+        </button>
+      )}
+    </div>
+  );
 
   const currentTrackBlock = (
     <div className="current">
@@ -265,7 +291,9 @@ export const FloatingDock = memo(function FloatingDock({
         type="button"
         className={'lw-icon-btn tool nr-mode-btn' + (mode !== 'sequential' ? ' is-nondefault' : '')}
         aria-label={'播放模式：' + modeText}
-        title={'播放模式：' + modeText}
+        disabled={!!stopPlan || !!interlude}
+        title={stopPlan ? '收台前按顺序播放，取消收台可切换模式' :
+          interlude ? '插播结束后可切换模式' : '播放模式：' + modeText}
         onClick={onCycleMode}
       >
         <Icon name={MODE_ICONS[mode] || 'modeSequential'} />
@@ -408,12 +436,13 @@ export const FloatingDock = memo(function FloatingDock({
           <div className="nr-more-group">
             <span className="nr-more-label">睡眠定时</span>
             <div className="nr-seg-pills" role="group" aria-label="睡眠定时">
+              {stopPlan && <button type="button" className="nr-seg-btn is-on" onClick={cancelStop}>取消收台</button>}
               {SLEEP_OPTIONS.map(opt => (
                 <button
                   key={opt.id}
                   type="button"
-                  className={'nr-seg-btn' + (sleepMode === opt.id ? ' is-on' : '')}
-                  aria-pressed={sleepMode === opt.id}
+                  className={'nr-seg-btn' + (!stopPlan && sleepMode === opt.id ? ' is-on' : '')}
+                  aria-pressed={!stopPlan && sleepMode === opt.id}
                   onClick={() => onSelectSleep(opt.id)}
                 >
                   {opt.label}

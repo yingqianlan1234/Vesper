@@ -55,6 +55,7 @@ export function KaraokeLine({ line, audio }) {
     };
     const sample = () => {
       frame = 0;
+      if (document.visibilityState === 'hidden') return;
       const time = media.currentTime;
       if (time < previousTime) reset();
       previousTime = time;

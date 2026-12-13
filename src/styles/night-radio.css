@@ -103,7 +103,7 @@ button:disabled {
   transition: --nr-glow 520ms var(--ease-out);
 }
 
-/* 活着的光学地平线极光与电台微点阵（单一连续轨道，由 playbackRate 与外层过渡平滑衔接，零跳变/托盘零消耗） */
+/* 活着的光学地平线极光与电台微点阵 */
 .nr-ambient-layer {
   position: absolute;
   inset: 0;
@@ -154,6 +154,11 @@ html[data-ambient='off'] .nr-ambient-layer *,
 .nr-orb {
   position: absolute;
   pointer-events: none;
+}
+
+/* Keep each orbit's phase while paused. The parent's opacity/scale still ease. */
+.app[data-playing='false'] .nr-orb {
+  animation-play-state: paused;
 }
 
 /* A moving band above the dock gives the quieter horizon wash a visible

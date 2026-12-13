@@ -304,13 +304,17 @@ try {
   await new Promise(r => setTimeout(r, 40));
   assert.equal(countCmd('desktop_lyric_update'), countAtLine1, '同一歌词行内不得重复调用 desktop_lyric_update');
 
-  // 切到第二句
+  // 主窗口隐藏时，独立桌面歌词仍要跟随音频切行。
+  Object.defineProperty(document, 'visibilityState', { configurable: true, value: 'hidden' });
+  document.dispatchEvent(new Event('visibilitychange'));
   audio.currentTime = 16;
   audio.dispatchEvent(new Event('timeupdate'));
   await wait(
     () => calls.filter(c => c.cmd === 'desktop_lyric_update').at(-1)?.args?.text === '第二句灯光',
-    '切到第二句推送歌词'
+    '后台切到第二句推送歌词'
   );
+  delete document.visibilityState;
+  document.dispatchEvent(new Event('visibilitychange'));
 
   // 设置页桌面歌词内锁定穿透 -> 底栏出现解锁图标 -> 点击解锁
   document.querySelector('.nr-top-settings-btn').click();

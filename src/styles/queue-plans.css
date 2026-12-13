@@ -1,0 +1,62 @@
+.nr-stop-btn[aria-pressed="true"] {
+  color: var(--nr-accent);
+  background: var(--nr-accent-soft);
+}
+
+.nr-plan-summary {
+  min-width: 0;
+  max-width: 100%;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+.nr-playback-status:has(button) {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  max-width: min(480px, 90vw);
+  flex-direction: column;
+  background: var(--nr-surface-panel);
+}
+
+.nr-playback-status button {
+  pointer-events: auto;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+  max-width: 100%;
+  padding: 4px;
+  border: 0;
+  color: var(--nr-accent);
+  border-radius: var(--r-pill);
+  background: transparent;
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+}
+
+.nr-playback-status button span {
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+.nr-playback-status button:hover {
+  color: var(--nr-ink);
+}
+
+/* Keep the library's center pagination and stage's seek preview clickable. */
+.nr-dock-shell:not(.is-stage) .nr-playback-status:not(:empty) {
+  left: max(var(--nr-dock-margin), calc((100vw - var(--nr-dock-width)) / 2));
+  max-width: clamp(160px, calc(50vw - 182px), 340px);
+}
+
+.nr-dock-shell.is-stage .nr-playback-status:has(button) {
+  bottom: calc(100% + 1px);
+}
+
+.nr-dock-shell.is-stage .nr-playback-status button {
+  padding-block: 1px;
+  line-height: 16px;
+}

@@ -20,6 +20,7 @@ import {
 } from '../playback-state.js';
 import { qqLocalHandle } from '../utils/format.js';
 import { hydrateCustomTrack } from '../custom-playlists.js';
+import { interludeContext, isStop, markStop, retainStop, sameTrack } from '../queue-plans.js';
 import { createLyricIndexStore } from '../lyric-store.js';
 import {
   STALL_WATCHDOG_INTERVAL_MS,
@@ -137,6 +138,8 @@ export function usePlayback({
   const queueAdvance = useRef(null);
   const [skipNotice, setSkipNotice] = useState('');
   const rollbackRef = useRef(null);
+  const stopRef = useRef(null);
+  const [stopPlan, setStopPlan] = useState(null);
   const playback = useRef(latestRequest());
   const playlistFill = useRef(latestRequest());
   const fillingPlaylist = useRef(null);
@@ -776,7 +779,79 @@ export function usePlayback({
     }
   };
 
+  const changeStop = plan => {
+    stopRef.current = plan;
+    setStopPlan(plan);
+  };
+
+  const stopAfter = (queue, index) => {
+    if (!queue) {
+      changeStop(null);
+      setSkipNotice('');
+      return;
+    }
+    const current = songRef.current;
+    const live = mixedQueueRef.current || workRef.current[current?.provider]?.queue;
+    if (live !== queue || !sameTrack(queue.tracks[queue.index], current) ||
+        !queue.tracks[index] || pendingPlay.current || queue.type === 'interlude' ||
+        queue.type === 'fm' || queue.source === 'fm') return;
+    if (isStop(stopRef.current, queue.tracks[index])) {
+      stopAfter(null);
+      return;
+    }
+    const marked = markStop(queue, index);
+    playbackDepsRef.current.selectSleepMode('off');
+    changeStop(marked.plan);
+    setSkipNotice('');
+    if (mixedQueueRef.current) {
+      mixedQueueRef.current = marked.queue;
+      setMixedQueue(marked.queue);
+    } else update(current.provider, { queue: marked.queue });
+  };
+
+  // A removed endpoint must not silently turn back into infinite shuffle/repeat.
+  const reconcileStop = (queue, reason, stopped = false) => {
+    const plan = stopRef.current;
+    if (!plan || (!stopped && queue?.tracks.some(track => isStop(plan, track)))) return;
+    changeStop(null);
+    if (!stopped) playbackDepsRef.current.selectSleepMode('track');
+    setSkipNotice(stopped ? '已取消收台' : reason + '，改为播完本首收台');
+  };
+
+  const pauseForSleep = () => {
+    playWantedRef.current = false;
+    if (pendingPlay.current) pendingPlay.current.autoplay = false;
+    if (recoveringRef.current) {
+      playback.current.next();
+      recoveringRef.current = false;
+    }
+    if (!audio.current.paused) audio.current.pause();
+    setPlaying(false);
+    setBuffering(false);
+  };
+
   const clearProviderSavedState = id => {
+    const mixed = mixedQueueRef.current;
+    const switching = pendingPlay.current?.interludeProviders;
+    if (switching?.includes(id)) {
+      playback.current.next();
+      pendingPlay.current = null;
+      rollbackRef.current = null;
+      clearPlayTimeout();
+    }
+    const previous = rollbackRef.current?.previousMixedQueue;
+    if (previous?.returnTo?.song.provider === id) {
+      rollbackRef.current.previousMixedQueue = { ...previous, returnTo: null };
+    }
+    if (mixed?.type === 'interlude' &&
+        (mixed.returnTo?.song.provider === id || songRef.current?.provider === id)) {
+      const next = songRef.current?.provider === id ? null : { ...mixed, returnTo: null };
+      mixedQueueRef.current = next;
+      setMixedQueue(next);
+      setSkipNotice('账号已变化，已取消插播返回');
+    }
+    if (songRef.current?.provider === id) reconcileStop(null, '', true);
+    else if (stopRef.current?.provider === id) reconcileStop(null, '收台账号已变化');
     saved.current.retryProviders.delete(id);
     if (queueAdvance.current?.providers.has(id)) cancelQueueAdvance();
     if (
@@ -842,7 +917,9 @@ export function usePlayback({
     setSkipNotice('');
   };
 
-  const play = async (s, queueSnapshot, { autoOpenStage = false, shuffleState, advance } = {}) => {
+  const play = async (s, queueSnapshot, {
+    autoOpenStage = false, shuffleState, advance, startAt, autoplay = true, returning = false,
+  } = {}) => {
     if (!advance) cancelQueueAdvance();
     clearPendingSeek();
     clearPlayTimeout();
@@ -852,7 +929,8 @@ export function usePlayback({
     deps.stopSmoothFade?.({ restoreVolume: false });
     const id = s.provider;
     const w = workRef.current[id];
-    const isMixed = queueSnapshot?.type === 'custom';
+    const inserting = queueSnapshot?.type === 'interlude';
+    const isMixed = queueSnapshot?.type === 'custom' || inserting;
     let targetSong = s;
     if (isMixed) {
       if (id === 'local') {
@@ -948,7 +1026,8 @@ export function usePlayback({
     deps.setFmStageProvider?.(provider => snapshot.type === 'fm' && provider === id ? provider : null);
     const token = playback.current.next();
     const generation = identity.current[id].current();
-    const request = { provider: id, generation, autoplay: true };
+    const request = { provider: id, generation, autoplay };
+    if (inserting || returning) request.interludeProviders = [current?.provider || id, id];
     pendingPlay.current = request;
     const valid = () => playback.current.isCurrent(token) && identity.current[id].isCurrent(generation);
     let prior = rollbackRef.current;
@@ -958,6 +1037,7 @@ export function usePlayback({
     else update(id, { message: '正在获取歌曲…' });
     try {
       const p = await getProvider(id);
+      if (!valid()) return;
       const skipResumedLyric =
         !!resumedLyric.current &&
         resumedLyric.current.id === targetSong.id &&
@@ -986,6 +1066,12 @@ export function usePlayback({
         targetSong
       );
       if (!valid()) return;
+      if (request.interludeProviders?.some(key => workRef.current[key].accountBusy)) {
+        throw Error('账号正在切换，请稍后再试');
+      }
+      if (Number.isFinite(startAt) && resolvedBanner) {
+        throw Error('当前歌曲仅支持试听，无法从指定位置播放');
+      }
       resolving = false;
       trialBanner = resolvedBanner;
       const previousSong = songRef.current;
@@ -1026,6 +1112,12 @@ export function usePlayback({
           trackQuality,
         };
       }
+      if (inserting && !snapshot.returnTo) {
+        const queue = prior?.previousMixedQueue || prior?.previousQueue;
+        if (!prior || !sameTrack(queue?.tracks[queue.index], prior.song) ||
+            queue.type === 'interlude' || queue.type === 'fm') return;
+        snapshot = { ...snapshot, returnTo: interludeContext(prior, queue) };
+      }
       if (prior) rollbackRef.current = prior;
       if (audio.current && !audio.current.paused && audio.current.readyState >= 3) {
         sampleListening(audio.current);
@@ -1042,7 +1134,7 @@ export function usePlayback({
         reportable: isNeteaseCatalogListen(targetSong, snapshot.source, Boolean(trialBanner)),
       });
       const qqResume = qqSaved.current.resume;
-      const resume = isMixed
+      const resume = Number.isFinite(startAt) ? Math.max(0, startAt) : isMixed
         ? 0
         : id === 'qqmusic' && qqResume?.id === targetSong.id &&
             qqResume.kind === (snapshot.type === 'fm' ? 'fm' : 'normal')
@@ -1061,7 +1153,7 @@ export function usePlayback({
       playWantedRef.current = request.autoplay;
       resetPlaybackWatch(`${id}:${targetSong.id}`, resume);
       songRef.current = targetSong;
-      if (changeSource && !isMixed) {
+      if (changeSource && !isMixed && !returning) {
         const target = providerSettings.current[id];
         if (target) {
           settings.current = { ...target };
@@ -1093,7 +1185,7 @@ export function usePlayback({
         // A background page can arrive while the stream URL is resolving.
         snapshot = { ...snapshot, tracks: liveQueue.tracks };
       }
-      if (queueMode(settings.current.mode, snapshot) === 'shuffle') {
+      if (!returning && !inserting && queueMode(settings.current.mode, snapshot) === 'shuffle') {
         const fromIndex = current
           ? snapshot.tracks.findIndex(track => track.provider === current.provider && track.id === current.id)
           : -1;
@@ -1103,13 +1195,14 @@ export function usePlayback({
             snapshot.tracks, fromIndex, snapshot.index, sameQueue ? activeQueue[queueShuffle] : undefined
           ),
         };
-      } else if (snapshot[queueShuffle]) {
+      } else if (!returning && snapshot[queueShuffle]) {
         snapshot = { ...snapshot, [queueShuffle]: undefined };
       }
       if (isMixed) {
         const nextMixed = {
           ...snapshot,
-          tracks: snapshot.tracks.map((item, idx) => (idx === snapshot.index ? targetSong : item)),
+          tracks: snapshot.tracks.map((item, idx) =>
+            idx === snapshot.index ? retainStop(item, targetSong) : item),
         };
         mixedQueueRef.current = nextMixed;
         setMixedQueue(nextMixed);
@@ -1139,7 +1232,9 @@ export function usePlayback({
           () => {
             if (valid() && songRef.current === targetSong) {
               try {
-                target.currentTime = clampResumePosition(resume, target.duration);
+                target.currentTime = Number.isFinite(startAt) && resume < target.duration
+                  ? resume
+                  : clampResumePosition(resume, target.duration);
               } catch {
                 update(id, { message: '无法恢复播放进度' });
               }
@@ -1149,12 +1244,18 @@ export function usePlayback({
         );
       }
       audio.current.src = streamUrl;
+      // For a paused return the first save can precede loadedmetadata. Seed the
+      // media element's default start position as well as the guarded seek above.
+      if (Number.isFinite(startAt) && resume > 0 && audio.current.readyState === 0) {
+        try { audio.current.currentTime = resume; } catch { /* metadata will retry */ }
+      }
       syncLyric(resume);
       if (playbackRate !== 1) audio.current.playbackRate = playbackRate;
       if (request.autoplay) {
         deps.triggerSmoothFade?.(settings.current.volume);
         await playAudioWithTimeout(audio.current, valid);
       } else {
+        audio.current.pause();
         setPlaying(false);
         setBuffering(false);
       }
@@ -1165,6 +1266,7 @@ export function usePlayback({
           seekAt: 0,
           targetTime: null,
         };
+        reconcileStop(mixedQueueRef.current || snapshot, '队列已切换');
         if (!isMixed) scheduleSave(true);
         const fmRefillThreshold = id === 'qqmusic' ? 3 : 2;
         if (snapshot.type === 'fm' && snapshot.tracks.length - snapshot.index <= fmRefillThreshold && !fm.current[id]?.error) {
@@ -1180,12 +1282,18 @@ export function usePlayback({
         if (playWantedRef.current && autoOpenStage && deps.audioPrefsRef?.current?.autoOpenStageOnPlay !== false) {
           setView('stage');
         }
+        return true;
       }
     } catch (e) {
       if (valid()) {
         deps.stopSmoothFade?.();
         if (isPlayInterruptedError(e)) {
           rollbackRef.current = null;
+          const intentionallyPaused = !request.autoplay && songRef.current === targetSong;
+          if (intentionallyPaused) {
+            reconcileStop(mixedQueueRef.current || snapshot, '队列已切换');
+            scheduleSave(true);
+          }
           setBuffering(false);
           setPlaying(false);
           const curMsg = workRef.current[id].message;
@@ -1194,7 +1302,7 @@ export function usePlayback({
           } else if (trialBanner || curMsg === '正在获取歌曲…') {
             update(id, { message: trialBanner });
           }
-          return;
+          return intentionallyPaused || undefined;
         }
         // Resource denial arrives before staging a new audio source. An inherited rollback still owns the audio.
         const skip = advance && resolving && isUnavailableResource(e);
@@ -1237,6 +1345,7 @@ export function usePlayback({
           }
           rollbackRef.current = null;
           audio.current.pause();
+          playWantedRef.current = prior.wasPlaying;
           songRef.current = prior.song;
           setSong(prior.song);
           setTrackQuality(prior.trackQuality ?? null);
@@ -1626,8 +1735,71 @@ export function usePlayback({
     return false;
   };
 
+  const insertTrack = async track => {
+    const current = songRef.current;
+    const queue = mixedQueueRef.current || workRef.current[current?.provider]?.queue;
+    if (!sameTrack(queue?.tracks[queue.index], current) || sameTrack(track, current) ||
+        !track || pendingPlay.current || recoveringRef.current || stopRef.current ||
+        playbackDepsRef.current.sleepRef.current.mode !== 'off' ||
+        queue.type === 'interlude' || queue.type === 'fm' || queue.source === 'fm' ||
+        trackQuality?.isTrial) return;
+    const target = workRef.current[track.provider];
+    if (target.identityUnknown || target.accountBusy || track.accountId !== (target.profile?.userId || null)) {
+      setSkipNotice('账号已变化，请刷新后再插播');
+      return;
+    }
+    const temporary = { type: 'interlude', source: 'interlude', index: 0, tracks: [track] };
+    const switched = play(track, temporary, { startAt: 0 });
+    const token = playback.current.current();
+    if (!(await switched) && playback.current.isCurrent(token)) {
+      setSkipNotice('插播失败，请检查歌曲权限或音频来源');
+    }
+  };
+
+  const returnFromInterlude = async (pause = false) => {
+    const mixed = mixedQueueRef.current;
+    const context = mixed?.returnTo;
+    if (!context || pendingPlay.current) return;
+    const { song: original, generation, queue, position, autoplay } = context;
+    const id = original.provider;
+    const workspace = workRef.current[id];
+    if (!identity.current[id].isCurrent(generation) || workspace.identityUnknown ||
+        workspace.accountBusy || original.accountId !== (workspace.profile?.userId || null) ||
+        (queue.type !== 'custom' && workspace.queue !== queue)) {
+      setSkipNotice('原账号或队列已变化，不能自动返回');
+      return;
+    }
+    const switched = play(original, queue, { startAt: position, autoplay: autoplay && !pause, returning: true });
+    const token = playback.current.current();
+    if (!(await switched) && playback.current.isCurrent(token) && mixedQueueRef.current === mixed) {
+      setSkipNotice('原曲暂不可播，可重试返回');
+    }
+  };
+
   const advanceQueue = (queue, delta, automatic = false, startIndex) => {
-    const mode = queueMode(settings.current.mode, queue);
+    if (queue.type === 'interlude') {
+      if (queue.returnTo) void returnFromInterlude();
+      else pauseForSleep();
+      return true;
+    }
+    const stop = message => {
+      changeStop(null);
+      pauseForSleep();
+      setSkipNotice(message);
+      scheduleSave(true);
+    };
+    const plan = stopRef.current;
+    if (plan && delta > 0 && isStop(plan, queue.tracks[queue.index])) {
+      stop('已收台，播放已暂停');
+      return true;
+    }
+    // Traverse the visible order, wrapping only to reach an earlier occurrence.
+    // The user's saved playback mode and shuffle history are not replaced.
+    if (plan && !queue.tracks.some(track => isStop(plan, track))) {
+      stop('队列已变化，已暂停');
+      return true;
+    }
+    const mode = plan ? 'list-loop' : queueMode(settings.current.mode, queue);
     const round = { providers: new Set(queue.tracks.map(track => track.provider)) };
     const generations = [...round.providers].map(id => [id, identity.current[id].current()]);
     const valid = () => queueAdvance.current === round &&
@@ -1645,6 +1817,7 @@ export function usePlayback({
     const finish = () => {
       audio.current.pause();
       setPlaying(false);
+      if (stopRef.current) changeStop(null);
       setSkipNotice('队列中暂无可播放的歌曲');
       scheduleSave(true);
     };
@@ -1675,7 +1848,9 @@ export function usePlayback({
           return;
         }
         visited.add(choice.index);
+        const atStop = () => isStop(stopRef.current, track);
         if (failed.has(key(track))) {
+          if (atStop()) return stop('收台曲目无法播放，已暂停');
           cursor = choice.index;
           choice = choose(q, cursor);
           continue;
@@ -1685,6 +1860,7 @@ export function usePlayback({
         const token = playback.current.current();
         const result = await attempt;
         if (!valid() || !playback.current.isCurrent(token)) return;
+        if (result !== true && atStop()) return stop('收台曲目无法播放，已暂停');
         if (result !== unavailable) {
           if (failed.size) setSkipNotice(`已跳过 ${failed.size} 首无法播放的歌曲`);
           return;
@@ -1817,6 +1993,7 @@ export function usePlayback({
   };
 
   const cycleMode = () => {
+    if (stopRef.current || mixedQueueRef.current?.type === 'interlude') return;
     const value = PLAYBACK_MODES[(PLAYBACK_MODES.indexOf(settings.current.mode) + 1) % PLAYBACK_MODES.length];
     settings.current.mode = value;
     setMode(value);
@@ -1860,6 +2037,7 @@ export function usePlayback({
       else if (id === 'qqmusic') qqSaved.current.resume = null;
       else localSaved.current.resume = null;
     }
+    if (current?.provider === id) reconcileStop(next, '收台曲目已移除', removesCurrent);
     update(id, { queue: next });
     if (id === 'netease') {
       saved.current.normal = next;
@@ -1921,6 +2099,7 @@ export function usePlayback({
       setLyricStatus('idle');
       setRestoredProgress(null);
     }
+    reconcileStop(next, '收台曲目已移除', removesCurrent);
     mixedQueueRef.current = next;
     setMixedQueue(next);
     setConfirmClear(false);
@@ -2128,6 +2307,11 @@ export function usePlayback({
     restoreQq,
     play,
     advanceQueue,
+    stopAfter,
+    stopPlan,
+    insertTrack,
+    returnFromInterlude,
+    pauseForSleep,
     cancelQueueAdvance,
     skipNotice,
     cancelPlaylistFill,

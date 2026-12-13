@@ -72,7 +72,7 @@ export async function applyAudioOutputDevice(audioEl, deviceId) {
   }
 }
 
-export function runSmoothFadeIn(audioEl, targetVolume, enabled, durationMs = 140) {
+export function runSmoothFadeIn(audioEl, targetVolume, enabled, durationMs = 140, onFinish) {
   const target = Math.max(0, Math.min(1, Number(targetVolume) || 0));
   if (
     !enabled ||
@@ -85,6 +85,7 @@ export function runSmoothFadeIn(audioEl, targetVolume, enabled, durationMs = 140
       globalThis.matchMedia('(prefers-reduced-motion: reduce)').matches)
   ) {
     if (audioEl) audioEl.volume = target;
+    onFinish?.();
     return () => {};
   }
 
@@ -98,18 +99,22 @@ export function runSmoothFadeIn(audioEl, targetVolume, enabled, durationMs = 140
     if (cancelled) return;
     const elapsed = Math.max(0, (typeof now === 'number' ? now : Date.now()) - startTime);
     const t = Math.min(1, elapsed / durationMs);
-    const eased = 1 - Math.pow(1 - t, 2);
-    audioEl.volume = Math.min(target, startVolume + (target - startVolume) * eased);
-    if (t < 1) {
-      rafId = globalThis.requestAnimationFrame(step);
-    } else {
+    if (t >= 1) {
+      cancelled = true;
+      rafId = null;
       audioEl.volume = target;
+      onFinish?.();
+      return;
     }
+    const eased = 1 - (1 - t) ** 2;
+    audioEl.volume = startVolume + (target - startVolume) * eased;
+    rafId = globalThis.requestAnimationFrame(step);
   };
 
   rafId = globalThis.requestAnimationFrame(step);
   return () => {
     cancelled = true;
     if (rafId != null) globalThis.cancelAnimationFrame(rafId);
+    rafId = null;
   };
 }

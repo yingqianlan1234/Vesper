@@ -1,7 +1,10 @@
 import { makeFmState } from '../playback-state.js';
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useEffectEvent, useRef, useState } from 'react';
 import { invoke } from '@tauri-apps/api/core';
 import { listen } from '@tauri-apps/api/event';
+
+// Retry the saved login, never the user-operated authorization flow.
+const QQ_RETRY_MS = [2000, 10000];
 
 /**
  * 封装网易云与 QQ 音乐账号认证、启动会话恢复、扫码轮询、网页授权、退出清理与 QQ 诊断。
@@ -11,6 +14,7 @@ export function useAccounts({
   capabilities,
   platformFlavor,
   canUseQq,
+  qqWorkspace,
   activeRef,
   workRef,
   update,
@@ -41,6 +45,8 @@ export function useAccounts({
   const [qqDiagnosticEnabled, setQqDiagnosticEnabled] = useState(false);
   const qqDiagnosticOn = useRef(false);
   const bootProvider = useRef('netease');
+  const qqCheck = useRef(null);
+  const lastWakeCheck = useRef(-Infinity);
 
   const refreshQqDiagnostic = async () => {
     if (!qqDiagnosticOn.current) return;
@@ -101,6 +107,7 @@ export function useAccounts({
   };
 
   const loadLists = async (id, token, page = 1, append = false) => {
+    if (!account.current[id].isCurrent(token)) return;
     update(id, { ...(append ? {} : { lists: [] }), listsBusy: true, listStatus: '正在加载歌单…' });
     try {
       const p = await getProvider(id);
@@ -139,11 +146,20 @@ export function useAccounts({
     }
   };
 
-  const restore = async (id = activeRef.current) => {
+  const restore = async (id = activeRef.current, attempt = 0) => {
+    const qq = id === 'qqmusic' && platformFlavor.qqmusic !== 'mock';
+    if (qq && (qqWebOpen || workRef.current[id].accountBusy ||
+      account.current[id].isCurrent(qqCheck.current))) return;
     const token = account.current[id].next();
-    update(id, { accountBusy: true, accountIdentityVerified: false });
+    if (qq) {
+      qqCheck.current = token;
+      if (!attempt) lastWakeCheck.current = -Infinity;
+    }
+    // A background check must not block logout or a fresh authorization.
+    update(id, { accountBusy: attempt === 0, accountIdentityVerified: false });
     try {
       const p = await getProvider(id);
+      if (!account.current[id].isCurrent(token)) return;
       if (!p.capabilities.restoreSession) {
         clearAccountContent(id);
         update(id, { profile: null, identityUnknown: false, lists: [], listStatus: '' });
@@ -152,6 +168,8 @@ export function useAccounts({
       const d = await p.restoreSession();
       if (!account.current[id].isCurrent(token)) return;
       const next = d?.profile;
+      // Only an explicit null denotes an empty vault. A malformed response is not logout.
+      if (qq && next !== null && !next?.userId) throw Error('QQ 账号资料不完整');
       if (!d || !Object.hasOwn(d, 'profile') || (next != null && !next.userId)) {
         clearAccountContent(id);
         update(id, {
@@ -162,12 +180,15 @@ export function useAccounts({
         return;
       }
       const old = workRef.current[id];
-      if ((old.profile?.userId || null) !== (next?.userId || null) || old.identityUnknown) {
+      // Rechecking a suspended but unchanged QQ identity must not stop a playing track.
+      const sameQq = qq && next?.userId && next.userId === old.profile?.userId;
+      if (!sameQq && ((old.profile?.userId || null) !== (next?.userId || null) || old.identityUnknown)) {
         clearAccountContent(id);
       }
       update(id, {
         profile: next || null, identityUnknown: false,
         accountIdentityVerified: Boolean(next?.userId),
+        ...(qq ? { qqIssue: null } : {}),
       });
       if (id === 'netease' && next?.userId) {
         void restoreSaved(
@@ -177,19 +198,64 @@ export function useAccounts({
         );
         void loadLikedIds(token, next.userId);
       }
-      if (id === 'qqmusic' && next?.userId) {
+      if (id === 'qqmusic' && next?.userId && !sameQq) {
         await restoreQq(next.userId, identity.current.qqmusic.current());
       }
       if (next?.userId && capabilities[id].getPlaylists) await loadLists(id, token);
       else update(id, { lists: [], listStatus: '' });
     } catch (e) {
-      if (account.current[id].isCurrent(token)) {
+      if (!account.current[id].isCurrent(token)) return;
+      if (qq) {
+        // An account check can reject our authorization without proving that it expired.
+        // Suspend account actions on rejection; the prior queue and audio are not logout targets.
+        const rejected = e?.code === 'auth';
+        const storage = e?.code === 'storage';
+        const retry = !rejected && !storage;
+        update(id, {
+          ...(!retry ? { identityUnknown: true } : {}),
+          qqIssue: { attempt, retry, offerLogin: rejected || (retry && attempt >= QQ_RETRY_MS.length) },
+          listsBusy: false,
+          listStatus: rejected ? 'QQ 身份未确认，请刷新或重新授权'
+            : storage ? '无法读取本机 QQ 登录状态，请检查系统凭据后刷新'
+              : '暂时无法验证 QQ 账号，请稍后刷新',
+        });
+      } else {
         update(id, { listStatus: '账号刷新失败：' + errorText(e) });
       }
     } finally {
+      if (qq && qqCheck.current === token) qqCheck.current = null;
       if (account.current[id].isCurrent(token)) update(id, { accountBusy: false });
     }
   };
+
+  const retryQq = useEffectEvent((issue, event) => {
+    const current = workRef.current.qqmusic;
+    if (current.qqIssue !== issue || current.accountBusy || qqWebOpen ||
+        navigator.onLine === false || account.current.qqmusic.isCurrent(qqCheck.current)) return;
+    if (event?.type === 'focus') {
+      if (activeRef.current !== 'qqmusic') return;
+      const now = performance.now();
+      if (now - lastWakeCheck.current < 5000) return;
+      lastWakeCheck.current = now;
+    }
+    void restore('qqmusic', issue.attempt + 1);
+  });
+
+  const issue = qqWorkspace.qqIssue;
+  const busy = qqWorkspace.accountBusy;
+  useEffect(() => {
+    if (!issue?.retry || busy || qqWebOpen) return;
+    const delay = QQ_RETRY_MS[issue.attempt];
+    const timer = delay == null ? null : window.setTimeout(() => retryQq(issue), delay);
+    const wake = event => retryQq(issue, event);
+    window.addEventListener('online', wake);
+    window.addEventListener('focus', wake);
+    return () => {
+      window.clearTimeout(timer);
+      window.removeEventListener('online', wake);
+      window.removeEventListener('focus', wake);
+    };
+  }, [issue, busy, qqWebOpen]);
 
   const closeQr = () => {
     const id = qr?.provider || 'netease';
@@ -238,6 +304,7 @@ export function useAccounts({
 
   const cancelQqWeb = async () => {
     account.current.qqmusic.next();
+    update('qqmusic', { accountBusy: false });
     setQqWebOpen(false);
     try {
       const p = await getProvider('qqmusic');
@@ -257,10 +324,14 @@ export function useAccounts({
       if (!account.current[id].isCurrent(token)) return;
       const user = d?.profile;
       if (!user?.userId) throw Error('QQ 账号资料不完整');
-      clearAccountContent(id);
-      update(id, { profile: user, identityUnknown: false, message: 'QQ 账号已验证' });
+      const switched = workRef.current[id].profile?.userId !== user.userId;
+      if (switched) clearAccountContent(id);
+      update(id, {
+        profile: user, identityUnknown: false, accountIdentityVerified: true,
+        qqIssue: null, message: 'QQ 账号已验证',
+      });
       setQqWebOpen(false);
-      await restoreQq(user.userId, identity.current.qqmusic.current());
+      if (switched) await restoreQq(user.userId, identity.current.qqmusic.current());
       if (p.capabilities.getPlaylists) await loadLists(id, token);
     } catch (e) {
       if (account.current[id].isCurrent(token)) {
@@ -292,6 +363,7 @@ export function useAccounts({
       update(id, {
         profile: null,
         identityUnknown: false,
+        ...(id === 'qqmusic' ? { qqIssue: null } : {}),
         listStatus: '',
         message:
           id === 'qqmusic' && platformFlavor.qqmusic === 'mock'

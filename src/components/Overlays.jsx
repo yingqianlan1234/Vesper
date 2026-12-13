@@ -1,3 +1,4 @@
+import { isStop } from '../queue-plans.js';
 import React, { memo, useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import {
   artist,
@@ -437,6 +438,9 @@ export function MoreSettingsPanel({
 }
 
 export const QueueDrawer = memo(function QueueDrawer({
+  stopPlan,
+  stopAfter,
+  onReturn,
   showQueue,
   setShowQueue,
   confirmClear,
@@ -502,6 +506,7 @@ export const QueueDrawer = memo(function QueueDrawer({
     []
   );
 
+  const isInterlude = mixedQueue?.type === 'interlude';
   const isMixed = Boolean(mixedQueue?.tracks?.length);
   const activeQueue = isMixed ? mixedQueue : ws.queue;
   const tracks = activeQueue?.tracks || [];
@@ -739,7 +744,7 @@ export const QueueDrawer = memo(function QueueDrawer({
       >
         <div className="queue-header">
           <h2 id="queue-heading">
-            {isMixed
+            {isInterlude ? '临时插播' : isMixed
               ? `跨源歌单 · ${mixedQueue.playlistName || '混合队列'}`
               : `${providerLabel(activeProvider)}播放队列`}{' '}
             · {tracks.length} 首
@@ -765,6 +770,16 @@ export const QueueDrawer = memo(function QueueDrawer({
           </p>
         )}
 
+        {isInterlude && mixedQueue.returnTo && (
+          <button type="button" className="nr-soft-btn nr-plan-summary" disabled={pendingPlay} onClick={onReturn}>
+            返回《{mixedQueue.returnTo.song.name}》
+          </button>
+        )}
+        {stopPlan && (
+          <button type="button" className="nr-soft-btn nr-plan-summary" onClick={() => stopAfter(null)}>
+            按顺序播到《{stopPlan.name}》收台 · 取消
+          </button>
+        )}
         {pendingPlay && (
           <p className="nr-queue-note" role="status">
             歌曲切换中，暂不可修改队列。
@@ -794,6 +809,7 @@ export const QueueDrawer = memo(function QueueDrawer({
               >
               {tracks.map((track, index) => {
                 const current = index === currentIndex;
+                const marked = isStop(stopPlan, track);
                 const picked =
                   selectedTrack?.provider === track.provider &&
                   selectedTrack?.id === track.id &&
@@ -879,6 +895,7 @@ export const QueueDrawer = memo(function QueueDrawer({
                     <button
                       type="button"
                       className="queue-song"
+                      disabled={isInterlude}
                       onClick={() =>
                         !isMixed && track.provider === 'netease'
                           ? setSelectedTrack({
@@ -910,6 +927,21 @@ export const QueueDrawer = memo(function QueueDrawer({
 
                     {!isFm && (
                       <div className="nr-queue-actions">
+                        {!isInterlude && currentIndex >= 0 && (
+                          <button
+                            type="button"
+                            className="nr-row-act nr-stop-btn"
+                            disabled={pendingPlay}
+                            aria-pressed={marked}
+                            aria-label={(marked ? '取消收台：' : '播到这里收台：') + track.name}
+                            title={marked ? '取消收台' : index < currentIndex
+                              ? '按顺序绕回，播到这里收台（替代睡眠定时）'
+                              : '按顺序播到这里收台（替代睡眠定时）'}
+                            onClick={() => stopAfter(activeQueue, index)}
+                          >
+                            <Icon name="moon" className="nr-icon is-xs" />
+                          </button>
+                        )}
                         {playNextTarget >= 0 && (
                           <button
                             type="button"
@@ -951,7 +983,7 @@ export const QueueDrawer = memo(function QueueDrawer({
                 aria-labelledby="clear-queue-title"
               >
                 <p id="clear-queue-title">
-                  {isMixed
+                  {isInterlude ? '停止插播并取消返回？原队列会保留。' : isMixed
                     ? '确定清空当前跨源混合队列？正在播放的歌曲会停止。'
                     : '确定清空此工作区队列？正在播放的本平台歌曲会停止。'}
                 </p>

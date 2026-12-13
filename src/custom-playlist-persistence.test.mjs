@@ -222,3 +222,41 @@ test('只有旧版缓存、没有歌单文件时仍可自动迁移', () => scena
   assert.deepEqual(disk, payload(old));
   assert.deepEqual(loadCustomPlaylistCache(), { playlists: old, pendingDisk: false });
 }));
+
+test('超过 2 MiB 的旧缓存允许逐步删减歌单，降至限制内后恢复写盘', () => scenario(async h => {
+  const oversized = Array.from({ length: 6 }, (_, p) =>
+    playlist(`超大歌单${p}`, Array.from({ length: 1000 }, (_, i) => track(p * 1000 + i + 1, '歌'.repeat(120))))
+  );
+  saveCustomPlaylists(oversized, undefined, { pendingDisk: true });
+  let diskWrites = 0;
+  let lastDisk = null;
+  await h.mount({
+    customPlaylistsLoad: async () => ({ status: 'empty' }),
+    customPlaylistsSave: async data => {
+      diskWrites++;
+      lastDisk = data;
+      return { saved: true };
+    },
+  });
+  assert.match(h.api.customPlaylistStorage?.message, /超过 2 MiB/);
+  assert.equal(diskWrites, 0);
+
+  // 删除第一张后仍超 2 MiB，但严格缩小，应允许逐步删减并保留恢复缓存
+  await act(async () => {
+    const res = h.api.handleDeleteCustomPlaylist(h.api.customPlaylists[0].id);
+    assert.equal(res?.error, undefined);
+  });
+  assert.equal(h.api.customPlaylists.length, 5);
+  assert.equal(diskWrites, 0);
+
+  // 继续删减直至降到 2 MiB 以内后，自动写盘成功
+  while (h.api.customPlaylists.length > 2) {
+    await act(async () => {
+      h.api.handleDeleteCustomPlaylist(h.api.customPlaylists[0].id);
+    });
+  }
+  assert.equal(h.api.customPlaylists.length, 2);
+  assert.ok(diskWrites >= 1);
+  assert.equal(lastDisk.playlists.length, 2);
+  assert.equal(h.api.customPlaylistStorage, null);
+}));

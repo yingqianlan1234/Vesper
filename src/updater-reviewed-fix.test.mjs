@@ -160,7 +160,7 @@ test('下载进度仅对当前下载有效，迟到事件不能覆盖失败或�
   assert.equal(h.api.updateState.progress.downloadedBytes, 125);
 }));
 
-test('已下载后改源、设置写入失败或安装失败，都能直接重试安装', () => scenario(async h => {
+test('已下载后改源清除失效的就绪状态并重检，非路由设置失败或安装失败仍保留可重试安装', () => scenario(async h => {
   let attempts = 0;
   h.desktop.updaterInstall = async () => {
     if (++attempts === 1) throw Object.assign(new Error('安装失败'), { code: 'upstream' });
@@ -169,12 +169,18 @@ test('已下载后改源、设置写入失败或安装失败，都能直接重�
     await h.api.installDownloadedUpdate();
     await h.api.runUpdateCheck();
     await h.api.startUpdateDownload();
-    await h.api.handleChangeUpdateSource('mirror');
-    await h.api.runUpdateCheck();
   });
+  assert.equal(h.api.updateState.phase, 'ready');
+  await act(async () => {
+    await h.api.handleChangeUpdateSource('mirror');
+  });
+  assertMirrorError(h);
+  await act(async () => {
+    await h.api.handleSwitchSourceAndRetry('github');
+    await h.api.startUpdateDownload();
+  });
+  assert.equal(h.api.updateState.phase, 'ready');
   assert.equal(attempts, 0);
-  assert.deepEqual(h.calls, [['check', 'github'], ['download', true]]);
-  assert.equal(h.api.updateConfig.source, 'mirror');
   h.desktop.updaterConfigSet = async () => { throw new Error('设置写入失败'); };
   await act(async () => { await h.api.handleToggleAutoCheck(true); });
   assert.equal(h.api.updateState.phase, 'ready');
@@ -253,3 +259,37 @@ test('切换更新通道清空 ready 状态并按新通道重新检查，只读�
   assert.equal(h.api.updateState.info?.version, '1.6.3-pre.1');
   assert.equal(h.api.updateState.info?.channel, 'beta');
 }));
+
+test('关闭自动检查更新时启动不主动查询通道版本号', async () => {
+  const dom = new JSDOM('<div id="root"></div>', { url: 'http://localhost' });
+  globalThis.window = dom.window;
+  globalThis.document = dom.window.document;
+  globalThis.IS_REACT_ACT_ENVIRONMENT = true;
+  window.__TAURI_EVENT_PLUGIN_INTERNALS__ = { unregisterListener() {} };
+  window.__TAURI_INTERNALS__ = { transformCallback: () => 1, invoke: async () => 1 };
+  let versionCalls = 0;
+  let api;
+  const desktop = {
+    updaterConfigGet: async () => ({ autoCheck: false, pubkeyConfigured: true, source: 'github', channel: 'stable' }),
+    updaterChannelVersions: async () => {
+      versionCalls++;
+      return { source: 'github', stableVersion: '1.6.2', betaVersion: '1.6.3-pre.1' };
+    },
+  };
+  function Harness() {
+    api = useUpdater({ canAppUpdater: true, desktop, errorText: e => e.message });
+    return createElement('span', null, api.updateConfig.channel);
+  }
+  const root = createRoot(document.getElementById('root'));
+  await act(async () => { root.render(createElement(Harness)); });
+  try {
+    assert.equal(versionCalls, 0);
+    await act(async () => { await api.refreshChannelVersions(); });
+    assert.equal(versionCalls, 1);
+    assert.equal(api.channelVersions.betaVersion, '1.6.3-pre.1');
+  } finally {
+    await act(async () => { root.unmount(); });
+    dom.window.close();
+    for (const key of ['window', 'document', 'IS_REACT_ACT_ENVIRONMENT']) delete globalThis[key];
+  }
+});

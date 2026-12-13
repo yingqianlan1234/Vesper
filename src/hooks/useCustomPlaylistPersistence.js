@@ -11,8 +11,10 @@ const MAX_DISK_BYTES = 2 * 1024 * 1024;
 const TOO_LARGE = '改动后歌单总大小超过 2 MiB，原歌单未改动。请缩减备份内容或先移出部分曲目。';
 const CACHE_FAILED = '无法写入歌单恢复缓存，原歌单未改动。请检查本地存储后重试。';
 
-const fitsOnDisk = playlists =>
-  new TextEncoder().encode(JSON.stringify(customPlaylistPayload(playlists))).byteLength <= MAX_DISK_BYTES;
+const payloadByteLength = playlists =>
+  new TextEncoder().encode(JSON.stringify(customPlaylistPayload(playlists))).byteLength;
+
+const fitsOnDisk = playlists => payloadByteLength(playlists) <= MAX_DISK_BYTES;
 
 const STORAGE_NOTICES = {
   saving: { message: '正在写入本机歌单文件…' },
@@ -135,7 +137,22 @@ export function useCustomPlaylistPersistence({ canCustomPlaylistsStorage, deskto
     if (canCustomPlaylistsStorage && !sync.current.ready) {
       return { error: '歌单文件尚未读到。请等待加载或在歌单提示中重试，原歌单未改动。' };
     }
-    if (canCustomPlaylistsStorage && !fitsOnDisk(list)) return { error: TOO_LARGE };
+    if (canCustomPlaylistsStorage) {
+      const nextBytes = payloadByteLength(list);
+      if (nextBytes > MAX_DISK_BYTES) {
+        const currentBytes = payloadByteLength(customPlaylistsRef.current);
+        if (currentBytes > MAX_DISK_BYTES && nextBytes < currentBytes) {
+          if (!saveCustomPlaylists(list, undefined, { pendingDisk: true })) {
+            return { error: CACHE_FAILED };
+          }
+          sync.current.pending = true;
+          showList(list);
+          setStoragePhase('oversize-cache');
+          return { done: Promise.resolve('oversize') };
+        }
+        return { error: TOO_LARGE };
+      }
+    }
     if (!saveCustomPlaylists(list, undefined, { pendingDisk: canCustomPlaylistsStorage })) {
       return { error: CACHE_FAILED };
     }

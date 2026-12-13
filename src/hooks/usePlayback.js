@@ -472,7 +472,8 @@ export function usePlayback({
         update('local', { storageStatus });
       },
     );
-    void localSaved.current.writer(payload);
+    const localWrite = Promise.resolve(localSaved.current.writer(payload)).catch(() => {});
+    saved.current.chain = Promise.all([saved.current.chain.catch(() => {}), localWrite]).then(() => {});
   };
 
   const saveNow = (progressProvider = null) => {

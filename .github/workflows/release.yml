@@ -62,7 +62,7 @@ jobs:
           )"
           tag="v$version"
           prerelease=false
-          if [[ "$version" == *-* ]]; then
+          if [[ "${version%%+*}" == *-* ]]; then
             prerelease=true
           fi
           echo "prerelease=$prerelease" >> "$GITHUB_OUTPUT"
@@ -296,6 +296,8 @@ jobs:
     runs-on: ubuntu-latest
     needs: [verify-release, build-windows, build-macos]
     if: ${{ !cancelled() && needs.verify-release.result == 'success' && needs.build-macos.result == 'success' && (inputs.macos_tag != '' || needs.build-windows.result == 'success') }}
+    outputs:
+      sync_beta: ${{ steps.release_state.outputs.sync_beta }}
     concurrency:
       group: vesper-release-${{ needs.verify-release.outputs.tag }}
       cancel-in-progress: false
@@ -468,6 +470,13 @@ jobs:
         if: github.event_name == 'workflow_dispatch' && inputs.macos_tag == '' && inputs.draft == false
         run: gh release edit "$RELEASE_TAG" --draft=false "$PRERELEASE_FLAG"
 
+      - name: Check whether the release is a public prerelease
+        id: release_state
+        run: |
+          sync_beta="$(gh release view "$RELEASE_TAG" --json isDraft,isPrerelease \
+            --jq '.isDraft == false and .isPrerelease == true')"
+          echo "sync_beta=$sync_beta" >> "$GITHUB_OUTPUT"
+
   sync-beta-channel:
     runs-on: ubuntu-latest
     needs: [verify-release, publish-release]
@@ -475,8 +484,7 @@ jobs:
     if: >-
       !cancelled() && (
         (github.event_name == 'release' && github.event.release.prerelease && !github.event.release.draft) ||
-        (github.event_name == 'workflow_dispatch' && inputs.draft == false &&
-         needs.publish-release.result == 'success' && needs.verify-release.outputs.prerelease == 'true')
+        (needs.publish-release.result == 'success' && needs.publish-release.outputs.sync_beta == 'true')
       )
     concurrency:
       group: updater-channels-sync

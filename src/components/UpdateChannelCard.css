@@ -362,7 +362,14 @@
 }
 
 :root[data-theme='crystal'] .nr-uca-card.is-selected .nr-uca-code {
+  color: #9A3F0E;
+  border-color: rgba(154, 63, 14, 0.34);
   background: var(--nr-accent-soft);
+}
+
+:root[data-theme='crystal'] .nr-uca-active-badge,
+:root[data-theme='crystal'] .nr-uca-card.is-selected .nr-uca-ver-value.is-ready {
+  color: #9A3F0E;
 }
 
 :root[data-theme='crystal'] .nr-uca-refresh {

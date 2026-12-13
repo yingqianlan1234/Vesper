@@ -214,14 +214,14 @@ export function useUpdater({ canAppUpdater, desktop, errorText, beforeInstall })
     } finally {
       setBusyAction(null);
     }
-    if (channelChanged) {
+    if (channelChanged || (route && phase === 'ready')) {
       commitUpdateState(IDLE_UPDATE);
       setShowUpdaterDialog(false);
     }
     if (sourceChanged) {
       void refreshChannelVersions({ sourceOverride: saved.source });
     }
-    if (route && (forceCheck || phase === 'available' || phase === 'checking' || (channelChanged && phase === 'ready'))) {
+    if (route && (forceCheck || phase === 'available' || phase === 'checking' || phase === 'ready')) {
       await runUpdateCheck(
         channelChanged
           ? { sourceOverride: saved.source, channelOverride: saved.channel }
@@ -339,7 +339,9 @@ export function useUpdater({ canAppUpdater, desktop, errorText, beforeInstall })
       .then(cfg => {
         if (!active || !cfg) return;
         const normalized = commitUpdateConfig(cfg);
-        refreshVersionsOnStartup(normalized.source);
+        if (normalized.autoCheck) {
+          refreshVersionsOnStartup(normalized.source);
+        }
         if (normalized.autoCheck && normalized.pubkeyConfigured) {
           const delayMs =
             typeof window !== 'undefined' && Number.isFinite(window.__VESPER_UPDATER_DELAY_MS__)

@@ -35,6 +35,7 @@ struct Permit {
 #[derive(Default)]
 pub(crate) struct ListeningGate {
     enabled_for: Option<Account>,
+    consent_generation: u64,
     permits: VecDeque<Permit>,
     recent_attempts: VecDeque<Instant>,
     in_flight: bool,
@@ -49,6 +50,7 @@ impl ListeningGate {
     fn enable(&mut self, account: Account) {
         if self.enabled_for != Some(account) {
             self.clear_permission();
+            self.consent_generation += 1;
             self.enabled_for = Some(account);
         }
     }
@@ -84,7 +86,7 @@ impl ListeningGate {
         token: &str,
         seconds: u64,
         now: Instant,
-    ) -> Result<Permit> {
+    ) -> Result<(Permit, u64)> {
         if self.enabled_for != Some(account) {
             return Err(err("auth", "网易云账号已变化，或本次同步未开启"));
         }
@@ -118,7 +120,19 @@ impl ListeningGate {
         }
         self.recent_attempts.push_back(now);
         self.in_flight = true;
-        Ok(permit)
+        Ok((permit, self.consent_generation))
+    }
+
+    fn finish(&mut self, account: Account, generation: u64, outcome: &Result<()>) {
+        self.in_flight = false;
+        if self.enabled_for == Some(account)
+            && self.consent_generation == generation
+            && outcome
+                .as_ref()
+                .is_err_and(|error| matches!(error.kind, "auth" | "permission"))
+        {
+            self.clear_permission();
+        }
     }
 }
 
@@ -317,7 +331,7 @@ pub(crate) async fn netease_listening_report(
     if permit.len() != 32 || !permit.bytes().all(|b| b.is_ascii_hexdigit()) {
         return Err(err("validation", "无效的播放会话"));
     }
-    let (account, permit, auth_cookie) = {
+    let (account, permit, consent_generation, auth_cookie) = {
         let mut session = app
             .session
             .lock()
@@ -332,24 +346,20 @@ pub(crate) async fn netease_listening_report(
             .filter(|pair| pair.starts_with("MUSIC_U=") || pair.starts_with("__csrf="))
             .collect::<Vec<_>>()
             .join("; ");
-        let permit = session
-            .listening
-            .reserve(account, &permit, seconds, Instant::now())?;
-        (account, permit, auth_cookie)
+        let (permit, consent_generation) =
+            session
+                .listening
+                .reserve(account, &permit, seconds, Instant::now())?;
+        (account, permit, consent_generation, auth_cookie)
     };
     let outcome = transmit(&app, &auth_cookie, permit.track_id, seconds, ended).await;
     let mut session = app
         .session
         .lock()
         .map_err(|_| err("storage", "会话不可用"))?;
-    session.listening.in_flight = false;
-    if session.listening.enabled_for == Some(account)
-        && outcome
-            .as_ref()
-            .is_err_and(|error| matches!(error.kind, "auth" | "permission"))
-    {
-        session.listening.clear_permission();
-    }
+    session
+        .listening
+        .finish(account, consent_generation, &outcome);
     outcome
 }
 
@@ -378,7 +388,10 @@ mod tests {
         let token = gate.issue(account, 9, Some(300), start).unwrap();
         let now = start + Duration::from_secs(40);
         assert!(gate.reserve(other, &token, 30, now).is_err());
-        assert_eq!(gate.reserve(account, &token, 30, now).unwrap().track_id, 9);
+        assert_eq!(
+            gate.reserve(account, &token, 30, now).unwrap().0.track_id,
+            9
+        );
         assert!(gate.reserve(account, &token, 30, now).is_err());
         gate.in_flight = false;
         let token = gate.issue(account, 9, Some(300), start).unwrap();
@@ -389,6 +402,34 @@ mod tests {
         assert!(gate.reserve(account, &replay, 30, now + MIN_GAP).is_ok());
         gate.clear_permission();
         assert!(gate.issue(account, 9, Some(300), now).is_none());
+    }
+
+    #[test]
+    fn stale_failure_preserves_renewed_consent_and_permit() {
+        let account = Account {
+            id: 7,
+            generation: 2,
+        };
+        let start = Instant::now();
+        let elapsed = Duration::from_secs(30);
+        for kind in ["auth", "permission"] {
+            let mut gate = ListeningGate::default();
+            gate.enable(account);
+            let first = gate.issue(account, 9, None, start).unwrap();
+            let now = start + elapsed;
+            let (_, old) = gate.reserve(account, &first, 30, now).unwrap();
+            gate.clear_permission();
+            gate.enable(account);
+            let next = gate.issue(account, 10, None, now).unwrap();
+            let failure = Err(err(kind, "拒绝上报"));
+            gate.finish(account, old, &failure);
+            assert_eq!(gate.enabled_for, Some(account));
+            let (permit, current) = gate.reserve(account, &next, 30, now + elapsed).unwrap();
+            assert_eq!(permit.track_id, 10);
+            assert!(current > old);
+            gate.finish(account, current, &failure);
+            assert_eq!(gate.enabled_for, None);
+        }
     }
 
     #[test]

@@ -50,3 +50,18 @@ test('仅发有许可的本次实际秒数，重复结束不补发，重听用�
     {accountId:'a',permit:'replay',seconds:35,ended:true},
   ]);
 });
+
+test('云盘歌曲经自建歌单保存和恢复后仍保持禁止上报标记', async () => {
+  const {isNeteaseCatalogListen} = await import('./listening.js');
+  const {sanitizeCustomTrack, hydrateCustomTrack} = await import('./custom-playlists.js');
+  const saved = sanitizeCustomTrack({provider: 'netease', id: 42, name: '云盘曲目', t: 1});
+  assert.equal(saved.isCloud, true);
+  const restored = hydrateCustomTrack(saved, {netease: {profile: {userId: 7}}});
+  assert.equal(restored.isCloud, true);
+  assert.equal(isNeteaseCatalogListen(restored, 'custom-playlist'), false);
+
+  const normalSaved = sanitizeCustomTrack({provider: 'netease', id: 43, name: '正常曲目', t: 0});
+  assert.equal(normalSaved.isCloud, undefined);
+  const normalRestored = hydrateCustomTrack(normalSaved, {netease: {profile: {userId: 7}}});
+  assert.equal(isNeteaseCatalogListen(normalRestored, 'custom-playlist'), true);
+});

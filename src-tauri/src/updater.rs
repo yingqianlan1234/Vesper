@@ -630,24 +630,92 @@ fn parse_proxy(raw: &str) -> Option<Url> {
     Some(url)
 }
 
+#[derive(Clone, PartialEq)]
+struct UpdateProxy {
+    url: Url,
+    overrides: String,
+    no_proxy: String,
+}
+
+impl UpdateProxy {
+    fn route(&self, target: &Url) -> Option<Url> {
+        if target.scheme() != "https" {
+            return None;
+        }
+        let host = target.host_str()?.trim_end_matches('.');
+        let port = target.port_or_known_default()?;
+        let matches = |rule: &str, suffix: bool| {
+            let rule = rule.trim();
+            let rule = match rule.rsplit_once(':') {
+                Some((name, number)) if !number.contains(']') => {
+                    if number.parse::<u16>() != Ok(port) {
+                        return false;
+                    }
+                    name
+                }
+                _ => rule,
+            };
+            if rule == "<local>" {
+                return !host.contains(['.', ':']);
+            }
+            if rule.contains('*') {
+                let mut parts = rule.split('*');
+                let Some(mut rest) = host.strip_prefix(parts.next().unwrap()) else {
+                    return false;
+                };
+                let end = parts.next_back().unwrap();
+                for part in parts {
+                    let Some((_, tail)) = rest.split_once(part) else {
+                        return false;
+                    };
+                    rest = tail;
+                }
+                return rest.ends_with(end);
+            }
+            let domain = rule.trim_start_matches('.');
+            host == domain
+                || ((suffix || rule.starts_with('.'))
+                    && host
+                        .strip_suffix(domain)
+                        .is_some_and(|prefix| prefix.ends_with('.')))
+        };
+        if self.overrides.split(';').any(|rule| matches(rule, false))
+            || self
+                .no_proxy
+                .split([',', ';'])
+                .any(|rule| matches(rule, true))
+        {
+            return None;
+        }
+        Some(self.url.clone())
+    }
+}
+
 #[cfg(windows)]
-fn windows_proxy() -> Option<Url> {
-    ["HTTPS_PROXY", "ALL_PROXY"]
+fn windows_proxy() -> Option<UpdateProxy> {
+    let key = windows_registry::CURRENT_USER
+        .open(r"Software\Microsoft\Windows\CurrentVersion\Internet Settings")
+        .ok()
+        .filter(|key| key.get_u32("ProxyEnable").ok() == Some(1));
+    let url = ["HTTPS_PROXY", "ALL_PROXY"]
         .iter()
         .find_map(|name| parse_proxy(&std::env::var(name).ok()?))
-        .or_else(|| {
-            let key = windows_registry::CURRENT_USER
-                .open(r"Software\Microsoft\Windows\CurrentVersion\Internet Settings")
-                .ok()?;
-            if key.get_u32("ProxyEnable").ok()? != 1 {
-                return None;
-            }
-            parse_proxy(&key.get_string("ProxyServer").ok()?)
-        })
+        .or_else(|| parse_proxy(&key.as_ref()?.get_string("ProxyServer").ok()?))?;
+    Some(UpdateProxy {
+        url,
+        overrides: key
+            .and_then(|key| key.get_string("ProxyOverride").ok())
+            .unwrap_or_default()
+            .to_ascii_lowercase(),
+        no_proxy: std::env::var("NO_PROXY")
+            .or_else(|_| std::env::var("no_proxy"))
+            .unwrap_or_default()
+            .to_ascii_lowercase(),
+    })
 }
 
 struct VersionClient {
-    proxy: Option<Url>,
+    proxy: Option<UpdateProxy>,
     client: reqwest::Client,
 }
 
@@ -656,7 +724,7 @@ impl UpdaterState {
         #[cfg(windows)]
         let proxy = windows_proxy();
         #[cfg(not(windows))]
-        let proxy: Option<Url> = None;
+        let proxy: Option<UpdateProxy> = None;
         let mut clients = self.clients.lock().unwrap_or_else(|e| e.into_inner());
         if let Some(cached) = clients.get(&source).filter(|c| c.proxy == proxy) {
             return Ok(cached.client.clone());
@@ -684,8 +752,8 @@ impl UpdaterState {
         {
             builder = builder.no_proxy();
         }
-        if let Some(url) = &proxy {
-            builder = builder.proxy(reqwest::Proxy::https(url.clone()).map_err(version_error)?);
+        if let Some(config) = proxy.clone() {
+            builder = builder.proxy(reqwest::Proxy::custom(move |url| config.route(url)));
         }
         let client = builder.build().map_err(version_error)?;
         clients.insert(
@@ -885,8 +953,10 @@ async fn check_endpoint(
             #[cfg(windows)]
             let builder = {
                 let builder = builder.no_proxy();
-                match windows_proxy().and_then(|url| updater_http::Proxy::https(url).ok()) {
-                    Some(proxy) => builder.proxy(proxy),
+                match windows_proxy() {
+                    Some(config) => {
+                        builder.proxy(updater_http::Proxy::custom(move |url| config.route(url)))
+                    }
                     None => builder,
                 }
             };
@@ -1190,6 +1260,40 @@ mod tests {
         ] {
             assert!(parse_proxy(raw).is_none(), "{raw}");
         }
+    }
+
+    #[test]
+    fn update_proxy_bypasses_windows_and_environment_exceptions() {
+        let mut config = UpdateProxy {
+            url: parse_proxy("127.0.0.1:7890").unwrap(),
+            overrides: "*.github.com; mirror.example.org; <local>;192.168.*.*".into(),
+            no_proxy: "example.net, .internal.test, download.test:8443".into(),
+        };
+        for host in [
+            "api.github.com",
+            "mirror.example.org",
+            "intranet",
+            "192.168.1.2",
+            "example.net",
+            "cdn.example.net",
+            "cdn.internal.test",
+            "download.test:8443",
+        ] {
+            let target = Url::parse(&format!("https://{host}/latest")).unwrap();
+            assert_eq!(config.route(&target), None, "{host}");
+        }
+        for host in [
+            "github.com",
+            "api.github.com.example.org",
+            "otherexample.net",
+            "download.test",
+        ] {
+            let target = Url::parse(&format!("https://{host}/latest")).unwrap();
+            assert_eq!(config.route(&target).as_ref(), Some(&config.url), "{host}");
+        }
+        config.overrides.clear();
+        config.no_proxy = "*".into();
+        assert_eq!(config.route(&Url::parse(GITHUB_LATEST).unwrap()), None);
     }
 
     #[test]

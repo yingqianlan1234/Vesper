@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { invoke } from '@tauri-apps/api/core';
 import { parseSongLyrics } from '../lyrics.js';
+import { isNeteaseCatalogListen } from '../listening.js';
 import { createLocalQueueWriter, localQueueSnapshot } from '../local-queue-snapshot.js';
 import { installMediaSession, updateMediaSession } from '../media-session.js';
 import {
@@ -277,7 +278,10 @@ export function usePlayback({
             isTrial,
           }
         : null;
-    return { streamUrl, trialBanner, nextTrackQuality };
+    return {
+      streamUrl, trialBanner, nextTrackQuality,
+      permit: id === 'netease' && !trialBanner ? info?.listeningPermit : null,
+    };
   };
 
   const cancelPlaylistFill = (provider, playlistId) => {
@@ -976,7 +980,7 @@ export function usePlayback({
               data => ({ data }),
               () => ({ failed: true })
             );
-      const { streamUrl, trialBanner: resolvedBanner, nextTrackQuality } = await resolveTrackStream(
+      const { streamUrl, trialBanner: resolvedBanner, nextTrackQuality, permit } = await resolveTrackStream(
         p,
         id,
         targetSong
@@ -1034,6 +1038,8 @@ export function usePlayback({
         accountId: targetSong.accountId,
         trackId: targetSong.id,
         source: snapshot.source || 'unknown',
+        permit,
+        reportable: isNeteaseCatalogListen(targetSong, snapshot.source, Boolean(trialBanner)),
       });
       const qqResume = qqSaved.current.resume;
       const resume = isMixed
@@ -1274,6 +1280,8 @@ export function usePlayback({
             accountId: prior.song.accountId,
             trackId: prior.song.id,
             source: prior.previousQueue?.source || 'unknown',
+            // This is a continuation after a failed switch, not a new listen.
+            reportable: false,
           });
           const target = audio.current;
           if (prior.source) {
@@ -1387,6 +1395,7 @@ export function usePlayback({
       const resolved = await resolveTrackStream(p, id, current);
       if (!valid()) return true;
       trialBanner = resolved.trialBanner;
+      if (trialBanner) listening.current.disqualify();
       setTrackQuality(resolved.nextTrackQuality);
 
       a.addEventListener(

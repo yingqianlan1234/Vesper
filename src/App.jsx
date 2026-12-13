@@ -53,6 +53,7 @@ import { usePlayback } from './hooks/usePlayback.js';
 import { useAccounts } from './hooks/useAccounts.js';
 import { usePageTransitions } from './hooks/usePageTransitions.js';
 import { useSearchSuggest } from './hooks/useSearchSuggest.js';
+import { useNeteaseListeningReport } from './hooks/useNeteaseListeningReport.js';
 
 const makeWorkspace = () => ({
   query: '',
@@ -150,7 +151,6 @@ export function App({
   const [mixedQueue, setMixedQueue] = useState(null);
   const mixedQueueRef = useRef(null);
 
-  const [reportAllowed, setReportAllowed] = useState(false);
   const [showDiagnostics, setShowDiagnostics] = useState(false);
   const [, setDiagnosticVersion] = useState(0);
   const [, setLastDiagnostic] = useState(null);
@@ -179,6 +179,14 @@ export function App({
     local: latestRequest(),
   });
   const qrRequest = useRef(latestRequest());
+  const neteaseListening = useNeteaseListeningReport({
+    supported: capabilities.netease.reportListening,
+    workspace: workspaces.netease,
+    workRef,
+    identity,
+    listening,
+    getProvider,
+  });
 
   const errorText = e => e?.message || '操作失败，请稍后重试';
   const tagged = (items, id, accountId) => items.map(item => ({ ...item, provider: id, accountId }));
@@ -1733,6 +1741,7 @@ export function App({
           onImportCustomPlaylists={handleImportCustomPlaylists}
           customImportStatus={customImportStatus}
           customPlaylistStorage={customPlaylistStorage}
+          neteaseListening={neteaseListening}
           playbackRate={playbackRate}
           onChangeRate={changePlaybackRate}
           sleepMode={sleepMode}
@@ -2032,7 +2041,7 @@ export function App({
           stopSmoothFade();
           setBuffering(false);
           sampleListening(e.currentTarget);
-          listening.current.settle();
+          listening.current.settle(true);
           if (diagnosticsOn.current) setLastDiagnostic(listening.current.diagnosticSnapshot());
           setPlaying(false);
           if (sleepRef.current.mode === 'track') {

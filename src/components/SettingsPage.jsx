@@ -90,6 +90,7 @@ export const SettingsPage = memo(function SettingsPage({
   customImportStatus,
   customPlaylistStorage,
   // 播放与听感
+  neteaseListening,
   playbackRate,
   onChangeRate,
   sleepMode,
@@ -789,6 +790,29 @@ export const SettingsPage = memo(function SettingsPage({
                         <button type="button" className="nr-more-reload" onClick={onReloadQqWithQuality}>
                           按当前音质重载本首
                         </button>
+                      )}
+                    </div>
+                  )}
+
+                  {neteaseListening && (
+                    <div className="nr-settings-field">
+                      <span className="nr-more-label">网易云播放记录同步（实验）</span>
+                      <p className="nr-settings-note">
+                        仅向当前网易云账号发送确实听过的在线歌曲和有效秒数。听满 30 秒后，在切歌或播完时尝试同步。重启默认关闭，不补历史，也不保证计入官方时长或年报。
+                      </p>
+                      <button
+                        type="button"
+                        className={'nr-seg-btn' + (neteaseListening.enabled ? ' is-on' : '')}
+                        aria-label="网易云播放记录同步（实验）"
+                        aria-pressed={neteaseListening.enabled}
+                        disabled={!neteaseListening.signedIn || neteaseListening.busy}
+                        onClick={() => void neteaseListening.setEnabled(!neteaseListening.enabled)}
+                      >
+                        {neteaseListening.enabled ? '本次已开启' : '本次关闭'}
+                      </button>
+                      {!neteaseListening.signedIn && <p className="nr-settings-note">登录网易云后可用。</p>}
+                      {neteaseListening.message && (
+                        <p className="nr-settings-note" role="status">{neteaseListening.message}</p>
                       )}
                     </div>
                   )}

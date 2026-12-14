@@ -1223,7 +1223,7 @@ export function App({
       />
 
       <LibraryBar
-        inert={view !== 'library'}
+        inert={view !== 'library' || searchFocus !== 'off'}
         platformFlavor={platformFlavor}
         sideExpanded={sideExpanded}
         setSideExpanded={setSideExpanded}

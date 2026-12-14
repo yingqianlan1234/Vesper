@@ -159,12 +159,16 @@ try {
   await wait(() => document.querySelector('.empty-search input') && button('联想测试账号 · 刷新'), '首页大搜索框与账号加载');
   const app = () => document.querySelector('.app');
   const scrim = () => document.querySelector('.nr-search-scrim');
+  const sidebar = () => document.querySelector('.library-bar');
+  const sidebarInert = () => sidebar().hasAttribute('inert');
+  assert.equal(sidebarInert(), false, '未搜索时可使用侧栏');
   let emptyInput = document.querySelector('.empty-search input');
 
   // 1. 聚焦首页大搜索框：聚光灯高亮 + 全屏模糊遮罩 + 历史联想
   emptyInput.focus();
   await wait(() => app().dataset.searchFocus === 'empty', '首页搜索框进入聚光灯态');
   assert.equal(scrim().dataset.open, 'true');
+  assert.equal(sidebarInert(), true, '首页搜索期间禁止操作侧栏');
   assert(document.querySelector('.nr-search-host.is-empty.is-spotlight'));
   await wait(() => document.querySelector('.nr-suggest-item')?.textContent.includes('夜车'), '空词聚焦展示历史联想');
 
@@ -185,20 +189,24 @@ try {
   await wait(() => neteaseSearchCalls.includes('夜曲 周杰伦'), '回车选中联想词并执行搜索');
   await wait(() => app().dataset.searchFocus === 'off', '提交搜索后退出聚光灯模糊');
   assert.equal(scrim().dataset.open, 'false');
+  assert.equal(sidebarInert(), false, '提交后恢复侧栏交互');
 
   // 4. 顶栏搜索框聚焦、Esc 收起、点击遮罩收起
   await wait(() => document.querySelector('.nr-top-search input'), '结果页显示顶栏搜索框');
   const topInput = document.querySelector('.nr-top-search input');
   topInput.focus();
   await wait(() => app().dataset.searchFocus === 'top' && scrim().dataset.open === 'true', '顶栏进入聚光灯态');
+  assert.equal(sidebarInert(), true, '顶栏搜索期间禁止操作侧栏');
   topInput.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
   await wait(() => app().dataset.searchFocus === 'off' && scrim().dataset.open === 'false', 'Esc 收起搜索聚焦');
   assert.equal(app().dataset.view, 'library', 'Esc 优先关闭搜索而不误切页面');
+  assert.equal(sidebarInert(), false, 'Esc 后恢复侧栏交互');
 
   topInput.focus();
   await wait(() => app().dataset.searchFocus === 'top', '再次聚焦顶栏');
   scrim().dispatchEvent(new MouseEvent('mousedown', { bubbles: true }));
   await wait(() => app().dataset.searchFocus === 'off', '点击模糊遮罩关闭聚焦');
+  assert.equal(sidebarInert(), false, '点击遮罩后恢复侧栏交互');
 
   // 5. QQ 音乐联想与请求去乱序
   button('QQ 音乐').click();

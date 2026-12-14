@@ -644,6 +644,17 @@ html[data-ambient='off'] .nr-ambient-layer *,
   pointer-events: none;
 }
 
+/* Explicitly soften sidebar controls on WebViews that only dim this layer.
+   Filter the children so the narrow sidebar keeps its fixed-position geometry. */
+.app:is([data-search-focus='top'], [data-search-focus='empty']) .library-bar {
+  z-index: 46;
+}
+
+.app:is([data-search-focus='top'], [data-search-focus='empty']) .library-bar :is(.lw-side-toggle, .lw-side-menu) {
+  filter: blur(6px);
+  opacity: 0.3;
+}
+
 .app[data-search-focus='empty'] .lw-library {
   z-index: 55;
   overflow: visible;

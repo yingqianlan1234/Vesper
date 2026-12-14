@@ -1,6 +1,6 @@
 {
   "name": "vesper",
-  "version": "1.6.6-pre.3",
+  "version": "1.6.6",
   "description": "",
   "main": "index.js",
   "scripts": {

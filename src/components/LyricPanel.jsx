@@ -2,7 +2,6 @@ import React, { memo, useCallback, useEffect, useId, useLayoutEffect, useMemo, u
 import { useVisibleLyricIndex } from '../hooks/useVisibleLyricIndex.js';
 import { useStageMotion } from '../hooks/useStageMotion.js';
 import { KaraokeLine } from './KaraokeLine.jsx';
-import { LyricCopyDialog } from './LyricCopyDialog.jsx';
 import { Icon } from './Icons.jsx';
 
 const rowShift = row => parseFloat(window.getComputedStyle(row).translate?.split(' ')[1]) || 0;
@@ -22,7 +21,8 @@ function lyricButton(line, i, actions, canMark, { activeIndex = -1, audio, showT
         : undefined}
       data-depth={activeIndex < 0 ? 3 : Math.min(3, distance)}
       data-moment-row={canMark ? i : undefined}
-      title={canMark ? '点击跳转 · 右键收藏这一句' : undefined}
+      aria-haspopup={canMark ? 'dialog' : undefined}
+      title={canMark ? '点击跳转 · 右键打开歌词操作' : undefined}
       onClick={() => actions.current.onSeek(line.at)}
     >
       {karaoke
@@ -66,7 +66,6 @@ export const LyricPanel = memo(function LyricPanel({
     rowAnimations.current.clear();
   };
   const [following, setFollowing] = useState(true);
-  const [copySnapshot, setCopySnapshot] = useState(null);
   const [showTrans, setShowTrans] = useState(true);
   const [showRomaji, setShowRomaji] = useState(false);
 
@@ -76,7 +75,7 @@ export const LyricPanel = memo(function LyricPanel({
   useLayoutEffect(() => { actions.current = { onSeek }; }, [onSeek]);
   const canMark = Boolean(onMoment);
   const momentHintId = useId();
-  const showMomentHint = canMark && canSaveMoment && lyrics.length > 0;
+  const showMomentHint = canMark && status === 'ready' && lyrics.length > 0;
   const plainRows = useMemo(() =>
     lyrics.map((line, i) => lyricButton(line, i, actions, canMark)), [lyrics, canMark]);
   const rows = plainRows.slice();
@@ -248,7 +247,7 @@ export const LyricPanel = memo(function LyricPanel({
           )}
           {showMomentHint && (
             <p className="nr-lyric-moment-hint" id={momentHintId}>
-              <span>右键歌词，记下这一句</span>
+              <span>{canSaveMoment ? '右键歌词，记下片刻或复制歌词' : '右键歌词即可复制'}</span>
               <span>聚焦歌词后按 <kbd>Shift+F10</kbd></span>
             </p>
           )}
@@ -266,16 +265,6 @@ export const LyricPanel = memo(function LyricPanel({
               }}
             >
               回到当前行
-            </button>
-          )}
-          {status === 'ready' && lyrics.length > 0 && (
-            <button
-              type="button"
-              className="nr-pill-toggle"
-              aria-haspopup="dialog"
-              onClick={event => setCopySnapshot({ lyrics, songName, hasTranslation, opener: event.currentTarget })}
-            >
-              复制歌词
             </button>
           )}
           {!embedded && (
@@ -299,7 +288,7 @@ export const LyricPanel = memo(function LyricPanel({
           if (!Number.isFinite(at)) return;
           e.preventDefault();
           row.focus({ preventScroll: true });
-          onMoment(at);
+          onMoment(at, { lyrics, songName, hasTranslation });
         } : undefined}
         onKeyDown={e => {
           if (['ArrowUp', 'ArrowDown', 'PageUp', 'PageDown', 'Home', 'End'].includes(e.key)) {
@@ -340,9 +329,6 @@ export const LyricPanel = memo(function LyricPanel({
           </div>
         )}
       </div>
-      {copySnapshot && (
-        <LyricCopyDialog snapshot={copySnapshot} onClose={() => setCopySnapshot(null)} />
-      )}
     </div>
   );
 });

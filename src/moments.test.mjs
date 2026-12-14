@@ -24,6 +24,9 @@ media.play = async function () {
   for (const name of ['loadedmetadata', 'play', 'playing']) this.dispatchEvent(new Event(name));
 };
 const $ = selector => document.querySelector(selector);
+const contextMenuAllowed = target =>
+  target.dispatchEvent(new window.MouseEvent('contextmenu', { bubbles: true, cancelable: true }));
+
 const wait = async fn => {
   for (let i = 0; i < 250; i++) {
     if (fn()) return;
@@ -35,6 +38,7 @@ const button = name => [...document.querySelectorAll('button')].find(b => b.text
 const open = async () => {
   $('.nr-moments-trigger').click();
   await wait(() => $('.nr-moments'));
+  assert.ok(!button('复制歌词'), 'the global moments view has no lyric action');
 };
 const close = async () => {
   window.dispatchEvent(new window.KeyboardEvent('keydown', { key: 'Escape' }));
@@ -55,7 +59,7 @@ window.__TAURI_INTERNALS__ = { invoke: async (cmd, args) => {
       id, name: '同名曲', artists: [{ name: '同一歌手' }], mediaMid: 'MID' + id, duration: 180000,
       album: { picUrl: 'https://example.invalid/cover' }, token: 'not-for-storage',
     })) };
-    case 'qq_web_lyric': return { lrc: { lyric: '[00:01.00]首句\n[00:21.25]歌词不得保存' } };
+    case 'qq_web_lyric': return { lrc: { lyric: '[00:01.00]首句\n[00:21.25]歌词不得保存\n[03:01.00]超时尾句' } };
     case 'qq_web_resolve':
       resolves.push([args.mid, args.mediaMid]);
       if (deny === true) throw Error('歌曲已下架');
@@ -75,6 +79,11 @@ try {
   await wait(() => button('合成歌单'));
   button('合成歌单').click();
   await wait(() => $('.song'));
+  assert.equal(contextMenuAllowed($('.song')), false, 'library rows suppress the WebView menu');
+  assert.equal(contextMenuAllowed($('.nr-ambient-layer')), false, 'plain surfaces suppress the WebView menu');
+  assert.equal(contextMenuAllowed($('input[type="range"]')), false, 'sliders suppress the WebView menu');
+  assert.equal(contextMenuAllowed($('.nr-search-host input')), true, 'search keeps text editing actions');
+  assert.ok(!$('.nr-moments'), 'right-click outside lyrics should not open Moments');
   $('.song').click();
   const audio = $('audio');
   await wait(() => !paused && audio.src.endsWith('/A'));
@@ -82,8 +91,9 @@ try {
   if (!$('.lyric-line')) $('.nr-current-trigger').click();
   await wait(() => document.querySelectorAll('.lyric-line').length >= 2);
   audio.currentTime = 36;
-  document.querySelectorAll('.lyric-line')[1].dispatchEvent(new window.MouseEvent('contextmenu', { bubbles: true }));
+  assert.equal(contextMenuAllowed(document.querySelectorAll('.lyric-line')[1]), false, 'lyric marks replace the native menu');
   await wait(() => $('.nr-moments input'));
+  assert.equal(contextMenuAllowed($('.nr-moments input')), true, 'note inputs keep text editing actions');
   assert.equal(audio.currentTime, 36);
   $('.nr-moments input').value = '桥段';
   button('保存片刻').click();
@@ -93,9 +103,27 @@ try {
   $('.nr-moments input').value = '桥段二';
   button('更新备注').click();
   await wait(() => readMoments()[0].note === '桥段二');
+  $('.nr-moments input').value = '未提交的修改';
+  button('复制歌词').click();
+  await wait(() => $('.nr-moments textarea'));
+  assert.equal(document.querySelectorAll('[role="dialog"][aria-modal="true"]').length, 1);
+  assert.equal($('.nr-moments textarea').value, '首句\n歌词不得保存\n超时尾句');
+  assert.ok($('.nr-moments textarea').readOnly);
+  button('记下片刻').click();
+  await wait(() => !$('.nr-moments textarea'));
+  assert.equal($('.nr-moments input').value, '未提交的修改');
+  assert.equal(audio.currentTime, 36);
   assert.equal(readMoments().length, 1);
   assert.doesNotMatch(window.localStorage.getItem('vesper.moments.v1'), /歌词|not-for-storage|:\/\/|token|picUrl/);
   await close();
+  assert.ok(!button('复制歌词'), 'no standalone copy action on stage');
+  const tail = document.querySelectorAll('.lyric-line')[2];
+  tail.dispatchEvent(new window.MouseEvent('contextmenu', { bubbles: true, cancelable: true }));
+  await wait(() => $('.nr-moments textarea'));
+  assert.ok(!$('.nr-moments input'), 'a cue outside track duration is copyable but not pinnable');
+  assert.equal($('.nr-moments textarea').value, '首句\n歌词不得保存\n超时尾句');
+  await close();
+  assert.equal(document.activeElement, tail);
   audio.currentTime = 1.25;
   await open();
   audio.currentTime = 9;

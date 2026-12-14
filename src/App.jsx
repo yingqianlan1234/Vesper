@@ -715,9 +715,9 @@ export function App({
     const draft = lyrics.length ? makeMomentDraft(0) : null;
     return Boolean(draft && belongsToWorkspace(draft, workRef.current));
   };
-  const openMoments = (at = restoredProgress?.position ?? audio.current?.currentTime) => {
-    // Snapshot the instant before the user spends time typing a note.
-    setMoments({ draft: makeMomentDraft(at) });
+  const openMoments = (at = restoredProgress?.position ?? audio.current?.currentTime, lyricSnapshot) => {
+    // The song may advance while the user writes a note or selects lyrics.
+    setMoments({ draft: makeMomentDraft(at), lyricSnapshot });
   };
   const searchOverlayBlocking = Boolean(
     hasCloseDialog ||
@@ -780,9 +780,9 @@ export function App({
     const focusable = () =>
       Array.from(
         box?.querySelectorAll(
-          'button:not([disabled]),input:not([disabled]),[tabindex]:not([tabindex="-1"])'
+          'button:not([disabled]),input:not([disabled]),textarea:not([disabled]),[tabindex]:not([tabindex="-1"])'
         ) || []
-      );
+      ).filter(item => !item.closest('[hidden]'));
     (box?.querySelector('[data-close-cancel]:not([disabled])') || focusable()[0])?.focus();
     const trap = e => {
       if (e.key !== 'Tab') return;
@@ -820,7 +820,7 @@ export function App({
   // 全局键盘快捷键（保留原优先级与顺序）
   useEffect(() => {
     const onKey = e => {
-      if (e.defaultPrevented || e.isComposing || document.querySelector('.nr-lyric-copy-dialog[open]')) return;
+      if (e.defaultPrevented || e.isComposing) return;
       if (e.key === 'Escape') {
         if (closeDialog) {
           setCloseDialog(null);
@@ -1118,6 +1118,14 @@ export function App({
     <div
       ref={appRef}
       className="app"
+      onContextMenu={event => {
+        // Keep WebView editing menus without interfering with child context actions.
+        const target = event.target;
+        const textControl = target?.isContentEditable || target?.matches?.(
+          'textarea:not(:disabled), input:not(:disabled):is(:not([type]), [type="text"], [type="search"], [type="url"], [type="email"], [type="tel"], [type="password"], [type="number"])'
+        );
+        if (!textControl && !event.defaultPrevented) event.preventDefault();
+      }}
       data-skin="night-radio"
       data-theme={themePrefs.theme}
       data-ambient={themePrefs.ambient}
@@ -2219,7 +2227,7 @@ export function App({
       />
 
       {moments && (
-        <MomentsDialog draft={moments.draft} workspaces={workspaces}
+        <MomentsDialog draft={moments.draft} lyricSnapshot={moments.lyricSnapshot} workspaces={workspaces}
           onClose={() => setMoments(active => active === moments ? null : active)} onReplay={replayMoment} />
       )}
       <QqAuthDialog

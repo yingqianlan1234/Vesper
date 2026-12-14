@@ -15,6 +15,8 @@
   gap: 8px;
 }
 .nr-moments header { justify-content: space-between; }
+.nr-moments header .nr-pill-toggle { height: 34px; padding: 0 16px; font-size: 14px; }
+.nr-moments-body:not([hidden]) { display: contents; }
 .nr-moments form {
   padding: 14px;
   background: var(--nr-accent-soft);

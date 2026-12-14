@@ -1,6 +1,6 @@
 [package]
 name = "vesper"
-version = "1.6.6-pre.2"
+version = "1.6.6-pre.3"
 edition = "2021"
 license = "MIT"
 [build-dependencies]

@@ -356,7 +356,9 @@ try {
     await wait(() => calls.some(c => c.cmd === 'plugin:window|' + command), label);
   }
 
+  const backupCard = document.querySelector('[aria-label="选择本机歌单备份文件"]').closest('.nr-settings-card');
   if (macos) {
+    assert.equal(document.querySelectorAll('.nr-settings-panel .nr-settings-card').length, 1, '不留空的启动与关闭卡片');
     assert.equal(buttonByText('完全退出并停止播放'), undefined);
     assert.equal(buttonByText('开机自启'), undefined);
     assert.equal(
@@ -374,15 +376,26 @@ try {
     await wait(() => closeMode === 'exit', '独立设置页修改关闭行为生效');
     const autostartBtn = buttonByText('开机自启');
     assert(autostartBtn, 'Windows 设置页应显示开机自动启动选项');
+    const windowCard = autostartBtn.closest('.nr-settings-card');
+    assert.equal(buttonByText('完全退出并停止播放').closest('.nr-settings-card'), windowCard, '启动与关闭共用一张卡片');
+    assert.notEqual(windowCard, backupCard, '跨源歌单备份仍独立');
     assert.equal(autostartBtn.getAttribute('aria-pressed'), 'false');
     autostartBtn.click();
     await wait(() => autostartEnabled === true && autostartBtn.getAttribute('aria-pressed') === 'true', '切换开启开机自启');
     buttonByText('关闭（默认）').click();
     await wait(() => autostartEnabled === false && autostartBtn.getAttribute('aria-pressed') === 'false', '切回关闭开机自启');
+    assert.equal(buttonByText('完全退出并停止播放').getAttribute('aria-pressed'), 'true', '切换自启不影响关闭行为');
   }
 
   buttonByText('外观与主题').click();
   await wait(() => document.querySelectorAll('.nr-theme-card').length === 8, '展示 8 套主题预览卡片');
+
+  const themeGrid = document.querySelector('[aria-label="界面主题选择"]');
+  const ambientGroup = document.querySelector('[aria-label="环境光强度"]');
+  assert.equal(ambientGroup.closest('.nr-settings-card'), themeGrid.closest('.nr-settings-card'), '环境光归入主题卡片');
+  assert(!themeGrid.contains(ambientGroup), '强度不是主题单选项');
+  buttonByText('柔和').click();
+  await wait(() => document.documentElement.dataset.ambient === 'soft', '切换前设为柔和环境光');
 
   document.querySelector('[data-theme-option="warm"]').click();
   await wait(() => document.documentElement.dataset.theme === 'warm', '切换暖炭玄岩主题');
@@ -416,6 +429,7 @@ try {
   await wait(() => document.documentElement.dataset.theme === 'obsidian', '切回深空黑曜主题');
   assert.equal(document.documentElement.dataset.tone, 'dark');
 
+  assert.equal(document.documentElement.dataset.ambient, 'soft', '切换主题不重置环境光强度');
   buttonByText('关闭').click();
   await wait(() => document.documentElement.dataset.ambient === 'off', '关闭环境光');
   buttonByText('浓郁').click();

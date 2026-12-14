@@ -5466,6 +5466,16 @@ html[data-ambient='off'] .nr-ambient-layer *,
   gap: 8px;
 }
 
+.nr-settings-choice-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  font-size: 13px;
+  color: var(--nr-muted);
+}
+
 .nr-settings-select {
   width: 100%;
   max-width: 420px;

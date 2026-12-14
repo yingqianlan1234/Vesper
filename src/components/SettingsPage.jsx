@@ -152,6 +152,7 @@ export const SettingsPage = memo(function SettingsPage({
   feedbackContext,
   onSubmitFeedback,
 }) {
+  const hasWindowPrefs = Boolean(onChooseCloseMode || canAutostart);
   const sections = [
     { id: 'general', label: '常规与数据', icon: 'collection' },
     { id: 'appearance', label: '外观与主题', icon: 'palette' },
@@ -418,89 +419,90 @@ export const SettingsPage = memo(function SettingsPage({
               <header className="nr-settings-head">
                 <h2>常规与数据</h2>
                 <p>
-                  {onChooseCloseMode || canAutostart
-                    ? '管理主窗口关闭与启动行为，以及应用内跨源本机歌单的 JSON 备份。'
-                    : '管理应用内跨源本机歌单的 JSON 备份。'}
+                  {hasWindowPrefs
+                    ? '调整 Vesper 在这台电脑上的运行方式，或备份和恢复本机跨源歌单。'
+                    : '用 JSON 文件备份和恢复本机跨源歌单。'}
                 </p>
               </header>
 
               <div className="nr-settings-grid">
-                {onChooseCloseMode && (
+                {hasWindowPrefs && (
                   <div className="nr-settings-card">
                     <div className="nr-settings-card-head">
-                      <div>
-                        <h3>关闭主窗口时</h3>
-                        <p>决定点击右上角关闭按钮后的默认行为，可随时修改。</p>
+                      <h3>{onChooseCloseMode && canAutostart ? '启动与关闭' : '运行方式'}</h3>
+                    </div>
+                    {onChooseCloseMode && (
+                      <div className="nr-settings-field">
+                        <div className="nr-settings-choice-row">
+                          <span>关闭主窗口时</span>
+                          <div className="nr-seg-pills" role="group" aria-label="关闭主窗口行为">
+                            <button
+                              type="button"
+                              className={'nr-seg-btn' + (closeMode === 'background' ? ' is-on' : '')}
+                              aria-pressed={closeMode === 'background'}
+                              disabled={closeBusy || !trayAvailable}
+                              onClick={() => onChooseCloseMode('background')}
+                            >
+                              后台运行（最小化到托盘）
+                            </button>
+                            <button
+                              type="button"
+                              className={'nr-seg-btn' + (closeMode === 'exit' ? ' is-on' : '')}
+                              aria-pressed={closeMode === 'exit'}
+                              disabled={closeBusy}
+                              onClick={() => onChooseCloseMode('exit')}
+                            >
+                              完全退出并停止播放
+                            </button>
+                          </div>
+                        </div>
+                        {!trayAvailable && (
+                          <p className="nr-settings-note">当前系统托盘不可用，暂不支持转入后台运行。</p>
+                        )}
+                        {closeError && (
+                          <p className="nr-dialog-error" role="alert">
+                            {closeError}
+                          </p>
+                        )}
                       </div>
-                    </div>
-                    <div className="nr-seg-pills" role="group" aria-label="关闭主窗口行为">
-                      <button
-                        type="button"
-                        className={'nr-seg-btn' + (closeMode === 'background' ? ' is-on' : '')}
-                        aria-pressed={closeMode === 'background'}
-                        disabled={closeBusy || !trayAvailable}
-                        onClick={() => onChooseCloseMode('background')}
-                      >
-                        后台运行（最小化到托盘）
-                      </button>
-                      <button
-                        type="button"
-                        className={'nr-seg-btn' + (closeMode === 'exit' ? ' is-on' : '')}
-                        aria-pressed={closeMode === 'exit'}
-                        disabled={closeBusy}
-                        onClick={() => onChooseCloseMode('exit')}
-                      >
-                        完全退出并停止播放
-                      </button>
-                    </div>
-                    {!trayAvailable && (
-                      <p className="nr-settings-note">当前系统托盘不可用，暂不支持转入后台运行。</p>
                     )}
-                    {closeError && (
-                      <p className="nr-dialog-error" role="alert">
-                        {closeError}
-                      </p>
+
+                    {canAutostart && (
+                      <div className="nr-settings-field">
+                        <div className="nr-settings-choice-row">
+                          <span>登录 Windows 时</span>
+                          <div className="nr-seg-pills" role="group" aria-label="开机自动启动">
+                            <button
+                              type="button"
+                              className={'nr-seg-btn' + (!autostartEnabled ? ' is-on' : '')}
+                              aria-pressed={!autostartEnabled}
+                              disabled={autostartBusy}
+                              onClick={() => onToggleAutostart?.(false)}
+                            >
+                              关闭（默认）
+                            </button>
+                            <button
+                              type="button"
+                              className={'nr-seg-btn' + (autostartEnabled ? ' is-on' : '')}
+                              aria-pressed={autostartEnabled}
+                              disabled={autostartBusy}
+                              onClick={() => onToggleAutostart?.(true)}
+                            >
+                              开机自启
+                            </button>
+                          </div>
+                        </div>
+                        {autostartError && (
+                          <p className="nr-dialog-error" role="alert">
+                            {autostartError}
+                          </p>
+                        )}
+                      </div>
                     )}
                   </div>
                 )}
 
-                {canAutostart && (
-                  <div className="nr-settings-card">
-                    <div className="nr-settings-card-head">
-                      <div>
-                        <h3>开机自动启动</h3>
-                        <p>默认关闭；开启后随当前 Windows 用户登录自动启动 Vesper。</p>
-                      </div>
-                    </div>
-                    <div className="nr-seg-pills" role="group" aria-label="开机自动启动">
-                      <button
-                        type="button"
-                        className={'nr-seg-btn' + (!autostartEnabled ? ' is-on' : '')}
-                        aria-pressed={!autostartEnabled}
-                        disabled={autostartBusy}
-                        onClick={() => onToggleAutostart?.(false)}
-                      >
-                        关闭（默认）
-                      </button>
-                      <button
-                        type="button"
-                        className={'nr-seg-btn' + (autostartEnabled ? ' is-on' : '')}
-                        aria-pressed={autostartEnabled}
-                        disabled={autostartBusy}
-                        onClick={() => onToggleAutostart?.(true)}
-                      >
-                        开机自启
-                      </button>
-                    </div>
-                    {autostartError && (
-                      <p className="nr-dialog-error" role="alert">
-                        {autostartError}
-                      </p>
-                    )}
-                  </div>
-                )}
-
-                <div className="nr-settings-card">
+                <div className={hasWindowPrefs ? 'nr-settings-card' : 'nr-settings-card is-span-2'}>
                   <div className="nr-settings-card-head">
                     <div>
                       <h3>本机跨源歌单备份</h3>
@@ -559,14 +561,30 @@ export const SettingsPage = memo(function SettingsPage({
             <div className="nr-settings-panel" role="region" aria-label="外观与主题设置">
               <header className="nr-settings-head">
                 <h2>外观与主题</h2>
-                <p>{`${THEME_PRESETS.length} 套深浅光学配色方案与地平线环境光氛围，即时生效并自动记住。`}</p>
+                <p>共 {THEME_PRESETS.length} 套主题。环境光跟随主题配色，强度独立保存。</p>
               </header>
 
               <div className="nr-settings-card">
-                <div className="nr-settings-card-head">
-                  <div>
-                    <h3>界面主题预设</h3>
-                    <p>灵感源自黑曜棱镜的深浅基底与镜面切面层次，贴合音乐收听节奏。</p>
+                <div className="nr-settings-choice-row">
+                  <div className="nr-settings-card-head">
+                    <h3>环境光强度</h3>
+                    <p>光晕随播放沿底栏流动。暂停、隐藏窗口或开启系统「减少动态效果」时停止流动。</p>
+                  </div>
+                  <div className="nr-seg-pills" role="group" aria-label="环境光强度">
+                    {AMBIENT_LEVELS.map(level => {
+                      const active = (themePrefs?.ambient || 'standard') === level.id;
+                      return (
+                        <button
+                          key={level.id}
+                          type="button"
+                          className={'nr-seg-btn' + (active ? ' is-on' : '')}
+                          aria-pressed={active}
+                          onClick={() => onChangeAmbient?.(level.id)}
+                        >
+                          {level.label}
+                        </button>
+                      );
+                    })}
                   </div>
                 </div>
                 <div className="nr-theme-card-grid" role="radiogroup" aria-label="界面主题选择">
@@ -616,31 +634,6 @@ export const SettingsPage = memo(function SettingsPage({
                           </div>
                           <small>{preset.tagline}</small>
                         </div>
-                      </button>
-                    );
-                  })}
-                </div>
-              </div>
-
-              <div className="nr-settings-card">
-                <div className="nr-settings-card-head">
-                  <div>
-                    <h3>环境光与地平线极光</h3>
-                    <p>光晕跟随主题配色，播放时沿底栏流动，暂停时放慢。窗口隐藏时暂停动画，开启系统「减少动态效果」时只保留静态光晕。</p>
-                  </div>
-                </div>
-                <div className="nr-seg-pills" role="group" aria-label="环境光强度">
-                  {AMBIENT_LEVELS.map(level => {
-                    const active = (themePrefs?.ambient || 'standard') === level.id;
-                    return (
-                      <button
-                        key={level.id}
-                        type="button"
-                        className={'nr-seg-btn' + (active ? ' is-on' : '')}
-                        aria-pressed={active}
-                        onClick={() => onChangeAmbient?.(level.id)}
-                      >
-                        {level.label}
                       </button>
                     );
                   })}

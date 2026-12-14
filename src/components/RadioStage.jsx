@@ -576,8 +576,15 @@ export const RadioStage = memo(function RadioStage({
 
           <div className="lw-stage-info nr-stage-info">
             <div key={songKey} className="nr-stage-heading" data-dir={headingDir}>
-              <div className="nr-stage-title-row">
-                <h1 title={song?.name}>{song?.name || (waitingFmProvider ? '私人 FM' : '从一首歌开始')}</h1>
+              <h1 title={song?.name}>{song?.name || (waitingFmProvider ? '私人 FM' : '从一首歌开始')}</h1>
+              <div className="nr-stage-meta-row">
+                <p title={song ? [artist(song), albumName].filter(Boolean).join(' · ') : undefined}>
+                  {song
+                    ? [artist(song), albumName].filter(Boolean).join(' · ')
+                    : waitingFmProvider
+                      ? fmError ? '' : '正在准备私人 FM…'
+                      : '选择一首歌，拨通今晚的电台'}
+                </p>
                 {song && ((showNeteaseActions && (canLike || canTrashFm)) || canCollect) && (
                   <div className="nr-stage-actions">
                     {showNeteaseActions && canLike && (
@@ -619,13 +626,6 @@ export const RadioStage = memo(function RadioStage({
                   </div>
                 )}
               </div>
-              <p title={song ? [artist(song), albumName].filter(Boolean).join(' · ') : undefined}>
-                {song
-                  ? [artist(song), albumName].filter(Boolean).join(' · ')
-                  : waitingFmProvider
-                    ? fmError ? '' : '正在准备私人 FM…'
-                    : '选择一首歌，拨通今晚的电台'}
-              </p>
             </div>
 
             {(playingQueue?.type === 'fm' || fmStageFocus || !song) && fmError && (

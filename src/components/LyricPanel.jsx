@@ -1,4 +1,4 @@
-import React, { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import React, { memo, useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { useVisibleLyricIndex } from '../hooks/useVisibleLyricIndex.js';
 import { useStageMotion } from '../hooks/useStageMotion.js';
 import { KaraokeLine } from './KaraokeLine.jsx';
@@ -46,6 +46,7 @@ export const LyricPanel = memo(function LyricPanel({
   onClose,
   onSeek,
   onMoment,
+  canSaveMoment,
   stage,
   embedded = false,
   transitioning = false,
@@ -71,6 +72,8 @@ export const LyricPanel = memo(function LyricPanel({
   const actions = useRef({ onSeek });
   useLayoutEffect(() => { actions.current = { onSeek }; }, [onSeek]);
   const canMark = Boolean(onMoment);
+  const momentHintId = useId();
+  const showMomentHint = canMark && canSaveMoment && lyrics.length > 0;
   const plainRows = useMemo(() =>
     lyrics.map((line, i) => lyricButton(line, i, actions, canMark)), [lyrics, canMark]);
   const rows = plainRows.slice();
@@ -240,6 +243,12 @@ export const LyricPanel = memo(function LyricPanel({
               )}
             </div>
           )}
+          {showMomentHint && (
+            <p className="nr-lyric-moment-hint" id={momentHintId}>
+              <span>右键歌词，记下这一句</span>
+              <span>聚焦歌词后按 <kbd>Shift+F10</kbd></span>
+            </p>
+          )}
         </div>
         <div className="nr-lyric-actions">
           {!following && (
@@ -286,6 +295,7 @@ export const LyricPanel = memo(function LyricPanel({
         }}
         tabIndex={0}
         aria-label="歌词列表"
+        aria-describedby={showMomentHint ? momentHintId : undefined}
       >
         {lyrics.length ? (
           rows

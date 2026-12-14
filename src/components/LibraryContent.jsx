@@ -458,7 +458,7 @@ export const EmptyState = memo(function EmptyState({
   };
 
   return (
-    <div className="empty">
+    <div className="empty nr-online-empty">
       <div className="empty-intro">
         <span className="nr-empty-kicker">
           {activeProvider === 'netease' ? '网易云音乐工作区' : 'QQ 音乐工作区'}
@@ -543,7 +543,7 @@ export const EmptyState = memo(function EmptyState({
           <span>我的歌单</span>
           <p>
             {profile
-              ? '从左侧选择歌单，或直接点下面的封面。'
+              ? (cards.length ? '点封面打开歌单。' : '同步后的歌单会显示在这里。')
               : activeProvider === 'qqmusic'
                 ? platformFlavor.qqmusic === 'mock'
                   ? '进入模拟账号后浏览模拟歌单。'

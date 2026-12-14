@@ -2541,19 +2541,22 @@ html[data-ambient='off'] .nr-ambient-layer *,
   animation: nr-heading-prev 220ms var(--ease-out) both;
 }
 
-.nr-stage-title-row {
+.nr-stage-meta-row {
   display: flex;
   align-items: center;
   justify-content: space-between;
   gap: 14px;
+  margin-top: 4px;
 }
 
 .nr-stage-heading h1 {
   margin: 0;
   font-family: var(--font-serif);
   font-size: clamp(26px, min(2.7vw, 4.3vh), 36px);
-  white-space: nowrap;
-  text-overflow: ellipsis;
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  overflow-wrap: anywhere;
   overflow: hidden;
   font-weight: 700;
   line-height: 1.22;
@@ -2637,11 +2640,12 @@ html[data-ambient='off'] .nr-ambient-layer *,
   color: var(--nr-accent-text, var(--nr-accent));
 }
 
-.nr-stage-heading p {
+.nr-stage-meta-row p {
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
-  margin: 8px 0 0;
+  margin: 0;
+  min-width: 0;
   font-size: 15px;
   color: var(--nr-muted);
 }
@@ -3445,8 +3449,28 @@ html[data-ambient='off'] .nr-ambient-layer *,
 
 .nr-lyric-title-group {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
-  gap: 12px;
+  gap: 4px 12px;
+}
+
+.nr-lyric-moment-hint {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0 8px;
+  margin: 0;
+  color: var(--nr-faint);
+  font-size: 12px;
+  line-height: 1.5;
+}
+
+.nr-lyric-moment-hint span {
+  white-space: nowrap;
+}
+
+.nr-lyric-moment-hint kbd {
+  font-family: var(--font-mono);
+  font-size: inherit;
 }
 
 .nr-lyric-toggles {
@@ -3487,6 +3511,7 @@ html[data-ambient='off'] .nr-ambient-layer *,
 
 .nr-lyric-actions {
   display: flex;
+  flex-shrink: 0;
   align-items: center;
   gap: 8px;
 }
@@ -5810,6 +5835,27 @@ html[data-ambient='off'] .nr-ambient-layer *,
   }
 }
 
+@media (min-width: 700px) and (max-width: 1040px) {
+  .nr-online-empty .empty-intro {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  }
+
+  .nr-online-empty .empty-intro > :is(.nr-empty-kicker, h2, p:not(.lw-notice)) {
+    grid-column: 1;
+  }
+
+  .nr-online-empty .nr-search-host.is-empty {
+    grid-column: 2;
+    grid-row: 1 / span 3;
+    align-self: center;
+  }
+
+  .nr-online-empty .empty-intro > :is(.nr-history-row, .lw-notice) {
+    grid-column: 1 / -1;
+  }
+}
+
 @media (max-width: 1040px) {
   .topbar {
     grid-template-columns: auto minmax(120px, 1fr) auto;
@@ -5904,6 +5950,71 @@ html[data-ambient='off'] .nr-ambient-layer *,
 
   .lw-library {
     padding: 10px 20px 104px 62px;
+  }
+
+  /* 侧栏折叠时，把首屏高度留给可直接打开的歌单，不压缩其他曲库页面。 */
+  .nr-online-empty {
+    gap: 16px;
+  }
+
+  .nr-online-empty .empty-intro {
+    padding: 16px 18px;
+    gap: 4px 20px;
+    border-radius: 22px;
+  }
+
+  .nr-online-empty .empty-intro h2 {
+    font-size: 22px;
+  }
+
+  .nr-online-empty .nr-search-host.is-empty {
+    margin-top: 0;
+  }
+
+  .nr-online-empty .empty-hint {
+    gap: 10px;
+  }
+
+  .nr-online-empty .lw-card-grid {
+    grid-template-columns: repeat(auto-fill, minmax(min(100%, 214px), 1fr));
+    gap: 12px;
+  }
+
+  .nr-online-empty .lw-card {
+    display: grid;
+    grid-template-columns: 72px minmax(0, 1fr);
+    grid-template-rows: 1fr 1fr;
+    gap: 3px 10px;
+    align-items: center;
+    padding: 8px;
+    border-radius: 18px;
+  }
+
+  .nr-online-empty .lw-card-cover {
+    grid-row: 1 / span 2;
+    border-radius: var(--r-thumb);
+  }
+
+  .nr-online-empty .lw-card-img {
+    border-radius: inherit;
+  }
+
+  .nr-online-empty .lw-card-name {
+    align-self: end;
+  }
+
+  .nr-online-empty .lw-card-meta {
+    align-self: start;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+
+  .nr-online-empty .lw-card-play {
+    right: 4px;
+    bottom: 4px;
+    width: 28px;
+    height: 28px;
   }
 
   .table {
@@ -6030,7 +6141,7 @@ html[data-ambient='off'] .nr-ambient-layer *,
 }
 
 @media (max-height: 680px) {
-  .nr-stage-heading p { margin-top: 3px; font-size: 13px; }
+  .nr-stage-meta-row p { font-size: 13px; }
   .nr-stage-deck, .nr-upnext-strip { gap: 6px; }
   .nr-wave-card.is-prev-1, .nr-wave-card.is-next-1 { width: 142px; height: 142px; }
 }

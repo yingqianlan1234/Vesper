@@ -13,7 +13,7 @@ import { PlaylistStorageNotice } from './components/PlaylistStorageNotice.jsx';
 import { Icon } from './components/Icons.jsx';
 import { AppHeader } from './components/AppHeader.jsx';
 import { MomentsDialog } from './components/MomentsDialog.jsx';
-import { momentFor, momentTarget } from './moments.js';
+import { belongsToWorkspace, momentFor, momentTarget } from './moments.js';
 import { LibraryBar } from './components/LibraryBar.jsx';
 import {
   SongList,
@@ -709,9 +709,15 @@ export function App({
   const hasPickerTrack = Boolean(pickerTrack);
   const hasQr = Boolean(qr);
   const [moments, setMoments] = useState(null);
+  const makeMomentDraft = at =>
+    trackQuality?.isTrial || pendingPlay.current ? null : momentFor(song, at);
+  const canSaveLyricMoment = () => {
+    const draft = lyrics.length ? makeMomentDraft(0) : null;
+    return Boolean(draft && belongsToWorkspace(draft, workRef.current));
+  };
   const openMoments = (at = restoredProgress?.position ?? audio.current?.currentTime) => {
     // Snapshot the instant before the user spends time typing a note.
-    setMoments({ draft: trackQuality?.isTrial || pendingPlay.current ? null : momentFor(song, at) });
+    setMoments({ draft: makeMomentDraft(at) });
   };
   const searchOverlayBlocking = Boolean(
     hasCloseDialog ||
@@ -1944,6 +1950,7 @@ export function App({
               status={lyricStatus}
               onSeek={at => seekTo(at, { commit: true })}
               onMoment={openMoments}
+              canSaveMoment={canSaveLyricMoment()}
             />
           }
           play={play}

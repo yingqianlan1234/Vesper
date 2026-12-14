@@ -1,5 +1,5 @@
 import test from 'node:test';import assert from 'node:assert/strict';
-import {parseLrc,parseYrc,mergeTranslation,mergeRomaji} from './lyrics.js';import {manualIndex,nextIndex,makePlaybackState,queueMode} from './playback-state.js';import {installMediaSession,updateMediaSession} from './media-session.js';import {createLyricIndexStore} from './lyric-store.js';import {loadSearchHistory,clearSearchHistory,loadNeteaseQuality,loadQqQuality,saveQqQuality} from './utils/format.js';
+import {parseLrc,parseYrc,mergeTranslation,mergeRomaji,plainLyricText} from './lyrics.js';import {manualIndex,nextIndex,makePlaybackState,queueMode} from './playback-state.js';import {installMediaSession,updateMediaSession} from './media-session.js';import {createLyricIndexStore} from './lyric-store.js';import {loadSearchHistory,clearSearchHistory,loadNeteaseQuality,loadQqQuality,saveQqQuality} from './utils/format.js';
 test('歌词解析多时间戳、排序及忽略无时间标记',()=>{assert.deepEqual(parseLrc('[00:03.50][00:01.00]合成\n[ar:xxx]\n[00:02]另句'),[{at:1,text:'合成'},{at:2,text:'另句'},{at:3.5,text:'合成'}]);assert.deepEqual(parseLrc(''),[])});
 test('列表循环、顺序和随机不立即重复',()=>{assert.equal(queueMode('repeat-one',{type:'fm'}),'sequential');assert.equal(queueMode('shuffle',{source:'fm'}),'sequential');assert.equal(nextIndex('list-loop',2,3),0);assert.equal(nextIndex('sequential',2,3),-1);assert.equal(nextIndex('repeat-one',2,3),2);assert.notEqual(nextIndex('shuffle',1,3,()=>0),1);assert.equal(manualIndex('list-loop',0,3,-1),2);assert.notEqual(manualIndex('shuffle',1,3,-1,()=>0),1);assert.equal(makePlaybackState({accountId:'1',mode:'list-loop',volume:1}).mode,'list-loop')});
 test('媒体会话状态和媒体键绑定均可降级',()=>{const handlers={};const session={setActionHandler:(a,f)=>handlers[a]=f};let n=0;const release=installMediaSession(session,{play:()=>n++});handlers.play();assert.equal(n,1);class Metadata{constructor(x){Object.assign(this,x)}}updateMediaSession(session,Metadata,{name:'合成',artists:[{name:'歌手'}]},true);assert.equal(session.playbackState,'playing');assert.equal(session.metadata.title,'合成');updateMediaSession(session,Metadata,{name:'合成',album:{name:'专辑'},al:{picUrl:'http://p1.music.126.net/test.jpg'}},true);assert.equal(session.metadata.artwork[0].src,'https://p1.music.126.net/test.jpg');updateMediaSession(session,Metadata,null,false);assert.equal(session.playbackState,'none');release();assert.equal(handlers.play,null);assert.doesNotThrow(()=>installMediaSession(null,{}));});
@@ -33,4 +33,21 @@ test('网易逐字歌词按绝对起点和独立时长推进，保留字间休�
 test('复用副歌的增强 LRC 将逐字时间移到第二次演唱的位置', () => {
   const [, repeat] = parseLrc('[00:01][00:11]<00:01>又<00:02>见<00:03>');
   assert.deepEqual(repeat.words.map(({ start, end }) => [start, end]), [[11, 12], [12, 13]]);
+});
+
+test('歌词复制保留副歌和字间空格，不带时间标签；译文按需交错', () => {
+  const original = parseLrc('[00:01][00:11]<00:01>Wind<00:02> and rain<00:03>\n[00:05]灯还亮着');
+  const translated = mergeTranslation(original, parseLrc('[00:01.05]风与雨\n[00:09]不匹配'));
+  assert.equal(plainLyricText(translated), 'Wind and rain\n灯还亮着\nWind and rain');
+  assert.equal(plainLyricText(translated, { withTranslation: true }), 'Wind and rain\n风与雨\n灯还亮着\nWind and rain');
+  assert.equal(plainLyricText(parseYrc('[1000,3000](1200,250,0)慢(2100,900,0)慢来')), '慢慢来');
+});
+
+test('歌词复制对无歌词、纯空白、重复译文和换行的处理', () => {
+  assert.equal(plainLyricText([]), '');
+  assert.equal(plainLyricText([
+    { text: ' ' },
+    { text: '同一句', translation: '同一句' },
+    { text: 'Stay\r\nhere', translation: ' ' },
+  ], { withTranslation: true }), '同一句\nStay\nhere');
 });

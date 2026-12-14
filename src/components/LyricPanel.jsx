@@ -2,6 +2,7 @@ import React, { memo, useCallback, useEffect, useId, useLayoutEffect, useMemo, u
 import { useVisibleLyricIndex } from '../hooks/useVisibleLyricIndex.js';
 import { useStageMotion } from '../hooks/useStageMotion.js';
 import { KaraokeLine } from './KaraokeLine.jsx';
+import { LyricCopyDialog } from './LyricCopyDialog.jsx';
 import { Icon } from './Icons.jsx';
 
 const rowShift = row => parseFloat(window.getComputedStyle(row).translate?.split(' ')[1]) || 0;
@@ -39,6 +40,7 @@ function lyricButton(line, i, actions, canMark, { activeIndex = -1, audio, showT
 
 export const LyricPanel = memo(function LyricPanel({
   lyrics,
+  songName,
   index,
   indexStore,
   audio,
@@ -64,6 +66,7 @@ export const LyricPanel = memo(function LyricPanel({
     rowAnimations.current.clear();
   };
   const [following, setFollowing] = useState(true);
+  const [copySnapshot, setCopySnapshot] = useState(null);
   const [showTrans, setShowTrans] = useState(true);
   const [showRomaji, setShowRomaji] = useState(false);
 
@@ -265,6 +268,16 @@ export const LyricPanel = memo(function LyricPanel({
               回到当前行
             </button>
           )}
+          {status === 'ready' && lyrics.length > 0 && (
+            <button
+              type="button"
+              className="nr-pill-toggle"
+              aria-haspopup="dialog"
+              onClick={event => setCopySnapshot({ lyrics, songName, hasTranslation, opener: event.currentTarget })}
+            >
+              复制歌词
+            </button>
+          )}
           {!embedded && (
             <button type="button" className="nr-close-btn" onClick={onClose} aria-label="关闭歌词">
               <Icon name="close" />
@@ -327,6 +340,9 @@ export const LyricPanel = memo(function LyricPanel({
           </div>
         )}
       </div>
+      {copySnapshot && (
+        <LyricCopyDialog snapshot={copySnapshot} onClose={() => setCopySnapshot(null)} />
+      )}
     </div>
   );
 });

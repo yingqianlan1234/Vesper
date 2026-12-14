@@ -820,7 +820,7 @@ export function App({
   // 全局键盘快捷键（保留原优先级与顺序）
   useEffect(() => {
     const onKey = e => {
-      if (e.defaultPrevented || e.isComposing) return;
+      if (e.defaultPrevented || e.isComposing || document.querySelector('.nr-lyric-copy-dialog[open]')) return;
       if (e.key === 'Escape') {
         if (closeDialog) {
           setCloseDialog(null);
@@ -1945,6 +1945,7 @@ export function App({
               embedded
               transitioning={libraryVisible}
               lyrics={lyrics}
+              songName={song?.name}
               audio={audio}
               indexStore={lyricIndexStore}
               status={lyricStatus}

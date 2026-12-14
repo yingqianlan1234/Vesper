@@ -1,0 +1,66 @@
+.nr-lyric-copy-dialog {
+  position: fixed;
+  inset: 0;
+  margin: auto;
+  width: min(520px, calc(100vw - 32px));
+  max-height: calc(100dvh - 32px);
+  padding: clamp(16px, 3vw, 24px);
+  overflow: auto;
+  color: var(--nr-ink);
+}
+
+.nr-lyric-copy-dialog:not([open]) {
+  display: none;
+}
+
+.nr-lyric-copy-dialog::backdrop {
+  background: var(--nr-scrim);
+}
+
+.nr-lyric-copy-header,
+.nr-lyric-copy-footer {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.nr-lyric-copy-header > div {
+  min-width: 0;
+}
+
+.nr-lyric-copy-header > button {
+  flex: none;
+}
+
+.nr-lyric-copy-song {
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+.nr-lyric-copy-text {
+  display: block;
+  flex: 1 1 auto;
+  width: 100%;
+  height: clamp(110px, 44dvh, 350px);
+  min-height: 84px;
+  resize: none;
+  padding: 12px 14px;
+  border-radius: 12px;
+  border: 1px solid var(--nr-border);
+  color: var(--nr-ink);
+  background: var(--nr-veil-1);
+  font: 14px/1.8 var(--font-sans);
+  cursor: text;
+}
+
+.nr-lyric-copy-footer {
+  flex-wrap: wrap;
+  align-items: center;
+}
+
+.nr-lyric-copy-footer > button {
+  margin-inline-start: auto;
+  flex: none;
+}

@@ -121,3 +121,16 @@ export function parseSongLyrics(data) {
   const romaji = (timed.length && data?.yromalrc?.lyric) || data?.romalrc?.lyric;
   return mergeRomaji(mergeTranslation(base, parseLrc(translation)), parseLrc(romaji));
 }
+
+// Use the same parsed cues as the stage, never the provider's raw timed lyrics.
+export function plainLyricText(lines, { withTranslation = false } = {}) {
+  const rows = [];
+  for (const { text, translation } of lines) {
+    if (typeof text !== 'string' || !text.trim()) continue;
+    rows.push(text);
+    if (withTranslation && typeof translation === 'string' && translation.trim() && translation !== text) {
+      rows.push(translation);
+    }
+  }
+  return rows.join('\n').replace(/\r\n?/g, '\n');
+}

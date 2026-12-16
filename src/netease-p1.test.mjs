@@ -74,6 +74,7 @@ window.__TAURI_INTERNALS__ = {
       case 'netease_lyric':
         return { lrc: { lyric: '[00:01.00]测试歌词' } };
       case 'netease_search': {
+        if (args.searchType === 100) return { result: { artists: [null] } };
         if (args.searchType === 1000) {
           return {
             result: {
@@ -266,8 +267,14 @@ try {
   assert.equal(document.querySelector('.nr-skeleton-cards'), null);
   assert.equal(calls.filter(c => c.cmd === 'netease_search').at(-1).args.searchType, 10);
 
+  buttonByText('歌手').click();
+  await wait(() => document.querySelector('.lw-notice[role="alert"]')?.textContent.includes('搜索失败：搜索结果数据不完整'));
+  assert.equal(buttonByText('专辑').getAttribute('aria-pressed'), 'true');
+  assert.equal(buttonByText('歌手').disabled, false);
+  assert(document.querySelector('[aria-label="搜索专辑：专辑测试"]'), '失败保留上次成功的分类和内容');
   buttonByText('歌单').click();
   await wait(() => document.body.textContent.includes('搜索到他人歌单'));
+  assert.equal(document.querySelector('.lw-notice[role="alert"]'), null);
   assert.equal(calls.filter(c => c.cmd === 'netease_search').at(-1).args.searchType, 1000);
 
   // 6. 私人 FM 不喜欢并跳过（直达歌词舞台并自动起播）

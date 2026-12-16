@@ -2,7 +2,7 @@ import { useDelayedProgress } from './hooks/useUiTiming.js';
 import { ActionMenu } from './components/ActionMenu.jsx';
 import { WeeklyReport } from './components/WeeklyReport.jsx';
 import { makeFmState } from './playback-state.js';
-import React, { Suspense, lazy, useEffect, useMemo, useRef, useState } from 'react';
+import React, { Suspense, lazy, useEffect, useEffectEvent, useMemo, useRef, useState } from 'react';
 import * as defaultProviders from './providers.js';
 import { createListeningDays } from './listening-days.js';
 import { ListeningTracker as DefaultListeningTracker } from './listening.js';
@@ -88,6 +88,14 @@ const makeWorkspace = () => ({
   qqHasMore: null,
 });
 
+function useProviderRequests(latestRequest) {
+  const requests = useRef(null);
+  if (!requests.current) {
+    requests.current = { netease: latestRequest(), qqmusic: latestRequest(), local: latestRequest() };
+  }
+  return requests;
+}
+
 export function App({
   providers = defaultProviders,
   ListeningTracker = DefaultListeningTracker,
@@ -141,7 +149,11 @@ export function App({
     setWorkspaces(next);
   };
 
-  const ws = workspaces[activeProvider];
+  const workspace = workspaces[activeProvider];
+  // 请求期间只预览目标分类，失败或取消后沿用上一次成功的列表和分页。
+  const ws = workspace.searching
+    ? { ...workspace, trackOrigin: 'search', searchType: workspace.pendingSearchType, qqPlaylist: null, qqTrackPage: 0 }
+    : workspace;
   const {
     query,
     songs,
@@ -157,32 +169,18 @@ export function App({
   const [mixedQueue, setMixedQueue] = useState(null);
   const mixedQueueRef = useRef(null);
 
-  const [, setDiagnosticVersion] = useState(0);
-  const [, setLastDiagnostic] = useState(null);
   const listening = useRef(null);
-  const diagnosticsOn = useRef(false);
   if (!listening.current) listening.current = new ListeningTracker();
 
-  const fm = useRef({ netease: makeFmState(), qqmusic: makeFmState() });
+  const fm = useRef(null);
+  if (!fm.current) fm.current = { netease: makeFmState(), qqmusic: makeFmState() };
   const searchInput = useRef(null);
 
   const recommendation = useRef(latestRequest());
   const recommendationPending = useRef(false);
-  const browse = useRef({
-    netease: latestRequest(),
-    qqmusic: latestRequest(),
-    local: latestRequest(),
-  });
-  const account = useRef({
-    netease: latestRequest(),
-    qqmusic: latestRequest(),
-    local: latestRequest(),
-  });
-  const identity = useRef({
-    netease: latestRequest(),
-    qqmusic: latestRequest(),
-    local: latestRequest(),
-  });
+  const browse = useProviderRequests(latestRequest);
+  const account = useProviderRequests(latestRequest);
+  const identity = useProviderRequests(latestRequest);
   const qrRequest = useRef(latestRequest());
   const neteaseListening = useNeteaseListeningReport({
     supported: capabilities.netease.reportListening,
@@ -193,15 +191,11 @@ export function App({
     getProvider,
   });
 
-  const errorText = e => e?.message || '操作失败，请稍后重试';
+  const errorText = e => (typeof e?.message === 'string' && e.message.trim()) || '操作失败，请稍后重试';
   const tagged = (items, id, accountId) => items.map(item => ({ ...item, provider: id, accountId }));
   const sampleListening = a => {
     if (a && !a.seeking) listening.current.progress(a.currentTime, performance.now(), a.playbackRate);
   };
-  const diagnosticsChanged = () => {
-    if (diagnosticsOn.current) setDiagnosticVersion(v => v + 1);
-  };
-
   const playbackDepsRef = useRef({});
   const {
     song,
@@ -233,7 +227,6 @@ export function App({
     audio,
     pendingPlay,
     playback,
-    diagnosticTick,
     showQueue,
     setShowQueue,
     confirmClear,
@@ -288,8 +281,6 @@ export function App({
     setView,
     listening,
     prepareNeteaseFirstStream: neteaseListening?.prepareFirstStream,
-    diagnosticsOn,
-    setLastDiagnostic,
     sampleListening,
     fm,
     identity,
@@ -823,116 +814,116 @@ export function App({
   ]);
 
   // 全局键盘快捷键（保留原优先级与顺序）
+  const onKey = useEffectEvent(e => {
+    if (e.defaultPrevented || e.isComposing) return;
+    if (e.key === 'Escape') {
+      if (closeDialog) {
+        setCloseDialog(null);
+        e.preventDefault();
+      } else if (confirmClear) {
+        setConfirmClear(false);
+        e.preventDefault();
+      } else if (showQueue) {
+        setShowQueue(false);
+        e.preventDefault();
+      } else if (showShortcuts) {
+        setShowShortcuts(false);
+        e.preventDefault();
+      } else if (showUpdaterDialog) {
+        setShowUpdaterDialog(false);
+        e.preventDefault();
+      } else if (pickerTrack) {
+        setPickerTrack(null);
+        setPickerError('');
+        e.preventDefault();
+      } else if (qr) {
+        closeQr();
+        e.preventDefault();
+      } else if (qqWebOpen) {
+        void cancelQqWeb();
+        e.preventDefault();
+      } else if (weekly) {
+        setWeekly(false);
+        e.preventDefault();
+      } else if (moments) {
+        setMoments(null);
+        e.preventDefault();
+      } else if (confirmRecent) {
+        setConfirmRecent(false);
+        e.preventDefault();
+      } else if (searchFocus !== 'off') {
+        closeSearchFocus();
+        searchInput.current?.blur?.();
+        e.preventDefault();
+      } else if (showNowDetails && view === 'library') {
+        setShowNowDetails(false);
+        e.preventDefault();
+      } else if (view === 'library' && (renamingCustomPlaylist || confirmDeleteCustom)) {
+        setRenamingCustomPlaylist(false);
+        setConfirmDeleteCustom(false);
+        e.preventDefault();
+      } else if (batch && view === 'library') {
+        exitBatchSelection();
+        e.preventDefault();
+      } else if (view === 'stage' || view === 'settings') {
+        setView('library');
+        e.preventDefault();
+      }
+      return;
+    }
+    if (moments || weekly) return;
+    const target = e.target;
+    const editable = !!(
+      target?.closest?.('input,textarea,select,[contenteditable]:not([contenteditable="false"])') ||
+      target?.isContentEditable
+    );
+    if (e.ctrlKey && !e.altKey && !e.metaKey && e.key.toLowerCase() === 'l') {
+      e.preventDefault();
+      if (view !== 'library') {
+        setView('library');
+        setTimeout(() => searchInput.current?.focus(), 0);
+      } else searchInput.current?.focus();
+      return;
+    }
+    if (editable || e.altKey || e.metaKey) return;
+    if (!e.ctrlKey && e.code === 'Space') {
+      if (target?.closest?.(
+        '.nr-batch-start, .nr-batch-toolbar button, .nr-current-trigger, .nr-personal button, ' +
+        '.nr-action-trigger, .nr-action-menu button, .nr-stage-act-btn, .nr-mini-popover button, ' +
+        '.nr-tempo-btn, .nr-volume button, .nr-queue-sources button, .nr-custom-heading button'
+      )) return;
+      if (e.repeat) {
+        e.preventDefault();
+        return;
+      }
+      if (
+        showQueue ||
+        showShortcuts ||
+        showUpdaterDialog ||
+        pickerTrack ||
+        qr ||
+        qqWebOpen ||
+        confirmRecent ||
+        closeDialog
+      )
+        return;
+      e.preventDefault();
+      togglePlayback();
+      return;
+    }
+    if (!e.ctrlKey) return;
+    if (e.key === 'ArrowRight' || e.key === 'ArrowLeft') {
+      e.preventDefault();
+      skipTrack(e.key === 'ArrowRight' ? 1 : -1);
+    } else if (e.key === 'ArrowUp' || e.key === 'ArrowDown') {
+      e.preventDefault();
+      adjustVolume(e.key === 'ArrowUp' ? 0.05 : -0.05);
+    }
+  });
   useEffect(() => {
-    const onKey = e => {
-      if (e.defaultPrevented || e.isComposing) return;
-      if (e.key === 'Escape') {
-        if (closeDialog) {
-          setCloseDialog(null);
-          e.preventDefault();
-        } else if (confirmClear) {
-          setConfirmClear(false);
-          e.preventDefault();
-        } else if (showQueue) {
-          setShowQueue(false);
-          e.preventDefault();
-        } else if (showShortcuts) {
-          setShowShortcuts(false);
-          e.preventDefault();
-        } else if (showUpdaterDialog) {
-          setShowUpdaterDialog(false);
-          e.preventDefault();
-        } else if (pickerTrack) {
-          setPickerTrack(null);
-          setPickerError('');
-          e.preventDefault();
-        } else if (qr) {
-          closeQr();
-          e.preventDefault();
-        } else if (qqWebOpen) {
-          void cancelQqWeb();
-          e.preventDefault();
-        } else if (weekly) {
-          setWeekly(false);
-          e.preventDefault();
-        } else if (moments) {
-          setMoments(null);
-          e.preventDefault();
-        } else if (confirmRecent) {
-          setConfirmRecent(false);
-          e.preventDefault();
-        } else if (searchFocus !== 'off') {
-          closeSearchFocus();
-          searchInput.current?.blur?.();
-          e.preventDefault();
-        } else if (showNowDetails && view === 'library') {
-          setShowNowDetails(false);
-          e.preventDefault();
-        } else if (view === 'library' && (renamingCustomPlaylist || confirmDeleteCustom)) {
-          setRenamingCustomPlaylist(false);
-          setConfirmDeleteCustom(false);
-          e.preventDefault();
-        } else if (batch && view === 'library') {
-          exitBatchSelection();
-          e.preventDefault();
-        } else if (view === 'stage' || view === 'settings') {
-          setView('library');
-          e.preventDefault();
-        }
-        return;
-      }
-      if (moments || weekly) return;
-      const target = e.target;
-      const editable = !!(
-        target?.closest?.('input,textarea,select,[contenteditable]:not([contenteditable="false"])') ||
-        target?.isContentEditable
-      );
-      if (e.ctrlKey && !e.altKey && !e.metaKey && e.key.toLowerCase() === 'l') {
-        e.preventDefault();
-        if (view !== 'library') {
-          setView('library');
-          setTimeout(() => searchInput.current?.focus(), 0);
-        } else searchInput.current?.focus();
-        return;
-      }
-      if (editable || e.altKey || e.metaKey) return;
-      if (!e.ctrlKey && e.code === 'Space') {
-        if (target?.closest?.(
-          '.nr-batch-start, .nr-batch-toolbar button, .nr-current-trigger, .nr-personal button, ' +
-          '.nr-action-trigger, .nr-action-menu button, .nr-stage-act-btn, .nr-mini-popover button, ' +
-          '.nr-tempo-btn, .nr-volume button, .nr-queue-sources button, .nr-custom-heading button'
-        )) return;
-        if (e.repeat) {
-          e.preventDefault();
-          return;
-        }
-        if (
-          showQueue ||
-          showShortcuts ||
-          showUpdaterDialog ||
-          pickerTrack ||
-          qr ||
-          qqWebOpen ||
-          confirmRecent ||
-          closeDialog
-        )
-          return;
-        e.preventDefault();
-        togglePlayback();
-        return;
-      }
-      if (!e.ctrlKey) return;
-      if (e.key === 'ArrowRight' || e.key === 'ArrowLeft') {
-        e.preventDefault();
-        skipTrack(e.key === 'ArrowRight' ? 1 : -1);
-      } else if (e.key === 'ArrowUp' || e.key === 'ArrowDown') {
-        e.preventDefault();
-        adjustVolume(e.key === 'ArrowUp' ? 0.05 : -0.05);
-      }
-    };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
-  });
+  }, []);
 
   useEffect(() => {
     const onScroll = e => {
@@ -991,7 +982,7 @@ export function App({
     ? `当前页 ${songs.length} 首${playlistTotal != null ? ` · 共 ${playlistTotal} 首` : ''}`
     : '搜索与收藏';
 
-  const isSearchLoading = ws.trackOrigin === 'search' && ws.searching;
+  const isSearchLoading = ws.searching;
   const isListLoading =
     isSearchLoading ||
     ['正在加载歌单…', '正在加载…', '正在搜索…', '正在读取本地记录…'].includes(message) ||
@@ -1007,6 +998,7 @@ export function App({
   const visibleMessage = fetchingSong && !showSongProgress ? '' : message;
 
   const isCardSearch = activeProvider === 'netease' && ws.trackOrigin === 'search' && ws.searchType !== 1;
+  const hasResults = songs.length > 0 || (isCardSearch && ws.searchItems?.length > 0);
   const loadingCards = isListLoading && (isCardSearch
     ? (ws.searchType === 100 ? 'artist' : 'search')
     : ws.trackOrigin === 'recommendation' && ['resources', 'playlists'].includes(ws.recommendationKind)
@@ -1049,11 +1041,14 @@ export function App({
     (song?.provider !== fmStageProvider || playingQueue?.type !== 'fm'));
   const fmError = workspaces[stageFmProvider]?.fmError || '';
   const canTrashFm = !!capabilities[song?.provider]?.trashFmTrack && playingQueue?.type === 'fm';
-  const customFilteredSongs = activeCustomPlaylist
-    ? filterCustomPlaylistTracks(activeCustomPlaylist.tracks, customPlaylistFilter).map(t =>
-        hydrateCustomTrack(t, workRef.current)
-      )
-    : [];
+  const neteaseProfile = workspaces.netease.profile;
+  const qqProfile = workspaces.qqmusic.profile;
+  const customFilteredSongs = useMemo(() => {
+    if (!activeCustomPlaylist) return [];
+    const accounts = { netease: { profile: neteaseProfile }, qqmusic: { profile: qqProfile } };
+    return filterCustomPlaylistTracks(activeCustomPlaylist.tracks, customPlaylistFilter)
+      .map(track => hydrateCustomTrack(track, accounts));
+  }, [activeCustomPlaylist, customPlaylistFilter, neteaseProfile, qqProfile]);
   const batchSongs = activeCustomPlaylist ? customFilteredSongs : songs;
   const selectedBatchSongs = batch ? batchSongs.filter(track => batch.keys.has(customTrackKey(track))) : [];
   const selectBatchTrack = (index, range) => {
@@ -1423,7 +1418,7 @@ export function App({
                     <p>
                       {activeCustomPlaylist.tracks.length
                         ? '换个关键词或清空筛选条件试试。'
-                        : '在网易云、QQ 音乐或本地曲库歌曲右侧选择「+」或「更多操作」中的收藏，即可混搭加入此歌单。'}
+                        : '在歌曲右侧选择「收藏到歌单」，可混合添加三个来源的歌曲。'}
                     </p>
                   </div>
                 )}
@@ -1438,7 +1433,7 @@ export function App({
                   </span>
                 </div>}
 
-                {songs.length > 0 && visibleMessage && !isListLoading && !['搜索歌曲，开始聆听', '歌单为空'].includes(message) && (
+                {hasResults && visibleMessage && !isListLoading && !['搜索歌曲，开始聆听', '歌单为空'].includes(message) && (
                   <InlineNotice tone={messageRole === 'alert' ? 'err' : 'ok'} role={messageRole}>
                     {message}
                   </InlineNotice>
@@ -1453,7 +1448,7 @@ export function App({
                           ? '单击选择 · Shift + 单击选择连续歌曲'
                           : capabilities[activeProvider].resolvePlayback
                             ? activeProvider === 'netease'
-                              ? '双击歌曲播放 · 切换平台不打断播放'
+                              ? '双击歌曲播放'
                               : '单击歌曲播放'
                             : '搜索结果仅供浏览'}
                       </p>
@@ -1588,7 +1583,11 @@ export function App({
                     <span className="nr-rec-title">{l.name}</span>
                   </button>
                 ))}
-                {visibleMessage && <p role="status">{visibleMessage}</p>}
+                {visibleMessage && !isListLoading && (
+                  <InlineNotice tone={messageRole === 'alert' ? 'err' : 'ok'} role={messageRole}>
+                    {visibleMessage}
+                  </InlineNotice>
+                )}
               </div>
             ) : activeProvider === 'netease' &&
               ws.trackOrigin === 'search' &&
@@ -2029,13 +2028,6 @@ export function App({
             listening.current.progress(a.currentTime, performance.now(), a.playbackRate);
           }
           syncLyric(a.currentTime);
-          if (diagnosticsOn.current) {
-            const tick = Math.floor(a.currentTime);
-            if (tick !== diagnosticTick.current) {
-              diagnosticTick.current = tick;
-              diagnosticsChanged();
-            }
-          }
         }}
         onLoadedMetadata={e => {
           syncLyric(e.currentTarget.currentTime);
@@ -2057,7 +2049,6 @@ export function App({
           setBuffering(true);
           sampleListening(e.currentTarget);
           listening.current.interrupt('buffering');
-          diagnosticsChanged();
         }}
         onStalled={e => {
           if (e.currentTarget.readyState < 3) {
@@ -2065,12 +2056,10 @@ export function App({
             setBuffering(true);
             sampleListening(e.currentTarget);
             listening.current.interrupt('buffering');
-            diagnosticsChanged();
           }
         }}
         onSeeking={() => {
           listening.current.interrupt('seek');
-          diagnosticsChanged();
         }}
         onSeeked={e => {
           scheduleSave();
@@ -2104,7 +2093,6 @@ export function App({
           scheduleSave(true);
           sampleListening(e.currentTarget);
           listening.current.interrupt('pause');
-          diagnosticsChanged();
           setPlaying(false);
         }}
         onEnded={e => {
@@ -2112,7 +2100,6 @@ export function App({
           setBuffering(false);
           sampleListening(e.currentTarget);
           listening.current.settle(true);
-          if (diagnosticsOn.current) setLastDiagnostic(listening.current.diagnosticSnapshot());
           setPlaying(false);
           if (sleepRef.current.mode === 'track') {
             pauseForSleep();

@@ -75,8 +75,6 @@ export function usePlayback({
   setView,
   listening,
   prepareNeteaseFirstStream,
-  diagnosticsOn,
-  setLastDiagnostic,
   sampleListening,
   fm,
   identity,
@@ -143,7 +141,6 @@ export function usePlayback({
   const playback = useRef(latestRequest());
   const playlistFill = useRef(latestRequest());
   const fillingPlaylist = useRef(null);
-  const diagnosticTick = useRef(null);
 
   const streamBrokenRef = useRef(false);
   const recoveringRef = useRef(false);
@@ -881,7 +878,6 @@ export function usePlayback({
       saved.current.resume = null;
     }
     if (songRef.current?.provider === id) {
-      if (diagnosticsOn.current) setLastDiagnostic(listening.current.diagnosticSnapshot());
       listening.current.clear();
     }
   };
@@ -1124,7 +1120,6 @@ export function usePlayback({
       }
       if (!isMixed || (songRef.current && !mixedQueueRef.current)) saveNow();
       listening.current.settle();
-      if (diagnosticsOn.current) setLastDiagnostic(listening.current.diagnosticSnapshot());
       listening.current.start({
         provider: targetSong.provider,
         accountId: targetSong.accountId,
@@ -1173,7 +1168,6 @@ export function usePlayback({
         setLyricStatus('loading');
         loadLyricsFor(targetSong, valid, undefined, p, undefined, lyricRequest);
       }
-      diagnosticTick.current = null;
       setRestoredProgress(null);
       const liveQueue = isMixed ? mixedQueueRef.current : workRef.current[id].queue;
       if (snapshot.type === 'fm' && fm.current[id]?.accountId === targetSong.accountId) {
@@ -2290,7 +2284,6 @@ export function usePlayback({
     audio,
     pendingPlay,
     playback,
-    diagnosticTick,
     showQueue,
     setShowQueue,
     confirmClear,

@@ -86,6 +86,7 @@ window.__TAURI_INTERNALS__ = {
         return { playlist: [], more: null };
       case 'qq_search_suggest':
         qqSuggestCalls.push(args.query);
+        if (args.query === '重试' && qqSuggestCalls.length === 1) throw Error('暂时离线');
         if (args.query === '周' && holdSlowQqSuggest) {
           const waiter = holdSlowQqSuggest;
           holdSlowQqSuggest = null;
@@ -225,6 +226,13 @@ try {
     }),
   };
   qqInput.focus();
+  typeText(qqInput, '重试');
+  await wait(() => qqSuggestCalls.includes('重试'), '第一次联想请求失败');
+  typeText(qqInput, '切换');
+  await wait(() => qqSuggestCalls.includes('切换'), '改变关键词');
+  typeText(qqInput, '重试');
+  await wait(() => qqSuggestCalls.filter(q => q === '重试').length === 2, '失败不缓存为空结果');
+  await wait(() => document.querySelector('.nr-suggest-item')?.textContent.includes('青花瓷'), '联想恢复');
   typeText(qqInput, '周');
   await wait(() => qqSuggestCalls.includes('周'), '发送慢请求 周');
   assert.equal(document.querySelector('.nr-suggest-empty'), null, '刚发出请求不闪加载');

@@ -90,3 +90,29 @@ test('同封面并发请求和缓存命中只读取一次像素，主题和歌�
   assert.equal(await extractAccent(url), first);
   assert.equal(reads, 1);
 });
+
+test('清空封面队列后等待项结束，旧请求不能污染同 ID 的新缓存', async () => {
+  const { loadLocalCover, clearLocalCoverCache, getCachedLocalCover } = await import('./local-cover-cache.js');
+  const pending = [];
+  const fetch = () => new Promise(resolve => pending.push(resolve));
+  const tasks = ['a', 'b', 'c', 'd'].map(id => loadLocalCover(id, fetch));
+  assert.equal(pending.length, 3);
+  clearLocalCoverCache();
+  assert.equal(await tasks[3], null);
+  const fresh = loadLocalCover('a', () => 'https://example.org/new.jpg');
+  pending[1](null);
+  assert.equal(await fresh, 'https://example.org/new.jpg');
+  pending[0]('https://example.org/old.jpg');
+  pending[2](null);
+  assert.deepEqual(await Promise.all(tasks), [null, null, null, null]);
+  assert.equal(getCachedLocalCover('a'), 'https://example.org/new.jpg');
+  assert.equal(pending.length, 3);
+  clearLocalCoverCache();
+});
+
+test('封面读取同步抛错后允许重试', async () => {
+  const { loadLocalCover, clearLocalCoverCache } = await import('./local-cover-cache.js');
+  assert.equal(await loadLocalCover('retry', () => { throw Error('读取失败'); }), null);
+  assert.equal(await loadLocalCover('retry', () => 'https://example.org/ok.jpg'), 'https://example.org/ok.jpg');
+  clearLocalCoverCache();
+});

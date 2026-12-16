@@ -50,7 +50,7 @@ export const SearchCategoryResults = memo(function SearchCategoryResults({ searc
           const count = isPlaylist ? item.trackCount : item.size;
           const credit = isPlaylist
             ? item.creator?.nickname || '未知创建者'
-            : item.artist?.name || (item.artists || []).map(a => a.name).join(' / ') || '未知歌手';
+            : item.artist?.name || artist(item) || '未知歌手';
           meta = count != null ? `${credit} · ${count} 首` : credit;
         }
         return (
@@ -118,14 +118,13 @@ export const SongList = memo(function SongList({
   onRemoveFromPlaylist,
   onRemoveFromCustom,
 }) {
-  const visibleSongs = songs;
   const batchMode = Boolean(batchKeys);
   const showNeteaseActions =
     activeProvider === 'netease' && neteaseSignedIn && (canLike || canCollect || canRemoveFromPlaylist);
   return (
     <div className="table">
       <SongTableHeader />
-      {visibleSongs.map((s, i) => {
+      {songs.map((s, i) => {
         const artistName = artist(s);
         const albumName = album(s).name;
         const isPlayingRow =
@@ -479,7 +478,7 @@ export const EmptyState = memo(function EmptyState({
         />
 
         {emptyTitle && <h2>{emptyTitle}</h2>}
-        {message && message !== emptyTitle && message !== '搜索歌曲，开始聆听' && (
+        {message && !(noSearchResults && message === '没有找到歌曲') && message !== emptyTitle && message !== '搜索歌曲，开始聆听' && (
           <InlineNotice tone={messageRole === 'alert' ? 'err' : 'ok'} role={messageRole}>
             {message}
           </InlineNotice>

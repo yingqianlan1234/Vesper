@@ -65,8 +65,6 @@ export function useSearchSuggest({
     closeSearchFocus();
   }, [activeProvider, closeSearchFocus]);
 
-  useEffect(() => () => clearTimer(), []);
-
   useEffect(() => {
     if (searchFocus === 'off' || view !== 'library' || overlayBlocking) {
       clearTimer();
@@ -128,14 +126,8 @@ export function useSearchSuggest({
       setLoading(true);
       try {
         const provider = await getProvider(providerId);
-        if (typeof provider?.searchSuggest !== 'function') {
-          if (requestSeqRef.current.isCurrent(token) && activeProviderRef.current === providerId) {
-            setItems([]);
-            setLoading(false);
-          }
-          return;
-        }
-        const payload = await provider.searchSuggest(trimmed).catch(() => ({ items: [] }));
+        if (!requestSeqRef.current.isCurrent(token) || typeof provider?.searchSuggest !== 'function') return;
+        const payload = await provider.searchSuggest(trimmed);
         if (!requestSeqRef.current.isCurrent(token) || activeProviderRef.current !== providerId) {
           return;
         }
@@ -157,6 +149,7 @@ export function useSearchSuggest({
     timerRef.current = timer;
 
     return () => {
+      requestSeqRef.current.next();
       clearTimer();
     };
   }, [

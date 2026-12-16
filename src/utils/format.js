@@ -5,11 +5,14 @@ export const time = n =>
     ? Math.floor(n / 60) + ':' + String(Math.floor(n % 60)).padStart(2, '0')
     : '0:00';
 
-export const artist = s =>
-  (s?.artists || s?.ar || [])
+export const artist = s => {
+  const artists = s?.artists || s?.ar;
+  if (!Array.isArray(artists)) return '';
+  return artists
     .map(x => (typeof x === 'string' ? x : x?.name))
     .filter(Boolean)
     .join(' / ');
+};
 
 export const album = songAlbum;
 

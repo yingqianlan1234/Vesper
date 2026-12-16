@@ -54,7 +54,7 @@ export function useLocalLibrary({
   ) => {
     const searchQuery = String(term || '').trim();
     const clean = searchQuery.toLowerCase();
-    const visible = allTracks.filter(track =>
+    const visible = !folderId && !clean ? allTracks : allTracks.filter(track =>
       (!folderId || track.folderId === folderId) && (!clean || (track.searchText || '').includes(clean))
     );
     const folderObj = folderId ? localFoldersRef.current.find(f => f.id === folderId) : null;
@@ -168,6 +168,7 @@ export function useLocalLibrary({
       if (folders.length > 0) {
         await restoreLocalQueue(await scanAndReloadLocal());
       } else {
+        clearLocalCoverCache();
         tracksById.clear();
         localTracksRef.current = [];
         setLocalTotal(0);
@@ -207,7 +208,6 @@ export function useLocalLibrary({
     setLocalBusy(true);
     try {
       await local.removeFolder(folderId);
-      clearLocalCoverCache();
       const folders = (await local.getFolders()) || [];
       localFoldersRef.current = folders;
       setLocalFolders(folders);
@@ -218,6 +218,7 @@ export function useLocalLibrary({
       if (folders.length > 0) {
         await scanAndReloadLocal();
       } else {
+        clearLocalCoverCache();
         tracksById.clear();
         localTracksRef.current = [];
         setLocalTotal(0);

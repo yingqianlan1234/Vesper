@@ -1,7 +1,6 @@
-import { makeFmState } from '../playback-state.js';
 import { useEffect, useRef, useState } from 'react';
 import { invoke } from '@tauri-apps/api/core';
-import { cleanTrack, coverForStorage } from '../playback-state.js';
+import { cleanTrack, coverForStorage, makeFmState } from '../playback-state.js';
 import {
   loadSearchHistory,
   saveSearchHistory,
@@ -163,7 +162,7 @@ export function useLibraryBrowse({
     recommendationPending.current = false;
     const nextType =
       id === 'netease' && capabilities[id].searchCategories
-        ? (explicitType ?? w.searchType ?? 1)
+        ? (explicitType ?? (w.searching ? w.pendingSearchType : w.searchType) ?? 1)
         : 1;
     const safePage = Math.max(1, Number(page) || 1);
     const offset =
@@ -175,11 +174,18 @@ export function useLibraryBrowse({
     update(id, {
       message: '正在搜索…',
       searching: true,
+      pendingSearchType: nextType,
+    });
+    const resultState = {
+      searching: false,
       trackOrigin: 'search',
       searchType: nextType,
       qqPlaylist: null,
       qqTrackPage: 0,
-    });
+      recommendLists: null,
+      searchQuery: q,
+      page: safePage,
+    };
     try {
       const p = await getProvider(id);
       let d;
@@ -195,67 +201,38 @@ export function useLibraryBrowse({
         return;
 
       if (id === 'netease' && nextType !== 1) {
-        const res = d.result || {};
-        if (nextType === 10) {
-          const items = Array.isArray(res.albums) ? res.albums : [];
-          const total = res.albumCount ?? null;
-          update(id, {
-            songs: [],
-            searchItems: items,
-            searchTotal: total,
-            recommendLists: null,
-            title: '搜索专辑：' + q,
-            page: safePage,
-            searchQuery: q,
-            searching: false,
-            message: items.length ? '' : '没有找到专辑',
-          });
-        } else if (nextType === 100) {
-          const items = Array.isArray(res.artists) ? res.artists : [];
-          const total = res.artistCount ?? null;
-          update(id, {
-            songs: [],
-            searchItems: items,
-            searchTotal: total,
-            recommendLists: null,
-            title: '搜索歌手：' + q,
-            page: safePage,
-            searchQuery: q,
-            searching: false,
-            message: items.length ? '' : '没有找到歌手',
-          });
-        } else if (nextType === 1000) {
-          const items = Array.isArray(res.playlists) ? res.playlists : [];
-          const total = res.playlistCount ?? null;
-          update(id, {
-            songs: [],
-            searchItems: items,
-            searchTotal: total,
-            recommendLists: null,
-            title: '搜索歌单：' + q,
-            page: safePage,
-            searchQuery: q,
-            searching: false,
-            message: items.length ? '' : '没有找到歌单',
-          });
-        }
+        const [field, count, label] = {
+          10: ['albums', 'albumCount', '专辑'],
+          100: ['artists', 'artistCount', '歌手'],
+          1000: ['playlists', 'playlistCount', '歌单'],
+        }[nextType];
+        const total = d?.result?.[count] ?? null;
+        const items = d?.result?.[field] ?? (total === 0 ? [] : null);
+        if (!Array.isArray(items) || items.some(item => item?.id == null || typeof item.name !== 'string'))
+          throw Error('搜索结果数据不完整');
+        update(id, {
+          songs: [],
+          searchItems: items,
+          searchTotal: total,
+          ...resultState,
+          title: '搜索' + label + '：' + q,
+          message: items.length ? '' : '没有找到' + label,
+        });
         return;
       }
 
-      if (!Array.isArray(d.result?.songs) && d.result?.songCount !== 0)
+      const total = d?.result?.songCount;
+      const tracks = d?.result?.songs ?? (total === 0 ? [] : null);
+      if (!Array.isArray(tracks) || tracks.some(track => track?.id == null || typeof track.name !== 'string'))
         throw Error('搜索结果数据不完整');
-      const found = tagged(d.result?.songs || [], id, w.profile?.userId || null);
-      const total = d.result?.songCount;
+      const found = tagged(tracks, id, w.profile?.userId || null);
       const maxPage = total != null ? Math.min(26, Math.max(1, Math.ceil(total / 40))) : null;
       update(id, {
         songs: found,
         searchItems: [],
         searchTotal: total ?? null,
-        recommendLists: null,
+        ...resultState,
         title: '搜索：' + q,
-        page: safePage,
-        searchQuery: q,
-        searching: false,
         message:
           id === 'qqmusic'
             ? found.length
@@ -273,7 +250,10 @@ export function useLibraryBrowse({
       });
     } catch (err) {
       if (browse.current[id].isCurrent(token) && identity.current[id].isCurrent(generation)) {
-        update(id, { message: errorText(err), searching: false });
+        update(id, {
+          message: '搜索失败：' + errorText(err),
+          searching: false,
+        });
       }
     }
   };
@@ -291,6 +271,7 @@ export function useLibraryBrowse({
       searchItems: [],
       searchTotal: null,
       recommendLists: null,
+      searching: false,
       trackOrigin: 'recent',
       qqPlaylist: null,
       message: '正在读取本地记录…',
@@ -406,6 +387,7 @@ export function useLibraryBrowse({
       searchItems: [],
       searchTotal: null,
       recommendLists: null,
+      searching: false,
       trackOrigin: 'playlist',
       qqPlaylist: list,
       qqTrackPage: page,
@@ -471,6 +453,7 @@ export function useLibraryBrowse({
       recommendLists: null,
       qqPlaylist: null,
       qqTrackPage: 0,
+      searching: false,
       trackOrigin: 'recommendation',
       recommendationKind: kind,
       message: '正在加载…',

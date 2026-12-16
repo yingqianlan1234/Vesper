@@ -59,7 +59,7 @@ export function clearLocalCoverCache() {
   cacheEpoch += 1;
   coverCache.clear();
   inflight.clear();
-  waitQueue.length = 0;
+  for (const task of waitQueue.splice(0)) task.resolve(null);
   notifyListeners();
 }
 
@@ -67,7 +67,7 @@ function drainQueue() {
   while (activeCount < MAX_CONCURRENCY && waitQueue.length > 0) {
     const task = waitQueue.shift();
     activeCount += 1;
-    task().finally(() => {
+    task.run().finally(() => {
       activeCount -= 1;
       drainQueue();
     });
@@ -85,28 +85,27 @@ export function loadLocalCover(id, fetcher = activeFetcher) {
   if (existing) return existing;
 
   const epochAtStart = cacheEpoch;
-  const promise = new Promise(resolve => {
-    const run = async () => {
-      try {
-        const raw = await fetcher(key);
-        const safe = typeof raw === 'string' ? artworkUrl(raw) : null;
-        if (epochAtStart === cacheEpoch) {
-          writeCache(key, safe || null);
-        }
-        resolve(safe || null);
-      } catch {
-        // 失败时不永久缓存 null，允许后续重试
-        resolve(null);
-      } finally {
-        if (inflight.get(key) === promise) {
-          inflight.delete(key);
-        }
-      }
-    };
-    waitQueue.push(run);
-    drainQueue();
-  });
-
+  let resolve;
+  const promise = new Promise(done => { resolve = done; });
   inflight.set(key, promise);
+  const run = async () => {
+    try {
+      const raw = await fetcher(key);
+      const safe = typeof raw === 'string' ? artworkUrl(raw) : null;
+      if (epochAtStart === cacheEpoch) {
+        writeCache(key, safe || null);
+      }
+      resolve(epochAtStart === cacheEpoch ? safe || null : null);
+    } catch {
+      // 失败时不永久缓存 null，允许后续重试
+      resolve(null);
+    } finally {
+      if (inflight.get(key) === promise) {
+        inflight.delete(key);
+      }
+    }
+  };
+  waitQueue.push({ run, resolve });
+  drainQueue();
   return promise;
 }

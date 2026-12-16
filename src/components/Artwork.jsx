@@ -36,35 +36,41 @@ export const PlaylistCover = memo(function PlaylistCover({ url, className }) {
 export const SongArtwork = memo(function SongArtwork({ song, size, className, variant = 'small' }) {
   const directSrc = coverUrl(song, size);
   const localId = !directSrc && song?.provider === 'local' && song?.id ? String(song.id) : null;
-  const [fetcher, setFetcher] = useState(() => getLocalCoverFetcher());
-  const [resolvedLocal, setResolvedLocal] = useState(() => ({
-    id: localId,
-    src: localId ? getCachedLocalCover(localId) || null : null,
-  }));
-
-  useEffect(() => subscribeLocalCoverFetcher(() => setFetcher(() => getLocalCoverFetcher())), []);
+  const [resolvedLocal, setResolvedLocal] = useState(() => {
+    const src = localId && getCachedLocalCover(localId);
+    return src ? { id: localId, src } : null;
+  });
 
   useEffect(() => {
-    if (!localId || !fetcher) {
-      setResolvedLocal({ id: localId, src: null });
-      return undefined;
-    }
-    const cached = getCachedLocalCover(localId);
-    if (cached !== undefined) {
-      setResolvedLocal({ id: localId, src: cached });
-      return undefined;
-    }
-    let alive = true;
-    setResolvedLocal({ id: localId, src: null });
-    void loadLocalCover(localId, fetcher).then(dataUrl => {
-      if (alive) setResolvedLocal({ id: localId, src: dataUrl || null });
-    });
-    return () => {
-      alive = false;
+    if (!localId) return;
+    let request = 0;
+    const refresh = () => {
+      const token = ++request;
+      const fetcher = getLocalCoverFetcher();
+      if (!fetcher) {
+        setResolvedLocal(null);
+        return;
+      }
+      const cached = getCachedLocalCover(localId);
+      if (cached !== undefined) {
+        setResolvedLocal(prev => prev?.id === localId && prev.src === cached
+          ? prev : cached ? { id: localId, src: cached } : null);
+        return;
+      }
+      setResolvedLocal(null);
+      void loadLocalCover(localId, fetcher).then(src => {
+        if (token === request && src) setResolvedLocal({ id: localId, src });
+      });
     };
-  }, [localId, fetcher]);
+    const unsubscribe = subscribeLocalCoverFetcher(refresh);
+    refresh();
+    return () => {
+      request++;
+      unsubscribe();
+    };
+  }, [localId]);
 
-  const src = directSrc || (localId && resolvedLocal.id === localId ? resolvedLocal.src : null);
+  const src = directSrc || (localId && resolvedLocal?.id === localId ? resolvedLocal.src : null);
   const [failed, markFailed] = useImageFailure(src);
   if (src && !failed) {
     return (

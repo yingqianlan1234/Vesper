@@ -105,6 +105,9 @@ export function useAccounts({
       qqPlaylist: null,
       qqTrackPage: 0,
       qqHasMore: null,
+      searching: false,
+      trackOrigin: 'unknown',
+      message: '',
       searchType: 1,
       searchTotal: null,
       searchItems: [],
@@ -273,18 +276,29 @@ export function useAccounts({
       .catch(e => update(id, { message: errorText(e) }));
   };
 
+  const beginAccountChange = id => {
+    browse.current[id].next();
+    const { message } = workRef.current[id];
+    update(id, {
+      accountBusy: true,
+      accountIdentityVerified: false,
+      searching: false,
+      ...(['正在搜索…', '正在加载…', '正在加载歌单…', '正在读取本地记录…'].includes(message)
+        ? { message: '' } : {}),
+    });
+  };
+
   const login = async () => {
     const id = activeRef.current;
     const token = account.current[id].next();
-    browse.current[id].next();
-    update(id, { accountBusy: true, accountIdentityVerified: false });
+    beginAccountChange(id);
     try {
       const p = await getProvider(id);
       if (id === 'netease') {
         const qrToken = qrRequest.current.next();
         const d = await p.login();
         if (!qrRequest.current.isCurrent(qrToken) || !account.current[id].isCurrent(token)) return;
-        if (!d.image) throw Error('未取得登录二维码');
+        if (!d?.image) throw Error('未取得登录二维码');
         setQr({ ...d, provider: id });
       } else if (id === 'qqmusic' && platformFlavor.qqmusic !== 'mock') {
         setQqLoginNotice('');
@@ -307,7 +321,7 @@ export function useAccounts({
     } catch (e) {
       if (account.current[id].isCurrent(token)) {
         if (id === 'qqmusic') setQqLoginNotice(`登录失败，点击登录重试。${errorText(e)}`);
-        update(id, { message: errorText(e) });
+        update(id, { message: id === 'netease' ? '登录失败：' + errorText(e) : errorText(e) });
       }
     } finally {
       if (account.current[id].isCurrent(token)) update(id, { accountBusy: false });
@@ -397,14 +411,13 @@ export function useAccounts({
     const id = activeRef.current;
     cancelPlaylistFill(id);
     const token = account.current[id].next();
-    browse.current[id].next();
+    beginAccountChange(id);
     const previousFm = id === 'qqmusic' ? fm.current.qqmusic : null;
     const previousQueue = previousFm ? qqSaved.current.fm : null;
     if (previousFm) {
       resetFm(id);
       fm.current.qqmusic.suspended = true;
     }
-    update(id, { accountBusy: true, accountIdentityVerified: false });
     try {
       const p = await getProvider(id);
       const result = await p.logout();
@@ -532,7 +545,7 @@ export function useAccounts({
         }
       } catch (e) {
         if (active && qrRequest.current.isCurrent(token)) {
-          update(id, { message: errorText(e) });
+          update(id, { message: '登录失败：' + errorText(e) });
           setQr(null);
           getProvider(id)
             .then(p => p.qrCancel())

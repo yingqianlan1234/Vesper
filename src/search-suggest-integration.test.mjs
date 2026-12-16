@@ -30,7 +30,7 @@ if (!('oninput' in dom.window.document)) {
 
 globalThis.__VESPER_SUGGEST_DEBOUNCE_MS__ = 15;
 
-const storage = new Map([['vesper.searchHistory.netease', JSON.stringify(['夜车'])]]);
+const storage = new Map([['vesper.searchHistory.netease', JSON.stringify(['夜车','海浪','流星','风声','雪山','清晨','晚风','飞鸟'])]]);
 Object.defineProperty(dom.window, 'localStorage', {
   configurable: true,
   value: {
@@ -165,12 +165,16 @@ try {
   let emptyInput = document.querySelector('.empty-search input');
 
   // 1. 聚焦首页大搜索框：聚光灯高亮 + 全屏模糊遮罩 + 历史联想
+  assert(!document.querySelector('.nr-history-row,.nr-suggest-clear-history'));
   emptyInput.focus();
   await wait(() => app().dataset.searchFocus === 'empty', '首页搜索框进入聚光灯态');
   assert.equal(scrim().dataset.open, 'true');
   assert.equal(sidebarInert(), true, '首页搜索期间禁止操作侧栏');
   assert(document.querySelector('.nr-search-host.is-empty.is-spotlight'));
   await wait(() => document.querySelector('.nr-suggest-item')?.textContent.includes('夜车'), '空词聚焦展示历史联想');
+
+  assert.equal(document.querySelectorAll('.nr-suggest-item').length, 8);
+  assert(document.querySelector('.nr-suggest-clear-history'));
 
   // 2. IME 输入保护
   emptyInput.dispatchEvent(new Event('compositionstart', { bubbles: true }));

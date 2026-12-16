@@ -23,7 +23,6 @@ import {
   isSwitchableSourceError,
   normalizeUpdateChannel,
   parseReleaseNotes,
-  validateMirrorPrefix,
 } from '../updater.js';
 
 export const QueueDrawer = memo(function QueueDrawer({
@@ -35,6 +34,8 @@ export const QueueDrawer = memo(function QueueDrawer({
   confirmClear,
   setConfirmClear,
   activeProvider,
+  browsingProvider,
+  onSourceChange,
   ws,
   mixedQueue = null,
   song,
@@ -352,11 +353,18 @@ export const QueueDrawer = memo(function QueueDrawer({
           </button>
         </div>
 
-        {!isMixed && song && song.provider !== activeProvider && (
-          <p className="nr-queue-note">
-            正在播放的歌曲来自{providerLabel(song.provider)}，这里显示的是
-            {providerLabel(activeProvider)}的队列。
-          </p>
+        {!isMixed && song && song.provider !== browsingProvider && (
+          <div className="nr-seg-pills nr-queue-sources" role="group" aria-label="队列来源">
+            {[[song.provider, '正在听'], [browsingProvider, '正在浏览']].map(([id, label]) => (
+              <button key={id} type="button" aria-pressed={activeProvider === id}
+                className={'nr-seg-btn' + (activeProvider === id ? ' is-on' : '')}
+                onClick={() => {
+                  stopDrag();
+                  if (listRef.current) listRef.current.scrollTop = 0;
+                  onSourceChange(id);
+                }}>{label} · {providerLabel(id)}</button>
+            ))}
+          </div>
         )}
 
         {isInterlude && mixedQueue.returnTo && (
@@ -364,7 +372,7 @@ export const QueueDrawer = memo(function QueueDrawer({
             返回《{mixedQueue.returnTo.song.name}》
           </button>
         )}
-        {stopPlan && (
+        {stopPlan && (isMixed || song?.provider === activeProvider) && (
           <button type="button" className="nr-soft-btn nr-plan-summary" onClick={() => stopAfter(null)}>
             按顺序播到《{stopPlan.name}》收台 · 取消
           </button>
@@ -574,7 +582,7 @@ export const QueueDrawer = memo(function QueueDrawer({
                 <p id="clear-queue-title">
                   {isInterlude ? '停止插播并取消返回？原队列会保留。' : isMixed
                     ? '确定清空当前跨源混合队列？正在播放的歌曲会停止。'
-                    : '确定清空此工作区队列？正在播放的本平台歌曲会停止。'}
+                    : `确定清空${providerLabel(activeProvider)}队列？${song?.provider === activeProvider ? '当前歌曲会停止。' : ''}`}
                 </p>
                 <div className="nr-confirm-actions">
                   <button
@@ -657,11 +665,11 @@ export const QqAuthDialog = memo(function QqAuthDialog({ open, busy, message, on
         aria-modal="true"
         aria-labelledby="qq-auth-heading"
       >
-        <h2 id="qq-auth-heading">QQ 音乐授权</h2>
-        <p>请在授权窗口选择 QQ 登录或微信登录，扫码确认并等网页显示已登录后，再回到这里确认。</p>
+        <h2 id="qq-auth-heading">登录 QQ 音乐</h2>
+        <p>用手机 QQ 扫码，也可在登录窗口切换到微信。确认后窗口会自动关闭。</p>
         <div className="nr-dialog-actions">
           <button type="button" className="nr-primary-btn" disabled={busy} onClick={onComplete}>
-            已完成 QQ 授权
+            检查登录状态
           </button>
           <button type="button" className="nr-soft-btn" onClick={onCancel}>
             取消
@@ -1113,23 +1121,10 @@ export const AppUpdateDialog = memo(function AppUpdateDialog({
   onInstall,
   onSkipVersion,
   onRemindLater,
-  onChangeSource,
-  onSaveMirror,
-  onToggleAutoCheck,
+  onOpenSettings,
   onSwitchSourceAndRetry,
   onClose,
 }) {
-  const [mirrorExpanded, setMirrorExpanded] = useState(false);
-  const [mirrorDraft, setMirrorDraft] = useState(config?.customMirror || '');
-  const [mirrorError, setMirrorError] = useState('');
-
-  useEffect(() => {
-    if (!open) return;
-    setMirrorDraft(config?.customMirror || '');
-    setMirrorError('');
-    setMirrorExpanded(Boolean(config?.customMirror));
-  }, [open, config?.customMirror]);
-
   if (!open) return null;
 
   const phase = state?.phase || 'idle';
@@ -1180,23 +1175,6 @@ export const AppUpdateDialog = memo(function AppUpdateDialog({
     statusPillText = '检查失败';
     statusPillTone = 'danger';
   }
-
-  const handleMirrorSave = async e => {
-    e.preventDefault();
-    const check = validateMirrorPrefix(mirrorDraft);
-    if (!check.valid) {
-      setMirrorError(check.error);
-      return;
-    }
-    setMirrorError('');
-    await onSaveMirror?.(check.normalized);
-  };
-
-  const handleMirrorReset = async () => {
-    setMirrorDraft('');
-    setMirrorError('');
-    await onSaveMirror?.('');
-  };
 
   return (
     <div className="overlay" onClick={onClose}>
@@ -1303,108 +1281,9 @@ export const AppUpdateDialog = memo(function AppUpdateDialog({
           </div>
         )}
 
-        <div className="nr-update-prefs">
-          <div className="nr-update-pref-row">
-            <div className="nr-shortcut-master-copy">
-              <strong>下载线路</strong>
-              <small>
-                {source === 'mirror'
-                  ? `使用 ${config?.customMirror || config?.defaultMirror || 'https://gh-proxy.com/'} 全程代理元数据与安装包，所有包仍经过本地签名校验`
-                  : '直接连接 GitHub Releases，海外或代理网络推荐'}
-              </small>
-            </div>
-            <div className="nr-seg-pills" role="group" aria-label="更新源选择">
-              <button
-                type="button"
-                className={'nr-seg-btn' + (source === 'github' ? ' is-on' : '')}
-                aria-pressed={source === 'github'}
-                disabled={busy || isDownloading}
-                onClick={() => onChangeSource?.('github')}
-              >
-                GitHub 直连
-              </button>
-              <button
-                type="button"
-                className={'nr-seg-btn' + (source === 'mirror' ? ' is-on' : '')}
-                aria-pressed={source === 'mirror'}
-                disabled={busy || isDownloading}
-                onClick={() => onChangeSource?.('mirror')}
-              >
-                国内加速镜像
-              </button>
-            </div>
-          </div>
-
-          {source === 'mirror' && (
-            <div className="nr-update-mirror-box">
-              <button
-                type="button"
-                className="nr-more-reload"
-                onClick={() => setMirrorExpanded(v => !v)}
-              >
-                {mirrorExpanded ? '收起自定义镜像设置' : '自定义镜像前缀（可选）'}
-              </button>
-              {mirrorExpanded && (
-                <form className="nr-update-mirror-form" onSubmit={handleMirrorSave}>
-                  <input
-                    type="url"
-                    className="nr-update-mirror-input"
-                    value={mirrorDraft}
-                    disabled={busy || isDownloading}
-                    placeholder={config?.defaultMirror || 'https://gh-proxy.com/'}
-                    aria-label="自定义镜像前缀"
-                    onChange={e => {
-                      setMirrorDraft(e.target.value);
-                      if (mirrorError) setMirrorError('');
-                    }}
-                  />
-                  <button
-                    type="submit"
-                    className="nr-soft-btn"
-                    disabled={busy || isDownloading}
-                  >
-                    保存
-                  </button>
-                  {config?.customMirror && (
-                    <button
-                      type="button"
-                      className="nr-ghost-btn"
-                      disabled={busy || isDownloading}
-                      onClick={handleMirrorReset}
-                    >
-                      恢复默认
-                    </button>
-                  )}
-                </form>
-              )}
-              {mirrorError && (
-                <p className="nr-dialog-error" role="alert">
-                  {mirrorError}
-                </p>
-              )}
-            </div>
-          )}
-
-          <div className="nr-shortcut-master">
-            <div className="nr-shortcut-master-copy">
-              <strong>启动时自动检查更新</strong>
-              <small>
-                {config?.promptForAllUpdates
-                  ? '发现新版时弹出提醒，由你确认后下载和安装。'
-                  : '常规修复仅点亮齿轮提示点，重要新功能才弹出提醒。'}
-              </small>
-            </div>
-            <button
-              type="button"
-              className={'nr-shortcut-toggle' + (config?.autoCheck ? ' is-on' : '')}
-              aria-pressed={Boolean(config?.autoCheck)}
-              disabled={busy}
-              onClick={() => onToggleAutoCheck?.(!config?.autoCheck)}
-            >
-              {config?.autoCheck ? '已开启' : '已关闭'}
-            </button>
-          </div>
-        </div>
+        <button type="button" className="nr-soft-btn" onClick={onOpenSettings}>
+          在设置中管理下载线路与自动检查
+        </button>
 
         <div className="nr-update-foot">
           {isReady ? (

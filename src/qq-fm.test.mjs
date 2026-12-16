@@ -32,7 +32,7 @@ const wait = async (predicate, description) => {
 };
 const button = name => [...document.querySelectorAll('button')].find(el => el.textContent.trim() === name);
 const audio = () => document.querySelector('audio');
-const current = () => document.querySelector('.nr-current-trigger .nr-current-copy b')?.textContent;
+const current = () => document.querySelector('.app[data-view=stage] .nr-stage-heading h1, .app[data-view=library] .nr-current-trigger .nr-current-copy b')?.textContent;
 const platform = async name => {
   button(name).click();
   await wait(() => button(name)?.getAttribute('aria-pressed') === 'true', name);
@@ -46,9 +46,9 @@ const openFm = async () => {
   await wait(() => document.querySelector('.app')?.dataset.view === 'stage', '打开 FM');
 };
 const loginQq = async () => {
-  button('QQ / 微信登录').click();
-  await wait(() => button('已完成 QQ 授权'), '打开 QQ 授权');
-  button('已完成 QQ 授权').click();
+  button('扫码登录 QQ 音乐').click();
+  await wait(() => button('检查登录状态'), '打开 QQ 授权');
+  button('检查登录状态').click();
   await wait(() => button(`合成 QQ ${nextUser} · 刷新`) && !button('退出')?.disabled, 'QQ 授权完成');
 };
 const end = () => audio().dispatchEvent(new Event('ended'));
@@ -226,7 +226,7 @@ try {
   assert(audio().src.endsWith('/net/1'));
   assert(!JSON.stringify(snapshots).includes('STALE'));
   finishLogout();
-  await wait(() => button('QQ / 微信登录'), '退出 QQ');
+  await wait(() => button('扫码登录 QQ 音乐'), '退出 QQ');
   assert(audio().src.endsWith('/net/1'));
   nextUser = '124';
   await loginQq();

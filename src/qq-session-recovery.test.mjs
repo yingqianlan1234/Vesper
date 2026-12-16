@@ -101,8 +101,8 @@ try {
   refresh().click();
   await wait(() => button('重新授权'), '再次拒绝后可换号');
   button('重新授权').click();
-  await wait(() => button('已完成 QQ 授权'), '进入原授权流程');
-  button('已完成 QQ 授权').click();
+  await wait(() => button('检查登录状态'), '进入原授权流程');
+  button('检查登录状态').click();
   await wait(() => button('合成200 · 刷新') && !button('退出')?.disabled, '换号后恢复');
   assert.equal(opened, 1);
   assert.equal(logouts, 0);
@@ -136,8 +136,8 @@ try {
   await wait(() => resolveRead, '网络恢复时仍可重试');
   nextUser = '300';
   button('重新授权').click();
-  await wait(() => button('已完成 QQ 授权'), '验证期间允许换号');
-  button('已完成 QQ 授权').click();
+  await wait(() => button('检查登录状态'), '验证期间允许换号');
+  button('检查登录状态').click();
   await wait(() => button('合成300 · 刷新') && !refresh().disabled, '新账号登录');
   resolveRead(profile('200'));
   await sleep(40);
@@ -147,7 +147,7 @@ try {
   refresh().click();
   await wait(() => !refresh()?.disabled && !button('重新授权') &&
     document.body.textContent.includes('暂时无法验证'), '资料异常不当成过期');
-  assert(!button('QQ / 微信登录') && !document.body.textContent.includes('已过期'));
+  assert(!button('扫码登录 QQ 音乐') && !document.body.textContent.includes('已过期'));
   resolveRead = null;
   answer = () => new Promise(done => { resolveRead = done; });
   window.dispatchEvent(new Event('focus'));
@@ -156,13 +156,13 @@ try {
   const exit = button('退出') ?? button('退出本机账号');
   assert(exit && !exit.disabled, '后台验证期间允许退出');
   exit.click();
-  await wait(() => button('QQ / 微信登录'), '本机退出成功');
+  await wait(() => button('扫码登录 QQ 音乐'), '本机退出成功');
   resolveRead(profile('300'));
   resume();
   await sleep(80);
   assert.equal(reads, beforeLogout);
   assert.equal(logouts, 1);
-  assert(button('QQ / 微信登录') && !button('合成300 · 刷新'));
+  assert(button('扫码登录 QQ 音乐') && !button('合成300 · 刷新'));
   console.log('通过：QQ 冷启动恢复、并发去重、有界重试、同号续播、重新授权、异常资料与迟到验证隔离');
 } finally {
   dom.window.close();

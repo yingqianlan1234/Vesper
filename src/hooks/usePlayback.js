@@ -2000,8 +2000,7 @@ export function usePlayback({
     scheduleSave(true);
   };
 
-  const editQueue = (removeIndex, clear = false) => {
-    const id = activeRef.current;
+  const editQueue = (removeIndex, clear = false, id = activeRef.current) => {
     const q = workRef.current[id].queue;
     if (!q || q.type === 'fm' || q.source === 'fm') return;
     if (pendingPlay.current) {
@@ -2105,8 +2104,7 @@ export function usePlayback({
     setConfirmClear(false);
   };
 
-  const reorderQueue = (fromIndex, toIndex) => {
-    const id = activeRef.current;
+  const reorderQueue = (fromIndex, toIndex, id = activeRef.current) => {
     const q = workRef.current[id].queue;
     if (!q || q.type === 'fm' || q.source === 'fm') return;
     if (pendingPlay.current) {

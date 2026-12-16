@@ -103,7 +103,11 @@ window.__TAURI_INTERNALS__ = { async invoke(cmd, args) {
     default: throw Error('unexpected IPC ' + cmd);
   }
 } };
-const insert = name => label('临时插播 ' + name).click();
+const insert = async name => {
+  label('更多操作 · ' + name).click();
+  await wait(() => label('临时插播 ' + name), '展开插播菜单');
+  label('临时插播 ' + name).click();
+};
 const back = () => find('.nr-return-song');
 const open = async () => {
   label('打开播放队列').click();
@@ -122,6 +126,18 @@ try {
   await wait(() => find('.song'), '加载歌曲');
   dbl(0);
   await wait(() => playing(1), '播放第一首');
+  const options = find('.nr-tempo-btn');
+  options.click();
+  await wait(() => find('.nr-mini-popover'), '播放选项');
+  assert.equal(document.querySelectorAll('.nr-mini-popover [role=group]').length, 3);
+  textButton('1.25×').click();
+  textButton('15 分').click();
+  await wait(() => options.textContent.includes('1.25× · 15分'), '倍速和定时同时显示');
+  textButton('1×').click();
+  find('.nr-mini-popover [aria-label="睡眠定时"] button').click();
+  await wait(() => !find('.nr-tempo-badge'), '恢复默认播放选项');
+  document.dispatchEvent(new window.KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
+  await wait(() => !find('.nr-mini-popover') && document.activeElement === options, '关闭并归还焦点');
   find('.nr-mode-btn').click();
   await wait(() => label('播放模式：列表循环'), '列表循环');
   find('.nr-mode-btn').click();
@@ -167,10 +183,10 @@ try {
   await close();
 
   dbl(0);
-  await wait(() => playing(1) && label('临时插播 白露'), '插播入口');
+  await wait(() => playing(1) && label('更多操作 · 白露'), '插播入口');
   let finishInsert;
   outcomes.set(2, () => new Promise(done => { finishInsert = done; }));
-  insert('白露');
+  await insert('白露');
   await wait(() => finishInsert, '插播解析中');
   dbl(3);
   await wait(() => playing(4), '快速切歌优先');
@@ -182,12 +198,12 @@ try {
   await wait(() => playing(1), '回到南风');
   audio().currentTime = 78.625;
   rejectPlay = true;
-  insert('白露');
+  await insert('白露');
   await wait(() => playing(1) && notice().includes('插播失败'), '启动失败回滚');
   assert.equal(audio().currentTime, 78.625);
-  insert('白露');
+  await insert('白露');
   await wait(() => playing(2) && back(), '同平台插播');
-  assert(!find('.nr-interlude-btn'), '不允许嵌套插播');
+  assert(!label('更多操作 · 南风') && label('收藏 南风 到歌单') && !find('.nr-interlude-btn'), '不允许嵌套插播，只保留收藏');
   assert(back().textContent.includes('1:18'));
   audio().currentTime = 16;
   window.dispatchEvent(new Event('pagehide'));
@@ -205,8 +221,8 @@ try {
   find('.play-toggle').click();
   await wait(() => paused, '暂停原曲');
   textButton('本地').click();
-  await wait(() => label('临时插播 黄昏'), '本地插播入口');
-  insert('黄昏');
+  await wait(() => label('更多操作 · 黄昏'), '本地插播入口');
+  await insert('黄昏');
   await wait(() => playing('L1') && back(), '跨平台插播本地音频');
   back().click();
   await wait(() => current(1) && !back(), '手动返回');
@@ -216,8 +232,8 @@ try {
   textButton('QQ 音乐').click();
   await wait(() => textButton('月光'), 'QQ 歌单');
   textButton('月光').click();
-  await wait(() => label('临时插播 弦月'), 'QQ 插播入口');
-  insert('弦月');
+  await wait(() => label('更多操作 · 弦月'), 'QQ 插播入口');
+  await insert('弦月');
   await wait(() => playing('Q1') && back(), 'QQ 只插播一首');
   outcomes.set(1, missing);
   end();
@@ -228,7 +244,7 @@ try {
   assert(paused);
   assert.equal(audio().currentTime, 78.625);
 
-  insert('弦月');
+  await insert('弦月');
   await wait(() => playing('Q1') && back(), '重复插播');
   let finish;
   outcomes.set(1, () => new Promise(done => { finish = done; }));
@@ -242,8 +258,8 @@ try {
   outcomes.delete(1);
 
   textButton('本地').click();
-  await wait(() => label('临时插播 黄昏'), '重新切回本地');
-  insert('黄昏');
+  await wait(() => label('更多操作 · 黄昏'), '重新切回本地');
+  await insert('黄昏');
   await wait(() => playing('L1') && back(), 'QQ 原曲插播本地');
   textButton('QQ 音乐').click();
   await wait(() => textButton('退出'), '退出入口');

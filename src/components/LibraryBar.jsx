@@ -70,6 +70,8 @@ export const RecommendationNav = memo(function RecommendationNav({
 
 export const LibraryBar = memo(function LibraryBar({
   platformFlavor,
+  onMoments,
+  onWeekly,
   sideExpanded,
   setSideExpanded,
   activeProvider,
@@ -144,6 +146,14 @@ export const LibraryBar = memo(function LibraryBar({
           }
         }}
       >
+        <nav className="nr-personal" aria-label="个人">
+          <button type="button" className="nr-soft-btn nr-moments-trigger" onClick={onMoments} aria-haspopup="dialog">
+            <Icon name="moment" className="nr-icon is-sm" />我的片刻
+          </button>
+          <button type="button" className="nr-soft-btn" onClick={onWeekly} aria-haspopup="dialog">
+            <Icon name="timer" className="nr-icon is-sm" />听歌周报
+          </button>
+        </nav>
         {activeProvider === 'local' ? (
           <>
             <div className="nr-side-section">

@@ -1,7 +1,7 @@
 import { PLAYBACK_RATES, SLEEP_OPTIONS } from '../audio-prefs.js';
 import React, { memo, useEffect, useRef, useState } from 'react';
 import '../styles/queue-plans.css';
-import { time, artist, NETEASE_QUALITIES, QQ_QUALITIES, QUALITY_LABELS, formatBitrate } from '../utils/format.js';
+import { time, artist, providerLabel, NETEASE_QUALITIES, QQ_QUALITIES, QUALITY_LABELS, formatBitrate } from '../utils/format.js';
 import { SongArtwork, SourceTag, PlayButton } from './Artwork.jsx';
 import { PlaybackProgress } from './PlaybackProgress.jsx';
 import { Icon } from './Icons.jsx';
@@ -60,6 +60,7 @@ export const FloatingDock = memo(function FloatingDock({
   qqQuality,
   onChangeQqQuality,
   onReloadWithQuality,
+  playingQueue,
   queueCount,
   trackQuality,
   neteaseSignedIn,
@@ -77,32 +78,35 @@ export const FloatingDock = memo(function FloatingDock({
   onToggleDesktopLyric,
   onToggleDesktopLyricLock,
 }) {
-  const [openPopover, setOpenPopover] = useState(null); // null | 'quality' | 'tempo'
-  const dockRef = useRef(null);
+  const [openPopover, setOpenPopover] = useState(false);
+  const optionsButton = useRef(null);
+  const optionsPanel = useRef(null);
+
+  useEffect(() => setOpenPopover(false), [view]);
 
   useEffect(() => {
-    setOpenPopover(null);
-  }, [view]);
-
-  useEffect(() => {
-    if (!openPopover) return undefined;
-    const onPointerDown = e => {
-      if (dockRef.current && !dockRef.current.contains(e.target)) {
-        setOpenPopover(null);
+    if (!openPopover) return;
+    const outside = e => {
+      if (!optionsPanel.current?.contains(e.target) && !optionsButton.current?.contains(e.target)) {
+        setOpenPopover(false);
       }
     };
-    const onKeyDown = e => {
+    const onKey = e => {
       if (e.key === 'Escape') {
-        setOpenPopover(null);
         e.preventDefault();
         e.stopPropagation();
+        setOpenPopover(false);
+        optionsButton.current?.focus();
       }
     };
-    document.addEventListener('pointerdown', onPointerDown);
-    document.addEventListener('keydown', onKeyDown, true);
+    optionsPanel.current.querySelector('button')?.focus({ preventScroll: true });
+    document.addEventListener('pointerdown', outside);
+    document.addEventListener('focusin', outside);
+    document.addEventListener('keydown', onKey, true);
     return () => {
-      document.removeEventListener('pointerdown', onPointerDown);
-      document.removeEventListener('keydown', onKeyDown, true);
+      document.removeEventListener('pointerdown', outside);
+      document.removeEventListener('focusin', outside);
+      document.removeEventListener('keydown', onKey, true);
     };
   }, [openPopover]);
 
@@ -133,7 +137,7 @@ export const FloatingDock = memo(function FloatingDock({
     song?.provider === qualityProvider &&
     trackQuality?.level &&
     trackQuality.level !== selectedQuality;
-  const tempoActive = playbackRate !== 1 || Boolean(sleepLabel);
+  const tempo = [playbackRate !== 1 && `${playbackRate}×`, sleepLabel].filter(Boolean).join(' · ');
 
   const inStage = view === 'stage';
   const back = interlude?.returnTo;
@@ -159,27 +163,26 @@ export const FloatingDock = memo(function FloatingDock({
     </div>
   );
 
-  const currentTrackBlock = (
+  const currentTrackBlock = inStage ? (
+    <div className="current nr-stage-summary">
+      <b>{interlude ? '临时插播' : playingQueue?.type === 'fm' ? '私人 FM'
+        : playingQueue?.type === 'custom' ? '混合队列' : song ? providerLabel(song.provider) : '等待播放'}</b>
+      {song && playingQueue?.index >= 0 && <span>{playingQueue.index + 1} / {playingQueue.tracks.length}</span>}
+    </div>
+  ) : (
     <div className="current">
       <button
         type="button"
-        className={'nr-current-trigger' + (inStage ? ' is-in-stage' : '')}
-        aria-label={
-          inStage
-            ? '收起正在播放与歌词'
-            : song
-              ? `打开 ${song.name} 的播放舞台与歌词`
-              : '打开播放舞台与歌词'
-        }
-        title={inStage ? '点击收起返回曲库' : song ? '点击展开正在播放与歌词' : undefined}
-        disabled={!song && !inStage}
-        aria-expanded={inStage}
+        className="nr-current-trigger"
+        aria-label={song ? `打开 ${song.name} 的播放舞台与歌词` : '打开播放舞台与歌词'}
+        title={song ? '点击展开正在播放与歌词' : undefined}
+        disabled={!song}
         onClick={onToggleStage}
       >
         <span className="nr-cover-wrap">
           <SongArtwork song={song} size={100} className="cover" />
           <span className="nr-cover-hint" aria-hidden="true">
-            <Icon name={inStage ? 'chevronDown' : 'lyrics'} className="nr-icon is-xs" />
+            <Icon name="lyrics" className="nr-icon is-xs" />
           </span>
         </span>
         <span className="nr-current-copy">
@@ -238,46 +241,17 @@ export const FloatingDock = memo(function FloatingDock({
 
   const auxBlock = (
     <div className="footer-right">
-      {trackQuality?.isTrial && song?.provider === 'netease' && (
-        <span className="nr-status-chip nr-trial-chip" title="当前播放为试听片段">
-          试听
-        </span>
+      {!inStage && trackQuality?.isTrial && song?.provider === 'netease' && (
+        <span className="nr-status-chip nr-trial-chip">试听</span>
       )}
-      {showQualityChip && (
-        <button
-          type="button"
-          className={
-            'nr-status-chip nr-quality-btn' + (openPopover === 'quality' ? ' is-active' : '')
-          }
-          aria-label={`${qualityProviderLabel}音质：${qualityText}，点击切换`}
-          aria-expanded={openPopover === 'quality'}
-          title={bitrateText ? `${qualityText} · ${bitrateText}（点击切换）` : `音质：${qualityText}（点击切换）`}
-          onClick={() => setOpenPopover(v => (v === 'quality' ? null : 'quality'))}
-        >
-          {qualityText}
-        </button>
-      )}
-      <button
-        type="button"
-        className={
-          'lw-icon-btn tool nr-tempo-btn' +
-          (tempoActive || openPopover === 'tempo' ? ' is-active' : '')
-        }
-        aria-label="倍速与睡眠定时"
-        aria-expanded={openPopover === 'tempo'}
-        title={
-          tempoActive
-            ? `倍速 ${playbackRate}×${sleepLabel ? ` · 定时 ${sleepLabel}` : ''}`
-            : '倍速与睡眠定时'
-        }
-        onClick={() => setOpenPopover(v => (v === 'tempo' ? null : 'tempo'))}
-      >
-        <Icon name="timer" />
-        {tempoActive && (
-          <span className="nr-tempo-badge" aria-hidden="true">
-            {sleepLabel || `${playbackRate}×`}
-          </span>
-        )}
+      <button type="button" ref={optionsButton}
+        className={'lw-icon-btn tool nr-tempo-btn' + (tempo || openPopover ? ' is-active' : '')}
+        aria-label={tempo ? `播放选项 · ${tempo}` : '播放选项'}
+        aria-expanded={openPopover} aria-haspopup="dialog"
+        title={`播放选项 · 音质、倍速与睡眠定时${tempo ? ' · ' + tempo : ''}`}
+        onClick={() => setOpenPopover(v => !v)}>
+        <Icon name="sliders" />
+        {tempo && <span className="nr-tempo-badge">{tempo}</span>}
       </button>
       <button
         type="button"
@@ -292,28 +266,32 @@ export const FloatingDock = memo(function FloatingDock({
         <span className="sr-only">{modeText}</span>
         <span className="lw-dot" data-on={mode === 'sequential' ? 'false' : 'true'} aria-hidden="true" />
       </button>
-      <button
-        type="button"
-        className="lw-icon-btn tool"
-        aria-label={muted ? '取消静音' : '静音'}
-        title={muted ? '取消静音' : '静音'}
-        onClick={onToggleMute}
-      >
-        <Icon name={muted || volume <= 0 ? 'mute' : volume < 0.5 ? 'volumeLow' : 'volume'} />
-        <span className="sr-only">{muted ? '已静音' : '音量'}</span>
-      </button>
-      <input
-        className="nr-volume-slider"
-        aria-label="音量"
-        type="range"
-        min="0"
-        max="1"
-        step="0.05"
-        style={{ '--nr-v': `${muted ? 0 : volume * 100}%` }}
-        value={volume}
-        onChange={e => onVolumeChange(Number(e.target.value))}
-        onPointerUp={onVolumeCommit}
-      />
+      <div className="nr-volume">
+        <button
+          type="button"
+          className="lw-icon-btn tool"
+          aria-label={muted ? '取消静音' : '静音'}
+          title={muted ? '取消静音' : '静音'}
+          onClick={onToggleMute}
+        >
+          <Icon name={muted || volume <= 0 ? 'mute' : volume < 0.5 ? 'volumeLow' : 'volume'} />
+          <span className="sr-only">{muted ? '已静音' : '音量'}</span>
+        </button>
+        <div className="nr-volume-track">
+          <input
+            className="nr-volume-slider"
+            aria-label="音量"
+            type="range"
+            min="0"
+            max="1"
+            step="0.05"
+            style={{ '--nr-v': `${muted ? 0 : volume * 100}%` }}
+            value={volume}
+            onChange={e => onVolumeChange(Number(e.target.value))}
+            onPointerUp={onVolumeCommit}
+          />
+        </div>
+      </div>
       <button
         type="button"
         className="lw-icon-btn tool nr-queue-chip"
@@ -365,17 +343,18 @@ export const FloatingDock = memo(function FloatingDock({
 
   const popoverNode = openPopover && (
     <div
+      ref={optionsPanel}
       className="nr-mini-popover"
       role="dialog"
-      aria-label={openPopover === 'quality' ? '音质快捷切换' : '倍速与睡眠定时'}
+      aria-label="播放选项"
     >
-      {openPopover === 'quality' && showQualityChip && (
+      {showQualityChip && (
         <div className="nr-more-group">
           <div className="nr-more-label-row">
             <span className="nr-more-label">{qualityProviderLabel}默认音质</span>
             {song?.provider === qualityProvider && trackQuality?.level && (
               <span className="nr-more-sub">
-                当前播放：{QUALITY_LABELS[trackQuality.level] || trackQuality.level}
+                当前播放：{qualityText}{bitrateText && ` · ${bitrateText}`}
               </span>
             )}
           </div>
@@ -397,7 +376,8 @@ export const FloatingDock = memo(function FloatingDock({
               type="button"
               className="nr-more-reload"
               onClick={() => {
-                setOpenPopover(null);
+                setOpenPopover(false);
+                optionsButton.current?.focus();
                 onReloadWithQuality?.();
               }}
             >
@@ -407,49 +387,44 @@ export const FloatingDock = memo(function FloatingDock({
         </div>
       )}
 
-      {openPopover === 'tempo' && (
-        <>
-          <div className="nr-more-group">
-            <span className="nr-more-label">播放倍速</span>
-            <div className="nr-seg-pills" role="group" aria-label="播放倍速">
-              {PLAYBACK_RATES.map(r => (
-                <button
-                  key={r}
-                  type="button"
-                  className={'nr-seg-btn' + (playbackRate === r ? ' is-on' : '')}
-                  aria-pressed={playbackRate === r}
-                  onClick={() => onChangeRate(r)}
-                >
-                  {r}×
-                </button>
-              ))}
-            </div>
-          </div>
-          <div className="nr-more-group">
-            <span className="nr-more-label">睡眠定时</span>
-            <div className="nr-seg-pills" role="group" aria-label="睡眠定时">
-              {stopPlan && <button type="button" className="nr-seg-btn is-on" onClick={cancelStop}>取消收台</button>}
-              {SLEEP_OPTIONS.map(opt => (
-                <button
-                  key={opt.id}
-                  type="button"
-                  className={'nr-seg-btn' + (!stopPlan && sleepMode === opt.id ? ' is-on' : '')}
-                  aria-pressed={!stopPlan && sleepMode === opt.id}
-                  onClick={() => onSelectSleep(opt.id)}
-                >
-                  {opt.label}
-                </button>
-              ))}
-            </div>
-          </div>
-        </>
-      )}
+      <div className="nr-more-group">
+        <span className="nr-more-label">播放倍速</span>
+        <div className="nr-seg-pills" role="group" aria-label="播放倍速">
+          {PLAYBACK_RATES.map(r => (
+            <button
+              key={r}
+              type="button"
+              className={'nr-seg-btn' + (playbackRate === r ? ' is-on' : '')}
+              aria-pressed={playbackRate === r}
+              onClick={() => onChangeRate(r)}
+            >
+              {r}×
+            </button>
+          ))}
+        </div>
+      </div>
+      <div className="nr-more-group">
+        <span className="nr-more-label">睡眠定时</span>
+        {stopPlan && <span className="nr-more-sub">播到《{stopPlan.name}》收台，改定时将替换收台计划</span>}
+        <div className="nr-seg-pills" role="group" aria-label="睡眠定时">
+          {SLEEP_OPTIONS.map(opt => (
+            <button
+              key={opt.id}
+              type="button"
+              className={'nr-seg-btn' + (!stopPlan && sleepMode === opt.id ? ' is-on' : '')}
+              aria-pressed={!stopPlan && sleepMode === opt.id}
+              onClick={() => onSelectSleep(opt.id)}
+            >
+              {opt.label}
+            </button>
+          ))}
+        </div>
+      </div>
     </div>
   );
 
   return (
     <footer
-      ref={dockRef}
       className={'nr-dock-shell' + (inStage ? ' lw-stage-controls is-stage' : '')}
       role={inStage ? 'region' : undefined}
       aria-label={inStage ? '舞台播放控制' : undefined}

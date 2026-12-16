@@ -250,7 +250,7 @@ try {
   buttonByText('保存快捷键').click();
   await wait(() => shortcutsState.bindings.togglePlayback === 'Ctrl+Shift+Space', '修改绑定保存成功');
   assert.equal(document.querySelector('.nr-settings-card [role="alert"]'), null);
-  buttonByText('返回音乐库').click();
+  document.querySelector('.nr-top-back').click();
   await wait(() => document.querySelector('.app').dataset.view === 'library', '退出设置页返回音乐库');
 
   // 3. 验证 vesper:global-shortcut 全动作驱动唯一 <audio>

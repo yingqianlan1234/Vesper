@@ -258,7 +258,8 @@ try {
   // 1. 登录并打开网易歌单，新建本机歌单「深夜混音」并加入网易云歌曲
   await wait(() => buttonIncludes('网易原单'), '网易歌单加载');
   buttonIncludes('网易原单').click();
-  await wait(() => document.querySelector('[aria-label="收藏 夜车 到歌单"]'), '加载网易云歌曲');
+  (await wait(() => document.querySelector('[aria-label="更多操作 · 夜车"]'), '加载网易云歌曲')).click();
+  await wait(() => document.querySelector('[aria-label="收藏 夜车 到歌单"]'), '展开夜车收藏菜单');
 
   document.querySelector('[aria-label="收藏 夜车 到歌单"]').click();
   const newInput = await wait(() => document.querySelector('input[aria-label="新建本机歌单并加入"]'), '收藏弹窗打开');
@@ -308,9 +309,30 @@ try {
   customNavBtn.click();
   await wait(() => document.body.textContent.includes('网易云 1 · QQ 1 · 本地 1'), '显示三源数量统计');
 
+  const customMore = () => document.querySelector('[aria-label="本机歌单更多操作"]');
+  assert.equal(document.querySelectorAll('.nr-custom-heading button').length, 2);
+  customMore().click();
+  await wait(() => buttonByText('重命名'), '歌单管理菜单');
+  assert(buttonByText('批量选择') && buttonByText('删除歌单') && !buttonByText('导出备份'));
+  buttonByText('重命名').click();
+  await wait(() => document.activeElement.getAttribute('aria-label') === '新歌单名称', '焦点进入重命名');
+  assert.equal(document.activeElement.value, '深夜混音');
+  document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
+  await wait(customMore, 'Esc 取消重命名');
+  customMore().click();
+  (await wait(() => buttonByText('删除歌单'), '展开删除操作')).click();
+  await wait(() => buttonByText('确认删除') && document.activeElement.textContent === '取消', '删除默认焦点在取消');
+  document.activeElement.click();
+  await wait(customMore, '取消删除，保留歌单');
+
   const filterInput = document.querySelector('input[aria-label="筛选本机歌单曲目"]');
+  setInputValue(filterInput, '没有匹配的歌名');
+  await wait(() => !document.querySelector('.row.song') && document.body.textContent.includes('没有匹配的歌曲'), '筛选空态');
+  assert(!document.querySelector('.nr-custom-heading .primary'));
+  assert(document.querySelector('[aria-label="本机歌单更多操作"]'));
   setInputValue(filterInput, '海浪');
   await wait(() => document.querySelectorAll('.row.song').length === 1, '筛选只留海浪');
+  assert(buttonByText('播放筛选结果'));
   setInputValue(filterInput, '');
   await wait(() => document.querySelectorAll('.row.song').length === 3, '清空筛选恢复 3 首');
 
@@ -321,6 +343,13 @@ try {
   document.querySelector('[aria-label="播放本机歌单第一首"]').click();
   await wait(() => audio.src === `${localMediaOrigin}/loc-1.flac`, '第1首本地曲目起播');
   await wait(() => document.querySelector('.app').dataset.view === 'stage', '点播本机歌单自动进入歌词舞台');
+
+  document.querySelector('[aria-label="打开播放队列"]').click();
+  await wait(() => document.querySelectorAll('.queue-song').length === 3, '混合队列只显示一份');
+  assert(!document.querySelector('.nr-queue-sources'));
+  assert.match(document.querySelector('#queue-heading').textContent, /深夜混音/);
+  document.querySelector('[aria-label="关闭播放队列"]').click();
+  await wait(() => !document.querySelector('[aria-label="播放队列"]'), '收起混合队列');
 
   // 返回曲库后，验证后台连播和底部切歌不会强行拽回舞台
   buttonByText('返回曲库').click();
@@ -452,6 +481,10 @@ try {
   const storedAudioPrefs = JSON.parse(dom.window.localStorage.getItem('vesper.audioPrefs.v1'));
   assert.equal(storedAudioPrefs.autoOpenStageOnPlay, false, '设置页开关应持久化 autoOpenStageOnPlay');
 
+  assert(!document.querySelector('.nr-settings-aside').textContent.includes('听歌周报'));
+  assert(!document.querySelector('.nr-settings-body').textContent.includes('睡眠定时'));
+  document.querySelector('.nr-top-back').click();
+  await wait(() => document.querySelector('.app').dataset.view === 'library', '回到个人区');
   buttonByText('听歌周报').click();
   const total = () => Number(document.querySelector('.nr-weekly-total')?.dataset.ms);
   await wait(() => total() === 65000, '本机时长恢复');
@@ -472,10 +505,14 @@ try {
   assert.equal(paused, false);
   assert.equal(calls.some(c => c.cmd.startsWith('netease_listening_')), false);
 
+  buttonByText('关闭周报').click();
+  await wait(() => !document.querySelector('.nr-weekly'), '关闭周报');
+  navSettingsBtn.click();
+  await wait(() => buttonByText('桌面歌词'), '回到设置');
   buttonByText('桌面歌词').click();
   await wait(() => buttonIncludes('穿透锁定'), '进入桌面歌词分组');
   if (macos) {
-    assert.equal(document.querySelectorAll('.nr-settings-aside nav button').length, 7);
+    assert.equal(document.querySelectorAll('.nr-settings-aside nav button').length, 6);
   } else {
 
     buttonByText('全局快捷键').click();
@@ -522,6 +559,7 @@ try {
   assert.equal(document.querySelector('.app').dataset.view, 'library', '关闭自动进舞台开关后点播停留在曲库');
 
   const startBatch = async () => {
+    document.querySelector('[aria-label="本机歌单更多操作"]')?.click();
     (await wait(() => buttonByText('批量选择'), '显示批量入口')).click();
     await wait(() => buttonByText('加入歌单 (0)')?.disabled, '零首时禁用加入');
   };
@@ -559,7 +597,10 @@ try {
   setInputValue(neSearch, '夜');
   await new Promise(r => setTimeout(r, 0));
   neSearch.closest('form').dispatchEvent(new Event('submit', { bubbles: true, cancelable: true }));
-  await wait(() => document.querySelector('[aria-label="收藏 夜曲 到歌单"]'), '加载三首网易云搜索结果');
+  (await wait(() => document.querySelector('[aria-label="更多操作 · 夜曲"]'), '加载三首网易云搜索结果')).click();
+  await wait(() => document.querySelector('[aria-label="收藏 夜曲 到歌单"]'), '夜曲可收藏');
+  escape();
+  await wait(() => !document.querySelector('.nr-action-menu:not([hidden])'), '退出曲目菜单');
   await startBatch();
   const srcBeforeSelecting = audio.src;
   selectSong('夜车');

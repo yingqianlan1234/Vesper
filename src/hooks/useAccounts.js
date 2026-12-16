@@ -40,6 +40,13 @@ export function useAccounts({
   clearPicker,
 }) {
   const [qqWebOpen, setQqWebOpen] = useState(false);
+  const [qqLoginNotice, setQqLoginNotice] = useState('');
+  const checkingLogin = useRef(null);
+  useEffect(() => {
+    if (!qqLoginNotice) return;
+    const timer = window.setTimeout(() => setQqLoginNotice(''), 5000);
+    return () => window.clearTimeout(timer);
+  }, [qqLoginNotice]);
   const [qr, setQr] = useState(null);
   const [qqDiagnostic, setQqDiagnostic] = useState(null);
   const [qqDiagnosticEnabled, setQqDiagnosticEnabled] = useState(false);
@@ -280,9 +287,11 @@ export function useAccounts({
         if (!d.image) throw Error('未取得登录二维码');
         setQr({ ...d, provider: id });
       } else if (id === 'qqmusic' && platformFlavor.qqmusic !== 'mock') {
+        setQqLoginNotice('');
         const d = await p.login();
         if (!account.current[id].isCurrent(token)) return;
         if (d?.opened !== true) throw Error('无法打开 QQ 授权窗口');
+        update(id, { message: '' });
         setQqWebOpen(true);
       } else {
         const d = await p.login();
@@ -296,34 +305,52 @@ export function useAccounts({
         await loadLists(id, token);
       }
     } catch (e) {
-      if (account.current[id].isCurrent(token)) update(id, { message: errorText(e) });
+      if (account.current[id].isCurrent(token)) {
+        if (id === 'qqmusic') setQqLoginNotice(`登录失败，点击登录重试。${errorText(e)}`);
+        update(id, { message: errorText(e) });
+      }
     } finally {
       if (account.current[id].isCurrent(token)) update(id, { accountBusy: false });
     }
   };
 
-  const cancelQqWeb = async () => {
-    account.current.qqmusic.next();
-    update('qqmusic', { accountBusy: false });
+  const endQqLogin = async (message, closed = false) => {
+    const token = account.current.qqmusic.next();
     setQqWebOpen(false);
+    setQqLoginNotice(message);
+    update('qqmusic', { accountBusy: !closed });
+    if (closed) return;
     try {
       const p = await getProvider('qqmusic');
       await p.loginCancel();
     } catch (e) {
-      update('qqmusic', { message: '无法关闭 QQ 授权：' + errorText(e) });
+      if (account.current.qqmusic.isCurrent(token)) setQqLoginNotice('无法关闭登录窗口，' + errorText(e));
+    } finally {
+      if (account.current.qqmusic.isCurrent(token)) update('qqmusic', { accountBusy: false });
     }
   };
+  const cancelQqWeb = () => endQqLogin('已取消登录，可重新扫码');
 
-  const completeQqWeb = async () => {
+  const completeQqWeb = async (manual = true) => {
+    if (!qqWebOpen) return;
     const id = 'qqmusic';
-    const token = account.current[id].next();
-    update(id, { accountBusy: true, accountIdentityVerified: false });
+    const token = account.current[id].current();
+    if (checkingLogin.current === token) return;
+    checkingLogin.current = token;
+    let verified = false;
     try {
       const p = await getProvider(id);
+      if (!account.current[id].isCurrent(token)) return;
       const d = await p.loginComplete();
       if (!account.current[id].isCurrent(token)) return;
+      if (d?.closed) return endQqLogin('登录窗口已关闭，可重新扫码', true);
+      if (d?.pending) {
+        if (manual) update(id, { message: '正在等待手机确认…' });
+        return;
+      }
       const user = d?.profile;
       if (!user?.userId) throw Error('QQ 账号资料不完整');
+      verified = true;
       const switched = workRef.current[id].profile?.userId !== user.userId;
       if (switched) clearAccountContent(id);
       update(id, {
@@ -331,16 +358,37 @@ export function useAccounts({
         qqIssue: null, message: 'QQ 账号已验证',
       });
       setQqWebOpen(false);
+      setQqLoginNotice('已登录 QQ 音乐');
+      update(id, { accountBusy: true });
       if (switched) await restoreQq(user.userId, identity.current.qqmusic.current());
       if (p.capabilities.getPlaylists) await loadLists(id, token);
     } catch (e) {
       if (account.current[id].isCurrent(token)) {
-        update(id, { message: 'QQ 登录未完成：' + errorText(e) });
+        if (verified) {
+          setQqLoginNotice('已登录，歌单恢复失败，请刷新账号');
+          return;
+        }
+        return endQqLogin('登录未完成，请重新扫码。' + errorText(e));
       }
     } finally {
-      if (account.current[id].isCurrent(token)) update(id, { accountBusy: false });
+      if (checkingLogin.current === token) checkingLogin.current = null;
+      if (verified && account.current[id].isCurrent(token)) {
+        update(id, { accountBusy: false });
+      }
     }
   };
+
+  const pollQq = useEffectEvent(() => completeQqWeb(false));
+  const expireQq = useEffectEvent(() => endQqLogin('登录超时，请重新扫码'));
+  useEffect(() => {
+    if (!qqWebOpen) return;
+    const poll = window.setInterval(() => void pollQq(), 1500);
+    const timeout = window.setTimeout(() => void expireQq(), 180000);
+    return () => {
+      window.clearInterval(poll);
+      window.clearTimeout(timeout);
+    };
+  }, [qqWebOpen]);
 
   const logout = async () => {
     const id = activeRef.current;
@@ -501,6 +549,7 @@ export function useAccounts({
   return {
     qr,
     qqWebOpen,
+    qqLoginNotice,
     qqDiagnostic,
     qqDiagnosticEnabled,
     refreshQqDiagnostic,

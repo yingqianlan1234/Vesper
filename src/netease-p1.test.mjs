@@ -153,14 +153,27 @@ try {
   await wait(() => buttonIncludes('我的深夜电台'));
   buttonIncludes('我的深夜电台').click();
   await wait(() => document.querySelector('[aria-label="取消喜欢 自建歌一"]'));
-  assert(document.querySelector('[aria-label="从歌单移出 自建歌一"]'), '自建歌单应显示移出按钮');
+  const openActions = async name => {
+    const trigger = document.querySelector(`[aria-label="更多操作 · ${name}"]`);
+    assert.equal(trigger.closest('.nr-row-actions').querySelectorAll('button').length, 2);
+    trigger.click();
+    await wait(() => trigger.getAttribute('aria-expanded') === 'true');
+    assert.equal(document.activeElement.getAttribute('aria-label'), `收藏 ${name} 到歌单`);
+  };
+  await openActions('自建歌一');
+  assert(document.querySelector('[aria-label="从歌单移出 自建歌一 · 我的深夜电台"]'), '自建歌单应显示移出按钮');
 
   // 2. 点击底栏音质芯片切换到无损音质后播放歌曲，检验 level 与试听徽章
-  document.querySelector('.nr-quality-btn').click();
+  document.dispatchEvent(new window.KeyboardEvent('keydown', {key:'Escape', bubbles:true}));
+  await wait(() => document.activeElement.getAttribute('aria-label') === '更多操作 · 自建歌一');
+  document.querySelector('[aria-label="播放选项"]').click();
   await wait(() => buttonByText('无损'));
   buttonByText('无损').click();
   activateSong([...document.querySelectorAll('.song')][0]);
-  await wait(() => document.querySelector('.nr-quality-btn')?.textContent === '无损 SQ');
+  await wait(() => document.querySelector('.app')?.dataset.view === 'stage');
+  document.querySelector('[aria-label="播放选项"]').click();
+  await wait(() => document.querySelector('.nr-mini-popover')?.textContent.includes('当前播放：无损 SQ'));
+  document.querySelector('[aria-label="播放选项"]').click();
   const urlCall = calls.filter(c => c.cmd === 'netease_url').at(-1);
   assert.deepEqual(urlCall.args, { id: 10, level: 'lossless' });
   assert.equal(document.querySelector('.nr-trial-chip')?.textContent, '试听');
@@ -173,6 +186,7 @@ try {
   await wait(() => document.querySelector('[aria-label="喜欢 自建歌一"]'));
   assert.deepEqual(calls.filter(c => c.cmd === 'netease_like').at(-1).args, { id: 10, like: false });
 
+  await openActions('自建歌二');
   document.querySelector('[aria-label="收藏 自建歌二 到歌单"]').click();
   await wait(() => document.querySelector('.nr-picker-dialog'));
   const pickerTarget = [...document.querySelectorAll('.nr-picker-item')].find(x =>
@@ -191,7 +205,8 @@ try {
     trackId: 20,
   });
 
-  document.querySelector('[aria-label="从歌单移出 自建歌二"]').click();
+  await openActions('自建歌二');
+  document.querySelector('[aria-label="从歌单移出 自建歌二 · 我的深夜电台"]').click();
   await wait(() => ![...document.querySelectorAll('.song')].some(x => x.textContent.includes('自建歌二')));
   assert.deepEqual(calls.filter(c => c.cmd === 'netease_playlist_tracks_op').at(-1).args, {
     op: 'del',
@@ -202,6 +217,8 @@ try {
   // 4. 打开他人歌单不应显示移出按钮
   buttonIncludes('他人精选集').click();
   await wait(() => document.body.textContent.includes('收藏歌一'));
+  assert(!document.querySelector('[aria-label="更多操作 · 收藏歌一"]'));
+  assert(document.querySelector('[aria-label="收藏 收藏歌一 到歌单"]'));
   assert(!document.querySelector('[aria-label^="从歌单移出"]'), '他人歌单不应显示移出按钮');
 
   // 5. 网易云搜索分页与分类（单曲第2页 -> 专辑 -> 歌单）
@@ -286,10 +303,10 @@ try {
     [...document.querySelectorAll('.song')].find(x => x.textContent.includes('自建歌一'))
   );
   activateSong(ownedFirst);
-  await wait(() => document.querySelector('.nr-current-copy b')?.textContent === '自建歌一');
+  await wait(() => document.querySelector('.app[data-view=stage] .nr-stage-heading h1, .app[data-view=library] .nr-current-copy b')?.textContent === '自建歌一');
   await new Promise(r => setTimeout(r, 30));
   assert.equal(
-    document.querySelector('.nr-current-copy b')?.textContent,
+    document.querySelector('.app[data-view=stage] .nr-stage-heading h1, .app[data-view=library] .nr-current-copy b')?.textContent,
     '自建歌一',
     '切歌 AbortError 不应错误回滚到上一首'
   );

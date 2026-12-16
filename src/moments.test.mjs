@@ -36,7 +36,8 @@ const wait = async fn => {
 };
 const button = name => [...document.querySelectorAll('button')].find(b => b.textContent.trim() === name);
 const open = async () => {
-  $('.nr-moments-trigger').click();
+  const stage = $('.app').dataset.view === 'stage';
+  $(stage ? '.nr-stage-actions [aria-label="记片刻"]' : '.nr-personal .nr-moments-trigger').click();
   await wait(() => $('.nr-moments'));
   assert.ok(!button('复制歌词'), 'the global moments view has no lyric action');
 };
@@ -161,7 +162,11 @@ try {
   $('[aria-label^="确认删除 "]').click();
   await wait(() => readMoments().length === 1);
   await close();
+  button('返回曲库').click();
+  await wait(() => $('.app').dataset.view === 'library');
   userId = '200';
+  $('.account-name').click();
+  await wait(() => $('.nr-action-menu:not([hidden]) .account-refresh'));
   $('.account-refresh').click();
   await wait(() => button('合成200 · 刷新'));
   await open();

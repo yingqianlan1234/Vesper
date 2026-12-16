@@ -1,3 +1,5 @@
+import { ActionMenu } from './components/ActionMenu.jsx';
+import { WeeklyReport } from './components/WeeklyReport.jsx';
 import { makeFmState } from './playback-state.js';
 import React, { Suspense, lazy, useEffect, useMemo, useRef, useState } from 'react';
 import * as defaultProviders from './providers.js';
@@ -596,6 +598,7 @@ export function App({
   const {
     qr,
     qqWebOpen,
+    qqLoginNotice,
     qqDiagnostic,
     qqDiagnosticEnabled,
     refreshQqDiagnostic,
@@ -701,6 +704,7 @@ export function App({
   const hasUpdaterDialog = Boolean(showUpdaterDialog);
   const hasPickerTrack = Boolean(pickerTrack);
   const hasQr = Boolean(qr);
+  const [weekly, setWeekly] = useState(false);
   const [moments, setMoments] = useState(null);
   const makeMomentDraft = at =>
     trackQuality?.isTrial || pendingPlay.current ? null : momentFor(song, at);
@@ -714,6 +718,7 @@ export function App({
   };
   const searchOverlayBlocking = Boolean(
     hasCloseDialog ||
+      weekly ||
       moments ||
       confirmClear ||
       showQueue ||
@@ -766,7 +771,7 @@ export function App({
                 ? '.qr-dialog'
                 : qqWebOpen
                   ? '.qq-auth-dialog'
-                  : moments ? '.nr-moments' : null;
+                  : weekly ? '.nr-weekly-dialog' : moments ? '.nr-moments' : null;
     if (!selector) return;
     const previous = document.activeElement;
     const box = document.querySelector(selector);
@@ -797,7 +802,12 @@ export function App({
     box?.addEventListener('keydown', trap);
     return () => {
       box?.removeEventListener('keydown', trap);
-      if (previous?.isConnected) previous.focus();
+      if (previous?.isConnected) {
+        previous.focus();
+        if (previous.closest('.nr-personal') && document.activeElement !== previous) {
+          document.querySelector('.lw-side-toggle')?.focus();
+        }
+      }
     };
   }, [
     hasCloseDialog,
@@ -808,6 +818,7 @@ export function App({
     hasQr,
     qqWebOpen,
     moments,
+    weekly,
   ]);
 
   // 全局键盘快捷键（保留原优先级与顺序）
@@ -840,6 +851,9 @@ export function App({
         } else if (qqWebOpen) {
           void cancelQqWeb();
           e.preventDefault();
+        } else if (weekly) {
+          setWeekly(false);
+          e.preventDefault();
         } else if (moments) {
           setMoments(null);
           e.preventDefault();
@@ -853,6 +867,10 @@ export function App({
         } else if (showNowDetails && view === 'library') {
           setShowNowDetails(false);
           e.preventDefault();
+        } else if (view === 'library' && (renamingCustomPlaylist || confirmDeleteCustom)) {
+          setRenamingCustomPlaylist(false);
+          setConfirmDeleteCustom(false);
+          e.preventDefault();
         } else if (batch && view === 'library') {
           exitBatchSelection();
           e.preventDefault();
@@ -862,7 +880,7 @@ export function App({
         }
         return;
       }
-      if (moments) return;
+      if (moments || weekly) return;
       const target = e.target;
       const editable = !!(
         target?.closest?.('input,textarea,select,[contenteditable]:not([contenteditable="false"])') ||
@@ -878,7 +896,11 @@ export function App({
       }
       if (editable || e.altKey || e.metaKey) return;
       if (!e.ctrlKey && e.code === 'Space') {
-        if (target?.closest?.('.nr-batch-start, .nr-batch-toolbar button, .nr-current-trigger, .nr-moments-trigger')) return;
+        if (target?.closest?.(
+          '.nr-batch-start, .nr-batch-toolbar button, .nr-current-trigger, .nr-personal button, ' +
+          '.nr-action-trigger, .nr-action-menu button, .nr-stage-act-btn, .nr-mini-popover button, ' +
+          '.nr-tempo-btn, .nr-volume button, .nr-queue-sources button, .nr-custom-heading button'
+        )) return;
         if (e.repeat) {
           e.preventDefault();
           return;
@@ -986,10 +1008,13 @@ export function App({
     ? libraryPlaylist.creator
     : libraryPlaylist?.creator?.nickname;
   const skeletonActions = 1 + (activeProvider === 'netease' && neteaseSignedIn
-    ? Number(!!capabilities.netease.likeTrack) + Number(canRemoveFromPlaylist)
+    ? Number(!!capabilities.netease.likeTrack)
     : 0);
 
   const playingQueue = mixedQueue || (song ? workspaces[song.provider]?.queue : ws.queue);
+  const [queueSource, setQueueSource] = useState(null);
+  const defaultQueueSource = view === 'stage' && song ? song.provider : activeProvider;
+  const drawerSource = queueSource || defaultQueueSource;
   const replayMoment = async pin => {
     if (pendingPlay.current) return false;
     const target = momentTarget(pin, workRef.current, playingQueue);
@@ -1145,10 +1170,10 @@ export function App({
         }}
       />
       <AppHeader
-        onMoments={() => openMoments()}
         capabilities={capabilities}
         platformFlavor={platformFlavor}
         canLocalLibrary={canLocalLibrary}
+        hasCustomPlaylist={!!activeCustomPlaylist}
         isListLoading={isListLoading}
         view={view}
         libraryVisible={libraryVisible}
@@ -1188,6 +1213,8 @@ export function App({
       />
 
       <LibraryBar
+        onMoments={() => openMoments()}
+        onWeekly={() => setWeekly(true)}
         inert={view !== 'library' || searchFocus !== 'off'}
         platformFlavor={platformFlavor}
         sideExpanded={sideExpanded}
@@ -1285,77 +1312,39 @@ export function App({
                   </InlineNotice>
                 )}
 
-                <div className="heading">
-                  <div>
-                    <h1>{activeCustomPlaylist.name}</h1>
-                    <p>保存在本机，可混搭网易云 / QQ 音乐 / 本地曲目连播，绝不回写原平台接口</p>
-                  </div>
-
-                  <div className="nr-list-heading-actions">
-                    {batchToolbar}
-                    {!batch && customFilteredSongs.length > 0 && (
-                      <button
-                        type="button"
-                        className="primary"
-                        aria-label="播放本机歌单第一首"
-                        onClick={() => playCustomTrack(customFilteredSongs[0], customFilteredSongs)}
-                      >
-                        <Icon name="play" className="nr-icon is-sm" /> <span>播放全部</span>
-                      </button>
-                    )}
-                  </div>
-                </div>
-
-                <div className="nr-custom-hero-bar">
-                  <input
-                    type="search"
-                    className="nr-custom-filter-input"
-                    value={customPlaylistFilter}
-                    placeholder="在本机歌单内筛选歌名、歌手、来源…"
-                    aria-label="筛选本机歌单曲目"
-                    onChange={e => setCustomPlaylistFilter(e.target.value)}
-                  />
-                  <div className="nr-custom-toolbar-actions">
-                    <button
-                      type="button"
-                      className="nr-soft-btn"
-                      onClick={() => {
-                        setRenamingCustomPlaylist(v => !v);
-                        setRenameCustomDraft(activeCustomPlaylist.name);
-                      }}
-                    >
-                      重命名
-                    </button>
-                    <button type="button" className="nr-soft-btn" onClick={handleExportCustomPlaylists}>
-                      导出备份
-                    </button>
-                    {!confirmDeleteCustom ? (
-                      <button
-                        type="button"
-                        className="nr-danger-btn"
-                        onClick={() => setConfirmDeleteCustom(true)}
-                      >
-                        删除歌单
-                      </button>
-                    ) : (
-                      <>
-                        <button
-                          type="button"
-                          className="nr-danger-btn"
-                          onClick={() => handleDeleteCustomPlaylist(activeCustomPlaylist.id)}
-                        >
-                          确认删除
+                <div className="heading nr-custom-heading">
+                  <h1 title={activeCustomPlaylist.name}>{activeCustomPlaylist.name}</h1>
+                  {batch ? batchToolbar : confirmDeleteCustom ? (
+                    <div className="nr-confirm-actions">
+                      <button type="button" className="nr-danger-btn"
+                        onClick={() => handleDeleteCustomPlaylist(activeCustomPlaylist.id)}>确认删除</button>
+                      <button type="button" autoFocus className="nr-soft-btn"
+                        onClick={() => setConfirmDeleteCustom(false)}>取消</button>
+                    </div>
+                  ) : !renamingCustomPlaylist && (
+                    <>
+                      {customFilteredSongs.length > 0 && (
+                        <button type="button" className="primary"
+                          aria-label={customPlaylistFilter.trim() ? '播放筛选结果' : '播放本机歌单第一首'}
+                          onClick={() => playCustomTrack(customFilteredSongs[0], customFilteredSongs)}>
+                          <Icon name="play" className="nr-icon is-sm" />
+                          <span>{customPlaylistFilter.trim() ? '播放筛选结果' : '播放全部'}</span>
                         </button>
-                        <button
-                          type="button"
-                          className="nr-soft-btn"
-                          onClick={() => setConfirmDeleteCustom(false)}
-                        >
-                          取消
-                        </button>
-                      </>
-                    )}
-                  </div>
+                      )}
+                      <input type="search" className="nr-custom-filter-input" value={customPlaylistFilter}
+                        placeholder="筛选歌名、歌手、来源" aria-label="筛选本机歌单曲目"
+                        onChange={e => setCustomPlaylistFilter(e.target.value)} />
+                      <ActionMenu className="nr-soft-btn" label="本机歌单更多操作" trigger="更多">
+                        {batchToolbar}
+                        <button type="button" onClick={() => {
+                          setRenamingCustomPlaylist(true);
+                          setRenameCustomDraft(activeCustomPlaylist.name);
+                        }}>重命名</button>
+                        <button type="button" className="is-danger"
+                          onClick={() => setConfirmDeleteCustom(true)}>删除歌单</button>
+                      </ActionMenu>
+                    </>
+                  )}
                 </div>
 
                 {renamingCustomPlaylist && (
@@ -1371,6 +1360,7 @@ export function App({
                       className="nr-custom-side-input"
                       maxLength={40}
                       value={renameCustomDraft}
+                      autoFocus
                       aria-label="新歌单名称"
                       onChange={e => setRenameCustomDraft(e.target.value)}
                     />
@@ -1406,6 +1396,7 @@ export function App({
                     canCollect={false}
                     canCollectCustom={true}
                     canRemoveFromPlaylist={false}
+                    playlistName={activeCustomPlaylist.name}
                     canRemoveCustom={true}
                     showSourceTag={true}
                     likedIds={likedIds}
@@ -1421,7 +1412,7 @@ export function App({
                     <p>
                       {activeCustomPlaylist.tracks.length
                         ? '换个关键词或清空筛选条件试试。'
-                        : '在网易云、QQ 音乐或本地曲库任意歌曲右侧点击「+」，即可混搭加入此歌单。'}
+                        : '在网易云、QQ 音乐或本地曲库歌曲右侧选择「+」或「更多操作」中的收藏，即可混搭加入此歌单。'}
                     </p>
                   </div>
                 )}
@@ -1480,13 +1471,13 @@ export function App({
                     )}
                     {!batch && hasSongHeader && capabilities[activeProvider].resolvePlayback && (
                       songs.length > 0 ? (
-                        <button type="button" className="primary" aria-label="播放第一首"
+                        <button type="button" className="primary" aria-label="从本页首曲播放"
                           onClick={() => play(songs[0], undefined, { autoOpenStage: true })}>
-                          <Icon name="play" className="nr-icon is-sm" /> <span>播放第一首</span>
+                          <Icon name="play" className="nr-icon is-sm" /> <span>从本页首曲播放</span>
                         </button>
                       ) : (
                         <span className="primary nr-loading-action" aria-hidden="true">
-                          <Icon name="play" className="nr-icon is-sm" /> <span>播放第一首</span>
+                          <Icon name="play" className="nr-icon is-sm" /> <span>从本页首曲播放</span>
                         </span>
                       )
                     )}
@@ -1653,7 +1644,6 @@ export function App({
                 lists={lists}
                 openList={openList}
                 searchHistory={searchHistory[activeProvider]}
-                onPickHistory={term => search(null, 1, term)}
                 onClearHistory={() => clearProviderSearchHistory(activeProvider)}
                 isSearchFocused={searchFocus === 'empty'}
                 onFocusSearch={openSearchFocus}
@@ -1679,12 +1669,6 @@ export function App({
                   {localBusy ? '加载中…' : `加载更多本地曲目（已加载 ${songs.length} / ${localTotal}）`}
                 </button>
               </div>
-            )}
-
-            {songs.length > 0 && message && !isListLoading && (
-              <p className="status" role={messageRole}>
-                {message}
-              </p>
             )}
 
             {activeProvider === 'netease' &&
@@ -1787,7 +1771,6 @@ export function App({
           <SettingsPage
           activeSection={settingsSection}
           onSelectSection={setSettingsSection}
-          onBackToLibrary={() => setView('library')}
           themePrefs={themePrefs}
           onChangeTheme={handleChangeTheme}
           onChangeAmbient={handleChangeAmbient}
@@ -1807,12 +1790,7 @@ export function App({
           onImportCustomPlaylists={handleImportCustomPlaylists}
           customImportStatus={customImportStatus}
           customPlaylistStorage={customPlaylistStorage}
-          listeningDays={listeningDays}
           neteaseListening={neteaseListening}
-          playbackRate={playbackRate}
-          onChangeRate={changePlaybackRate}
-          sleepMode={sleepMode}
-          onSelectSleep={selectSleepMode}
           canSelectQuality={!!capabilities.netease.playbackQuality}
           neteaseQuality={neteaseQuality}
           onChangeQuality={changeNeteaseQuality}
@@ -1907,6 +1885,7 @@ export function App({
 
       {(view === 'stage' || keepStage) && (
         <RadioStage
+          onMoments={() => openMoments()}
           exiting={view !== 'stage'}
           entering={view === 'stage' && libraryVisible}
           song={waitingForStageFm ? null : song}
@@ -1964,7 +1943,7 @@ export function App({
         restoredProgress={restoredProgress}
         onToggleStage={() => {
           setShowNowDetails(false);
-          setView(v => (v === 'stage' ? 'library' : 'stage'));
+          setView('stage');
         }}
         onSeekEnd={commitPendingSeek}
         onSeek={value => seekTo(value, { commit: false })}
@@ -1984,6 +1963,7 @@ export function App({
         }}
         onVolumeCommit={() => scheduleSave(true)}
         onOpenQueue={() => {
+          setQueueSource(defaultQueueSource);
           setShowQueue(true);
           setConfirmClear(false);
         }}
@@ -2003,7 +1983,8 @@ export function App({
             play(song, playingQueue);
           }
         }}
-        queueCount={mixedQueue ? mixedQueue.tracks.length : (ws.queue?.tracks?.length || 0)}
+        playingQueue={playingQueue}
+        queueCount={(mixedQueue || workspaces[defaultQueueSource].queue)?.tracks?.length || 0}
         trackQuality={trackQuality}
         neteaseSignedIn={neteaseSignedIn}
         canLike={!!capabilities.netease.likeTrack}
@@ -2169,6 +2150,16 @@ export function App({
         }}
       />
 
+      {weekly && (
+        <div className="overlay" onClick={() => setWeekly(false)}>
+          <div className="dialog nr-weekly-dialog" role="dialog" aria-modal="true" aria-label="听歌周报"
+            onClick={e => e.stopPropagation()}>
+            <button type="button" className="nr-soft-btn" onClick={() => setWeekly(false)}>关闭周报</button>
+            <WeeklyReport store={listeningDays} />
+          </div>
+        </div>
+      )}
+
       <QueueDrawer
         stopPlan={stopPlan}
         stopAfter={stopAfter}
@@ -2177,17 +2168,22 @@ export function App({
         setShowQueue={setShowQueue}
         confirmClear={confirmClear}
         setConfirmClear={setConfirmClear}
-        activeProvider={activeProvider}
-        ws={ws}
+        activeProvider={drawerSource}
+        browsingProvider={activeProvider}
+        onSourceChange={id => {
+          setConfirmClear(false);
+          setQueueSource(id);
+        }}
+        ws={workspaces[drawerSource]}
         mixedQueue={mixedQueue}
         song={song}
         pendingPlay={!!pendingPlay.current}
         selectedTrack={selectedTrack}
         setSelectedTrack={setSelectedTrack}
         play={play}
-        editQueue={editQueue}
+        editQueue={(index, clear) => editQueue(index, clear, drawerSource)}
         editMixedQueue={editMixedQueue}
-        reorderQueue={reorderQueue}
+        reorderQueue={(from, to) => reorderQueue(from, to, drawerSource)}
         reorderMixedQueue={reorderMixedQueue}
       />
 
@@ -2195,6 +2191,7 @@ export function App({
         <MomentsDialog draft={moments.draft} lyricSnapshot={moments.lyricSnapshot} workspaces={workspaces}
           onClose={() => setMoments(active => active === moments ? null : active)} onReplay={replayMoment} />
       )}
+      {qqLoginNotice && <div className="nr-login-notice" role="status">{qqLoginNotice}</div>}
       <QqAuthDialog
         open={qqWebOpen}
         busy={workspaces.qqmusic.accountBusy}
@@ -2283,14 +2280,10 @@ export function App({
           void handleSkipUpdateVersion(version);
         }}
         onRemindLater={handleRemindLater}
-        onChangeSource={nextSource => {
-          void handleChangeUpdateSource(nextSource);
-        }}
-        onSaveMirror={nextMirror => {
-          void handleSaveCustomMirror(nextMirror);
-        }}
-        onToggleAutoCheck={nextAutoCheck => {
-          void handleToggleAutoCheck(nextAutoCheck);
+        onOpenSettings={() => {
+          setShowUpdaterDialog(false);
+          setSettingsSection('updater');
+          setView('settings');
         }}
         onSwitchSourceAndRetry={nextSource => {
           void handleSwitchSourceAndRetry(nextSource);

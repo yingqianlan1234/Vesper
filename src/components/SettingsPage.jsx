@@ -1,4 +1,3 @@
-import { PLAYBACK_RATES, SLEEP_OPTIONS } from '../audio-prefs.js';
 import React, { memo, useEffect, useRef, useState } from 'react';
 import { PlaylistStorageNotice } from './PlaylistStorageNotice.jsx';
 import {
@@ -33,7 +32,6 @@ import {
   formatFeedbackEnvLines,
   buildFeedbackCopyText,
 } from '../feedback.js';
-import { WeeklyReport } from './WeeklyReport.jsx';
 import { Icon } from './Icons.jsx';
 
 const LYRIC_LAYOUTS = [
@@ -60,7 +58,6 @@ const LYRIC_FONT_SIZES = [
 export const SettingsPage = memo(function SettingsPage({
   activeSection,
   onSelectSection,
-  onBackToLibrary,
   // 外观与主题
   themePrefs,
   onChangeTheme,
@@ -84,12 +81,7 @@ export const SettingsPage = memo(function SettingsPage({
   customImportStatus,
   customPlaylistStorage,
   // 播放与听感
-  listeningDays,
   neteaseListening,
-  playbackRate,
-  onChangeRate,
-  sleepMode,
-  onSelectSleep,
   canSelectQuality,
   neteaseQuality,
   onChangeQuality,
@@ -150,7 +142,6 @@ export const SettingsPage = memo(function SettingsPage({
     { id: 'general', label: '常规与数据', icon: 'collection' },
     { id: 'appearance', label: '外观与主题', icon: 'palette' },
     { id: 'playback', label: '播放与听感', icon: 'sliders' },
-    { id: 'weekly', label: '听歌周报', icon: 'timer' },
     ...(canDesktopLyric ? [{ id: 'lyric', label: '桌面歌词', icon: 'desktopLyric' }] : []),
     ...(canGlobalShortcuts ? [{ id: 'shortcuts', label: '全局快捷键', icon: 'keyboard' }] : []),
     ...(canAppUpdater ? [{ id: 'updater', label: '更新与关于', icon: 'update' }] : []),
@@ -401,9 +392,6 @@ export const SettingsPage = memo(function SettingsPage({
               </button>
             ))}
           </nav>
-          <button type="button" className="nr-soft-btn nr-settings-back" onClick={onBackToLibrary}>
-            返回音乐库
-          </button>
         </aside>
 
         <section className="nr-settings-body">
@@ -635,7 +623,6 @@ export const SettingsPage = memo(function SettingsPage({
             </div>
           )}
 
-          {currentSection === 'weekly' && <WeeklyReport store={listeningDays} />}
 
           {currentSection === 'playback' && (
             <div className="nr-settings-panel" role="region" aria-label="播放与听感设置">
@@ -807,39 +794,6 @@ export const SettingsPage = memo(function SettingsPage({
                     </div>
                   )}
 
-                  <div className="nr-settings-field">
-                    <span className="nr-more-label">播放倍速</span>
-                    <div className="nr-seg-pills" role="group" aria-label="设置页播放倍速">
-                      {PLAYBACK_RATES.map(r => (
-                        <button
-                          key={r}
-                          type="button"
-                          className={'nr-seg-btn' + (playbackRate === r ? ' is-on' : '')}
-                          aria-pressed={playbackRate === r}
-                          onClick={() => onChangeRate(r)}
-                        >
-                          {r}×
-                        </button>
-                      ))}
-                    </div>
-                  </div>
-
-                  <div className="nr-settings-field">
-                    <span className="nr-more-label">睡眠定时</span>
-                    <div className="nr-seg-pills" role="group" aria-label="设置页睡眠定时">
-                      {SLEEP_OPTIONS.map(opt => (
-                        <button
-                          key={opt.id}
-                          type="button"
-                          className={'nr-seg-btn' + (sleepMode === opt.id ? ' is-on' : '')}
-                          aria-pressed={sleepMode === opt.id}
-                          onClick={() => onSelectSleep(opt.id)}
-                        >
-                          {opt.label}
-                        </button>
-                      ))}
-                    </div>
-                  </div>
                 </div>
               </div>
             </div>

@@ -83,7 +83,7 @@ export function useSearchSuggest({
       clearTimer();
       setLoading(false);
       const historyList = Array.isArray(searchHistory)
-        ? searchHistory.slice(0, 6).map(term => ({
+        ? searchHistory.map(term => ({
             kind: 'history',
             text: term,
             sub: '最近搜索',

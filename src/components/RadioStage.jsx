@@ -1,5 +1,5 @@
 import React, { memo, useEffect, useLayoutEffect, useRef, useState } from 'react';
-import { artist, album, QUALITY_LABELS, formatBitrate } from '../utils/format.js';
+import { artist, album } from '../utils/format.js';
 import { SongArtwork, SourceTag } from './Artwork.jsx';
 import { Icon } from './Icons.jsx';
 import { useStageMotion } from '../hooks/useStageMotion.js';
@@ -39,6 +39,7 @@ export const RadioStage = memo(function RadioStage({
   onRetryFm,
   onToggleLike,
   onOpenPlaylistPicker,
+  onMoments,
   onTrashFm,
 }) {
   const motion = useStageMotion() && !exiting && !entering;
@@ -65,33 +66,6 @@ export const RadioStage = memo(function RadioStage({
   const prev2 = curIdx >= 2 ? tracks[curIdx - 2] : null;
   const prev1 = curIdx >= 1 ? tracks[curIdx - 1] : null;
   const next1 = curIdx >= 0 && curIdx + 1 < tracks.length ? tracks[curIdx + 1] : null;
-
-  // 取当前队列前后最多 5 首歌组成待播波段横轨
-  let waveSlice = [];
-  const start =
-    tracks.length && curIdx >= 0
-      ? Math.max(0, Math.min(curIdx - 1, Math.max(0, tracks.length - 5)))
-      : 0;
-  if (tracks.length && curIdx >= 0) {
-    waveSlice = tracks.slice(start, start + 5).map((t, offset) => ({
-      track: t,
-      index: start + offset,
-      isCurrent: start + offset === curIdx,
-      itemKey: `${t.provider || ''}:${t.id}:${start + offset}`,
-    }));
-  }
-  const waveSliceKey = waveSlice.map(item => item.itemKey).join('|');
-
-  // Animate only a changed strip window, not new array identities or a
-  // playback-state render triggered in the middle of a glide.
-  const latestWave = useRef(null);
-  latestWave.current = { waveSlice, start, dir };
-  const stripCardsRef = useRef(null);
-  const pillNodesRef = useRef(new Map());
-  const pillAnimsRef = useRef(new Map());
-  const prevWaveRef = useRef({ start: -1, curIdx: -1, items: [], rects: new Map(), stride: 0 });
-  const exitTimerRef = useRef(null);
-  const [exitingPills, setExitingPills] = useState([]);
 
   const deckWaveRef = useRef(null);
   const deckNodeRefs = useRef({ prev2: null, prev1: null, now: null, next1: null });
@@ -336,136 +310,8 @@ export const RadioStage = memo(function RadioStage({
     };
   }, [ghostCard, motion]);
 
-  useLayoutEffect(() => {
-    const { waveSlice, start, dir } = latestWave.current;
-    const container = stripCardsRef.current;
-    if (!container || !waveSlice.length) {
-      for (const anim of pillAnimsRef.current.values()) {
-        try {
-          anim.cancel();
-        } catch {}
-      }
-      pillAnimsRef.current.clear();
-      if (exitTimerRef.current) {
-        clearTimeout(exitTimerRef.current);
-        exitTimerRef.current = null;
-      }
-      prevWaveRef.current = { start: -1, curIdx: -1, items: [], rects: new Map(), stride: 0 };
-      setExitingPills([]);
-      return;
-    }
-
-    const prev = prevWaveRef.current;
-    const containerRect = container.getBoundingClientRect?.();
-
-    // 连点切歌时先捕获仍在动画中的卡片当前实时横向位置，避免动画跳回
-    if (containerRect && containerRect.width > 0) {
-      for (const [key, anim] of pillAnimsRef.current.entries()) {
-        const node = pillNodesRef.current.get(key);
-        const old = prev.rects.get(key);
-        if (node && old && anim?.playState === 'running') {
-          const liveRect = node.getBoundingClientRect();
-          prev.rects.set(key, {
-            ...old,
-            left: liveRect.left - containerRect.left,
-          });
-        }
-      }
-    }
-
-    for (const anim of pillAnimsRef.current.values()) {
-      try {
-        anim.cancel();
-      } catch {}
-    }
-    pillAnimsRef.current.clear();
-
-    const newRects = new Map();
-    const orderedRects = [];
-    for (const item of waveSlice) {
-      const el = pillNodesRef.current.get(item.itemKey);
-      if (!el) continue;
-      const rect = {
-        left: el.offsetLeft,
-        top: el.offsetTop,
-        width: el.offsetWidth,
-        height: el.offsetHeight,
-      };
-      newRects.set(item.itemKey, rect);
-      if (rect.width > 0) orderedRects.push(rect);
-    }
-
-    const stride =
-      orderedRects.length >= 2
-        ? orderedRects[1].left - orderedRects[0].left
-        : orderedRects.length === 1
-          ? orderedRects[0].width + 12
-          : prev.stride || 0;
-
-    if (exitTimerRef.current) {
-      clearTimeout(exitTimerRef.current);
-      exitTimerRef.current = null;
-    }
-
-    const currentKeySet = new Set(waveSlice.map(item => item.itemKey));
-    const overlapCount = prev.items.filter(item => currentKeySet.has(item.itemKey)).length;
-    const shift = prev.start >= 0 ? start - prev.start : 0;
-    // Long jumps replace the window in place rather than sending several
-    // screens of artwork flying by. A stationary strip only changes highlight.
-    const slide = motion && overlapCount > 0 && Math.abs(shift) > 0 && Math.abs(shift) <= 2 && stride > 0;
-    const replace = motion && prev.items.length > 0 && (!overlapCount || Math.abs(shift) > 2);
-    const trackDx = shift * stride;
-    const duration = slide ? (Math.abs(shift) === 1 ? 300 : DECK_DURATION) : 210;
-    const exits = [];
-
-    if (slide || replace) {
-      for (const item of waveSlice) {
-        const el = pillNodesRef.current.get(item.itemKey);
-        const rect = newRects.get(item.itemKey);
-        if (!el?.animate || !rect?.width) continue;
-        const old = prev.rects.get(item.itemKey);
-        const dx = replace ? (dir === 'prev' ? -12 : 12) : old?.width ? old.left - rect.left : trackDx;
-        if (Math.abs(dx) < 1) continue;
-        const anim = el.animate([
-          { transform: `translate3d(${dx}px, 0, 0)`, opacity: replace ? .45 : old ? 1 : .25 },
-          { transform: 'translate3d(0, 0, 0)', opacity: 1 },
-        ], { duration, easing: DECK_EASING });
-        pillAnimsRef.current.set(item.itemKey, anim);
-        const cleanup = () => {
-          if (pillAnimsRef.current.get(item.itemKey) === anim) pillAnimsRef.current.delete(item.itemKey);
-        };
-        anim.onfinish = cleanup;
-        anim.oncancel = cleanup;
-      }
-    }
-    if (slide) {
-      for (const item of prev.items) {
-        if (currentKeySet.has(item.itemKey)) continue;
-        const rect = prev.rects.get(item.itemKey);
-        if (!rect?.width) continue;
-        exits.push({ ...rect, key: item.itemKey, track: item.track, exitX: -trackDx, duration });
-      }
-    }
-    setExitingPills(exits);
-    if (exits.length) {
-      exitTimerRef.current = setTimeout(() => {
-        exitTimerRef.current = null;
-        setExitingPills([]);
-      }, duration + 20);
-    }
-
-    prevWaveRef.current = { start, curIdx, items: waveSlice, rects: newRects, stride };
-  }, [waveSliceKey, curIdx, motion]);
-
   useEffect(
     () => () => {
-      if (exitTimerRef.current) clearTimeout(exitTimerRef.current);
-      for (const anim of pillAnimsRef.current.values()) {
-        try {
-          anim.cancel();
-        } catch {}
-      }
-      pillAnimsRef.current.clear();
       for (const anim of deckAnimsRef.current) {
         try {
           anim.cancel();
@@ -485,15 +331,6 @@ export const RadioStage = memo(function RadioStage({
   const albumName = song ? album(song).name : '';
   const sourceProvider = song?.provider || waitingFmProvider;
   const showNeteaseActions = neteaseSignedIn && song?.provider === 'netease';
-  const qualityText =
-    (song?.provider === 'netease' || song?.provider === 'qqmusic') && trackQuality?.level
-      ? QUALITY_LABELS[trackQuality.level] || trackQuality.level
-      : '';
-  const bitrateText =
-    (song?.provider === 'netease' || song?.provider === 'qqmusic') && trackQuality?.br
-      ? formatBitrate(trackQuality.br)
-      : '';
-
   return (
     <section
       className={'lw-stage nr-radio-stage is-unified' + (exiting ? ' is-exiting' : '')}
@@ -546,14 +383,6 @@ export const RadioStage = memo(function RadioStage({
             <span className="lw-stage-source">
               {sourceProvider ? <SourceTag provider={sourceProvider} browsing={activeProvider} /> : '尚未播放'}
               {(playingQueue?.type === 'fm' || waitingFmProvider) && <span className="nr-fm-chip">私人 FM</span>}
-              {qualityText && (
-                <span
-                  className="nr-quality-chip"
-                  title={bitrateText ? `${qualityText} · ${bitrateText}` : qualityText}
-                >
-                  {qualityText}
-                </span>
-              )}
               {trackQuality?.isTrial && song?.provider === 'netease' && (
                 <span className="nr-trial-chip" title="当前播放为试听片段">
                   试听
@@ -561,16 +390,11 @@ export const RadioStage = memo(function RadioStage({
               )}
             </span>
             {tracks.length > 0 && curIdx >= 0 && (
-              <>
-                <span
-                  aria-hidden="true"
-                  className="nr-tuning-scale"
-                  style={{ '--nr-position': tracks.length === 1 ? 0.5 : curIdx / (tracks.length - 1) }}
-                />
-                <span className="nr-wave-pos">
-                  <b>{String(curIdx + 1).padStart(2, '0')}</b> / {String(tracks.length).padStart(2, '0')}
-                </span>
-              </>
+              <span
+                aria-hidden="true"
+                className="nr-tuning-scale"
+                style={{ '--nr-position': tracks.length === 1 ? 0.5 : curIdx / (tracks.length - 1) }}
+              />
             )}
           </div>
 
@@ -585,7 +409,7 @@ export const RadioStage = memo(function RadioStage({
                       ? fmError ? '' : '正在准备私人 FM…'
                       : '选择一首歌，拨通今晚的电台'}
                 </p>
-                {song && ((showNeteaseActions && (canLike || canTrashFm)) || canCollect) && (
+                {song && (
                   <div className="nr-stage-actions">
                     {showNeteaseActions && canLike && (
                       <button
@@ -611,6 +435,10 @@ export const RadioStage = memo(function RadioStage({
                         <Icon name="plus" className="nr-icon is-sm" />
                       </button>
                     )}
+                    <button type="button" className="nr-stage-act-btn" aria-label="记片刻"
+                      title="记片刻" aria-haspopup="dialog" onClick={onMoments}>
+                      <Icon name="moment" className="nr-icon is-sm" />
+                    </button>
                     {showNeteaseActions && canTrashFm && (
                       <button
                         type="button"
@@ -643,66 +471,6 @@ export const RadioStage = memo(function RadioStage({
         <div className="nr-stage-lyric-pane">{lyricSlot}</div>
       </div>
 
-      {/* 底部待播波段横轨 */}
-      {waveSlice.length > 0 && (
-        <div className="nr-upnext-strip" aria-label="当前波段曲目">
-          <div className="nr-strip-label">
-            <Icon name="radio" className="nr-icon is-sm" />
-            <span>{playingQueue?.type === 'fm' ? '私人 FM' : '当前波段'}</span>
-            <span className="nr-strip-count">{start + 1}–{start + waveSlice.length} / {tracks.length}</span>
-          </div>
-          <div className="nr-strip-viewport">
-            {exitingPills.length > 0 && (
-              <div className="nr-strip-exiting-layer" aria-hidden="true">
-                {exitingPills.map(item => (
-                  <div
-                    key={item.key}
-                    className="nr-next-pill is-exiting"
-                    style={{
-                      left: `${item.left}px`,
-                      top: `${item.top}px`,
-                      width: `${item.width}px`,
-                      height: `${item.height}px`,
-                      '--nr-exit-x': `${item.exitX}px`,
-                      '--nr-exit-dur': `${item.duration}ms`,
-                    }}
-                  >
-                    <SongArtwork song={item.track} size={80} className="nr-next-thumb" />
-                    <span className="nr-next-txt">
-                      <b>{item.track.name}</b>
-                      <small>{artist(item.track)}</small>
-                    </span>
-                  </div>
-                ))}
-              </div>
-            )}
-            <div ref={stripCardsRef} className="nr-strip-cards">
-              {waveSlice.map(({ track, index, isCurrent, itemKey }) => (
-                <button
-                  key={itemKey}
-                  ref={node => {
-                    if (node) pillNodesRef.current.set(itemKey, node);
-                    else pillNodesRef.current.delete(itemKey);
-                  }}
-                  type="button"
-                  className={'nr-next-pill' + (isCurrent ? ' is-active' : '')}
-                  aria-current={isCurrent ? 'true' : undefined}
-                  onClick={() => play(track, { ...playingQueue, index })}
-                >
-                  <span className="nr-strip-art">
-                    <SongArtwork song={track} size={80} className="nr-next-thumb" />
-                    {isCurrent && <span className="nr-eq-bars" aria-hidden="true"><i /><i /><i /></span>}
-                  </span>
-                  <span className="nr-next-txt">
-                    <b title={track.name}>{track.name}</b>
-                    <small title={artist(track)}>{artist(track)}</small>
-                  </span>
-                </button>
-              ))}
-            </div>
-          </div>
-        </div>
-      )}
     </section>
   );
 });

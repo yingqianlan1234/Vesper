@@ -1,3 +1,4 @@
+import { ActionMenu } from './ActionMenu.jsx';
 import React, { memo, useMemo } from 'react';
 import { useVisibleLyricIndex } from '../hooks/useVisibleLyricIndex.js';
 import { artist, album, time, lyricalLines } from '../utils/format.js';
@@ -106,6 +107,7 @@ export const SongList = memo(function SongList({
   canCollectCustom = false,
   canRemoveFromPlaylist,
   canRemoveCustom = false,
+  playlistName = ws?.qqPlaylist?.name,
   showSourceTag = false,
   likedIds,
   likedBusyIds,
@@ -140,6 +142,9 @@ export const SongList = memo(function SongList({
         const hasNeteaseRowBtn = showNeteaseActions && s.provider === 'netease';
         const hasCustomRowBtn = canCollectCustom || canRemoveCustom;
         const hasRowActions = !batchMode && (hasNeteaseRowBtn || hasCustomRowBtn);
+        const insert = onInsert && !isPlayingRow && !s.unavailable;
+        const collect = (hasNeteaseRowBtn && canCollect) || canCollectCustom;
+        const remove = canRemoveCustom || (hasNeteaseRowBtn && canRemoveFromPlaylist);
         const clickPlaysDirectly = showSourceTag || s.provider !== 'netease';
         return (
           <div
@@ -226,17 +231,6 @@ export const SongList = memo(function SongList({
             </button>
             {hasRowActions && (
               <div className="nr-row-actions">
-                {onInsert && !isPlayingRow && !s.unavailable && (
-                  <button
-                    type="button"
-                    className="nr-row-act nr-interlude-btn"
-                    aria-label={`临时插播 ${s.name}`}
-                    title="临时插播一首，播完回到原进度"
-                    onClick={() => onInsert(s)}
-                  >
-                    <Icon name="interlude" className="nr-icon is-xs" />
-                  </button>
-                )}
                 {hasNeteaseRowBtn && canLike && (
                   <button
                     type="button"
@@ -250,7 +244,19 @@ export const SongList = memo(function SongList({
                     <Icon name={isLiked ? 'heartFill' : 'heart'} className="nr-icon is-xs" />
                   </button>
                 )}
-                {((hasNeteaseRowBtn && canCollect) || canCollectCustom) && (
+                {insert || remove ? (
+                  <ActionMenu className="nr-row-act" label={`更多操作 · ${s.name}`}>
+                    {collect && <button type="button" aria-label={`收藏 ${s.name} 到歌单`}
+                      onClick={() => onOpenPlaylistPicker(s)}>收藏到歌单</button>}
+                    {insert && <button type="button" className="nr-interlude-btn" aria-label={`临时插播 ${s.name}`}
+                      title="临时插播一首，播完回到原进度" onClick={() => onInsert(s)}>临时插播</button>}
+                    {remove && <button type="button" className="is-danger" disabled={!canRemoveCustom && isRemoving}
+                      aria-label={`从${canRemoveCustom ? '本机' : ''}歌单移出 ${s.name} · ${playlistName}`}
+                      onClick={() => canRemoveCustom ? onRemoveFromCustom(s) : onRemoveFromPlaylist(s)}>
+                      从《{playlistName}》移出
+                    </button>}
+                  </ActionMenu>
+                ) : collect && (
                   <button
                     type="button"
                     className="nr-row-act"
@@ -259,29 +265,6 @@ export const SongList = memo(function SongList({
                     onClick={() => onOpenPlaylistPicker(s)}
                   >
                     <Icon name="plus" className="nr-icon is-xs" />
-                  </button>
-                )}
-                {hasNeteaseRowBtn && canRemoveFromPlaylist && (
-                  <button
-                    type="button"
-                    className="nr-row-act is-danger"
-                    aria-label={`从歌单移出 ${s.name}`}
-                    title="从当前歌单移出"
-                    disabled={isRemoving}
-                    onClick={() => onRemoveFromPlaylist(s)}
-                  >
-                    <Icon name="trash" className="nr-icon is-xs" />
-                  </button>
-                )}
-                {canRemoveCustom && (
-                  <button
-                    type="button"
-                    className="nr-row-act is-danger"
-                    aria-label={`从本机歌单移出 ${s.name}`}
-                    title="从本机歌单移出"
-                    onClick={() => onRemoveFromCustom?.(s)}
-                  >
-                    <Icon name="trash" className="nr-icon is-xs" />
                   </button>
                 )}
               </div>
@@ -437,7 +420,6 @@ export const EmptyState = memo(function EmptyState({
   lists,
   openList,
   searchHistory,
-  onPickHistory,
   onClearHistory,
   isSearchFocused = false,
   onFocusSearch,
@@ -504,32 +486,6 @@ export const EmptyState = memo(function EmptyState({
           onClearHistory={onClearHistory}
           hasHistory={Array.isArray(searchHistory) && searchHistory.length > 0}
         />
-
-        {Array.isArray(searchHistory) && searchHistory.length > 0 && (
-          <div className="nr-history-row" aria-label="最近搜索">
-            <span className="nr-history-label">搜过</span>
-            <div className="nr-history-chips">
-              {searchHistory.map(term => (
-                <button
-                  key={term}
-                  type="button"
-                  className="nr-history-chip"
-                  onClick={() => onPickHistory(term)}
-                >
-                  {term}
-                </button>
-              ))}
-              <button
-                type="button"
-                className="nr-history-clear"
-                onClick={onClearHistory}
-                aria-label="清空搜索历史"
-              >
-                清空
-              </button>
-            </div>
-          </div>
-        )}
 
         {message !== '搜索歌曲，开始聆听' && (
           <InlineNotice tone={messageRole === 'alert' ? 'err' : 'ok'} role={messageRole}>

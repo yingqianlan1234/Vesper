@@ -172,6 +172,8 @@ try {
     await wait(() => document.querySelector('.nr-update-dialog')?.textContent.includes('v1.1.1'), 'macOS 启动时提示新版');
     assert.equal(countCmd('app_update_download'), 0, '提示不会开始下载');
     assert.equal(countCmd('app_update_install'), 0, '提示不会开始安装');
+    assert(buttonByText('在设置中管理下载线路与自动检查'));
+    assert(!document.querySelector('.nr-update-dialog .nr-update-pref-row, .nr-update-dialog .nr-update-mirror-input'));
     buttonByText('稍后提醒').click();
     await wait(() => !document.querySelector('.nr-update-dialog'), '稍后提醒不阻塞使用');
   } else {

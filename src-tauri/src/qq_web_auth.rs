@@ -324,6 +324,48 @@ pub fn qq_playback_diagnostic(
 }
 
 // Only known QQ page origins are eligible for top-level navigation; subresources remain browser-managed.
+// Keep the QQ Connect authorization step after ptlogin. A bare login_jump
+// expects an embedding OAuth page and cannot complete a standalone login.
+fn login_pages() -> (tauri::Url, tauri::Url) {
+    let state: String = rand::thread_rng()
+        .sample_iter(&Alphanumeric)
+        .take(32)
+        .map(char::from)
+        .collect();
+    let callback = |mode| {
+        let mut url = tauri::Url::parse("https://y.qq.com/portal/wx_redirect.html").unwrap();
+        url.query_pairs_mut()
+            .append_pair("login_type", mode)
+            .append_pair("surl", PROFILE_URL);
+        url
+    };
+    let mut connect = tauri::Url::parse("https://graph.qq.com/oauth2.0/authorize").unwrap();
+    connect
+        .query_pairs_mut()
+        .append_pair("client_id", "100497308")
+        .append_pair("response_type", "code")
+        .append_pair("redirect_uri", callback("1").as_str())
+        .append_pair("state", &state);
+    let mut qq = tauri::Url::parse("https://xui.ptlogin2.qq.com/cgi-bin/xlogin").unwrap();
+    qq.query_pairs_mut()
+        .append_pair("appid", "716027609")
+        .append_pair("daid", "383")
+        .append_pair("pt_3rd_aid", "100497308")
+        .append_pair("style", "33")
+        .append_pair("pt_no_auth", "1")
+        .append_pair("target", "self")
+        .append_pair("s_url", connect.as_str());
+    let mut wx = tauri::Url::parse("https://open.weixin.qq.com/connect/qrconnect").unwrap();
+    wx.query_pairs_mut()
+        .append_pair("appid", "wx48db31d50e334801")
+        .append_pair("response_type", "code")
+        .append_pair("scope", "snsapi_login")
+        .append_pair("redirect_uri", callback("2").as_str())
+        .append_pair("state", &state);
+    wx.set_fragment(Some("wechat_redirect"));
+    (qq, wx)
+}
+
 fn allowed_navigation(url: &tauri::Url) -> bool {
     if url.scheme() != "https"
         || url.port_or_known_default() != Some(443)
@@ -505,11 +547,11 @@ fn select_session(items: impl IntoIterator<Item = (String, String)>) -> Result<W
                 .and_then(|value| normalized_account(value)),
             None => None,
         }
-        .ok_or(err("auth", "请在 QQ 音乐网页完成微信登录后重试"))?
+        .ok_or(err("pending", "请在 QQ 音乐网页完成微信登录后重试"))?
         .to_owned();
         let key = values
             .remove("qqmusic_key")
-            .ok_or(err("auth", "微信登录已发起，QQ 音乐会话尚未就绪"))?;
+            .ok_or(err("pending", "微信登录已发起，QQ 音乐会话尚未就绪"))?;
         return Ok(WebSession {
             account,
             key,
@@ -524,7 +566,7 @@ fn select_session(items: impl IntoIterator<Item = (String, String)>) -> Result<W
     let account = accounts
         .next()
         .flatten()
-        .ok_or(err("auth", "请在 QQ 音乐页面完成 QQ 或微信登录"))?;
+        .ok_or(err("pending", "请在 QQ 音乐页面完成 QQ 或微信登录"))?;
     if accounts.any(|v| v != Some(account)) {
         return Err(err("auth", "QQ 账号会话存在冲突"));
     }
@@ -532,7 +574,7 @@ fn select_session(items: impl IntoIterator<Item = (String, String)>) -> Result<W
         .iter()
         .filter(|(k, _)| matches!(k.as_str(), "qm_keyst" | "qqmusic_key" | "music_key"))
         .map(|(_, value)| value.as_str());
-    let key = keys.next().ok_or(err("auth", "QQ 音乐会话尚未就绪"))?;
+    let key = keys.next().ok_or(err("pending", "QQ 音乐会话尚未就绪"))?;
     if keys.any(|v| v != key) {
         return Err(err("auth", "QQ 音乐会话存在冲突"));
     }
@@ -773,14 +815,25 @@ pub async fn qq_web_login_open(
         s.auth_window = Some(s.generation);
         s.generation
     };
+    let (qq, wx) = login_pages();
+    let script = format!(
+        "({})({}, {})",
+        include_str!("qq_login_window.js"),
+        json!(qq.as_str()),
+        json!(wx.as_str())
+    );
     let popup_app = app.clone();
     let builder = WebviewWindowBuilder::new(
         &app,
         LABEL,
         WebviewUrl::External("about:blank".parse().unwrap()),
     )
-    .title("QQ 音乐授权")
-    .inner_size(920.0, 720.0)
+    .title("登录 QQ 音乐")
+    .inner_size(440.0, 520.0)
+    .min_inner_size(400.0, 480.0)
+    .center()
+    .background_color(tauri::webview::Color(8, 10, 15, 255))
+    .initialization_script(script)
     .visible(false)
     .incognito(true)
     .on_navigation(|url| {
@@ -857,7 +910,7 @@ pub async fn qq_web_login_open(
         let _ = auth.close();
         return Err(err("cancelled", "QQ 授权已取消"));
     }
-    if auth.navigate(PROFILE_URL.parse().unwrap()).is_err() {
+    if auth.navigate(qq).is_err() {
         let _ = auth.close();
         return Err(err("network", "无法打开 QQ 授权页面"));
     }
@@ -880,7 +933,10 @@ pub async fn qq_web_login_complete(
             .inner
             .lock()
             .map_err(|_| err("storage", "QQ 会话不可用"))?;
-        if s.auth_window.is_none() || s.completing {
+        if s.auth_window.is_none() {
+            return Ok(json!({"closed":true}));
+        }
+        if s.completing || s.auth_window != Some(s.generation) {
             return Err(err("validation", "QQ 授权窗口未打开或正在验证"));
         }
         s.completing = true;
@@ -898,7 +954,10 @@ pub async fn qq_web_login_complete(
         .await
         .map_err(|_| err("storage", "无法读取 QQ 授权窗口会话"))?
         .map_err(|_| err("storage", "无法读取 QQ 授权窗口会话"))?;
-    let session = select_session(pairs)?;
+    let session = match select_session(pairs) {
+        Err(e) if e.kind == "pending" => return Ok(json!({"pending":true})),
+        result => result?,
+    };
     {
         let s = state
             .inner
@@ -2228,6 +2287,28 @@ mod tests {
         assert!(accept_stream(&mut inner, "B", StreamSlot::Active).is_err());
         assert!(accept_stream(&mut inner, "C", StreamSlot::Candidate).is_err());
     }
+    #[test]
+    fn login_targets_include_music_callbacks() {
+        let (qq, wx) = login_pages();
+        let nested = |url: &tauri::Url, key: &str| {
+            let value = url.query_pairs().find(|(k, _)| k == key).unwrap().1;
+            tauri::Url::parse(&value).unwrap()
+        };
+        assert_eq!(qq.host_str(), Some("xui.ptlogin2.qq.com"));
+        assert_eq!(wx.host_str(), Some("open.weixin.qq.com"));
+        let connect = nested(&qq, "s_url");
+        assert!(allowed_navigation(&qq) && allowed_navigation(&connect) && allowed_navigation(&wx));
+        for (page, mode) in [(connect, "1"), (wx, "2")] {
+            let callback = nested(&page, "redirect_uri");
+            assert!(allowed_navigation(&callback));
+            assert_eq!(callback.path(), "/portal/wx_redirect.html");
+            assert!(callback
+                .query_pairs()
+                .any(|(k, v)| k == "login_type" && v == mode));
+            assert_eq!(nested(&callback, "surl").as_str(), PROFILE_URL);
+        }
+    }
+
     #[test]
     fn restricts_navigation() {
         assert_eq!(PROFILE_URL, "https://y.qq.com/n/ryqq_v2/profile");

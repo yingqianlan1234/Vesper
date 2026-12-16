@@ -138,8 +138,8 @@ try {
   const entry = html.match(/<script\b[^>]*\bsrc="([^"]+)"/)[1];
   await import(pathToFileURL(resolve('dist', entry.replace(/^\//, ''))));
   await openList('网易分页');
-  await wait(() => control('播放第一首'), '网易播放歌单');
-  control('播放第一首').click();
+  await wait(() => control('从本页首曲播放'), '网易播放歌单');
+  control('从本页首曲播放').click();
   await wait(() => plays === 1 && requested.some(row => row.join(':') === 'netease:11:2'), '首页起播和后台请求');
   assert.equal(current(), '网易曲 1');
 
@@ -213,7 +213,7 @@ try {
   assertLibraryInteractive();
   await wait(() => libraryTrack('网易另一首').classList.contains('picked'), '右侧行仍可选中');
   assert.equal(audio.src, playingSrc);
-  const toggleStage = () => document.querySelector('.nr-current-trigger').click();
+  const toggleStage = () => document.querySelector(app.dataset.view === 'stage' ? '.nr-top-back' : '.nr-current-trigger').click();
   const latestShape = () => effects.filter(effect => effect.target === surface).at(-1);
   toggleStage();
   await wait(() => latestShape(), '进入舞台时启动胶囊转场');
@@ -227,7 +227,8 @@ try {
   document.querySelector('.nr-top-settings-btn').click();
   await wait(() => app.dataset.view === 'settings' && !document.querySelector('.nr-radio-stage'), '转场途中打开设置必须卸载退场舞台');
   interrupted.finish();
-  document.querySelector('.nr-top-settings-btn').click();
+  assert(document.querySelector('.nr-top-settings-btn').disabled);
+  document.querySelector('.nr-top-back').click();
   await wait(() => app.dataset.view === 'library', '从设置返回曲库');
   assertLibraryInteractive();
   toggleStage();
@@ -264,7 +265,7 @@ try {
 
   await openList('网易大歌单');
   await wait(() => libraryTrack('大歌单曲 100'), '大歌单第一页');
-  control('播放第一首').click();
+  control('从本页首曲播放').click();
   await wait(() => requested.some(row => row.join(':') === 'netease:13:10'), '大歌单补至 1000 首');
   window.dispatchEvent(new Event('pagehide'));
   await wait(() => saves.some(state => state.normalQueue?.tracks.length === 1000), '保存 1000 首');
@@ -327,13 +328,38 @@ try {
   control('打开播放队列').click();
   await wait(() => control('关闭播放队列'), '打开其他来源的队列');
   assert.equal(returnControl(), null, '当前歌曲来自其他来源时不出现');
+  assert.equal(button('正在浏览 · QQ 音乐').getAttribute('aria-pressed'), 'true');
+  assert.equal(queueNames().length, 0);
   await closeQueue();
+  toggleStage();
+  await wait(() => app.dataset.view === 'stage', '跨源展开舞台');
+  assert.equal(document.querySelector('.nr-current-trigger, .nr-upnext-strip'), null);
+  assert(document.querySelector('.nr-stage-summary').textContent.includes('网易云'));
+  await openQueue('大歌单曲 100');
+  assert.equal(button('正在听 · 网易云').getAttribute('aria-pressed'), 'true');
+  control('将 大歌单曲 104 设为下一首播放').click();
+  await wait(() => queueNames()[1] === '大歌单曲 104', '跨源重排播放队列');
+  control('移除 大歌单曲 104').click();
+  await wait(() => queueNames().length === 999 && !control('移除 大歌单曲 104'), '跨源移除');
+  button('清空队列').click();
+  await wait(() => button('确认清空'), '清空需要确认');
+  button('正在浏览 · QQ 音乐').click();
+  await wait(() => !button('确认清空') && !queueNames().length, '切换队列撤销确认');
+  button('正在听 · 网易云').click();
+  await wait(() => queueNames().length === 999, '回到已编辑的网易队列');
+  button('清空队列').click();
+  await wait(() => button('确认清空'), '再次确认');
+  assert.match(document.querySelector('#clear-queue-title').textContent, /清空网易云队列/);
+  button('确认清空').click();
+  await wait(() => !queueNames().length && !document.querySelector('audio').hasAttribute('src'), '清空所见的播放队列');
+  await closeQueue();
+  if (app.dataset.view === 'stage') toggleStage();
   button('网易云').click();
   await wait(() => button('网易云').getAttribute('aria-pressed') === 'true', '切回网易云');
 
   await openList('网易超大快照');
   await wait(() => libraryTrack('快照首曲'), '超大快照首曲');
-  control('播放第一首').click();
+  control('从本页首曲播放').click();
   await wait(() => requested.some(row => row.join(':') === 'netease:14:2'), '尝试补全超大快照');
   await openQueue('快照首曲');
   assert.deepEqual(queueNames(), ['快照首曲']);

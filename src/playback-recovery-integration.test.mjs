@@ -252,10 +252,10 @@ try {
   audio.dispatchEvent(new Event('error'));
   await wait(() => !holdNeteaseResolve, '断流重连请求已在途');
   document.querySelector('.nr-dock-island .transport.is-next').click();
-  await wait(() => document.querySelector('footer .current b')?.textContent === '网易乙', '切到网易乙');
+  await wait(() => document.querySelector('.nr-stage-heading h1')?.textContent === '网易乙', '切到网易乙');
   releaseStaleResolve();
   await new Promise(r => setTimeout(r, 40));
-  assert.equal(document.querySelector('footer .current b')?.textContent, '网易乙', '过期恢复不得覆盖新歌');
+  assert.equal(document.querySelector('.nr-stage-heading h1')?.textContent, '网易乙', '过期恢复不得覆盖新歌');
   assert.equal(document.querySelectorAll('audio').length, 1);
 
   // 4. QQ 音乐播放中途卡死冻结 -> 看门狗触发自动恢复并从断点续播

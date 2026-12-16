@@ -1,3 +1,4 @@
+import { ActionMenu } from './ActionMenu.jsx';
 import React, { memo, useEffect, useRef, useState } from 'react';
 import { getCurrentWindow } from '@tauri-apps/api/window';
 import { Icon } from './Icons.jsx';
@@ -20,10 +21,10 @@ export const AppHeader = memo(function AppHeader({
   capabilities,
   platformFlavor,
   canLocalLibrary,
+  hasCustomPlaylist,
   isListLoading,
   view,
   libraryVisible = view === 'library',
-  onMoments,
   setView,
   activeProvider,
   switchProvider,
@@ -217,11 +218,6 @@ export const AppHeader = memo(function AppHeader({
           </div>
         </div>
 
-        <button type="button" className="nr-soft-btn nr-moments-trigger"
-          onClick={onMoments} aria-haspopup="dialog" aria-label="我的片刻" title="我的片刻 · 标记当前进度">
-          <Icon name="moment" className="nr-icon is-sm" />
-          {libraryVisible && <span>我的片刻</span>}
-        </button>
         {!libraryVisible && (
           <button
             type="button"
@@ -238,7 +234,7 @@ export const AppHeader = memo(function AppHeader({
 
       <div className="nr-top-center">
         {libraryVisible &&
-          (songs.length > 0 || recommendLists !== null || isListLoading || (activeProvider === 'local' && query)) && (
+          (hasCustomPlaylist || songs.length > 0 || recommendLists !== null || isListLoading || (activeProvider === 'local' && query)) && (
           <SearchBox
             variant="top"
             activeProvider={activeProvider}
@@ -269,27 +265,21 @@ export const AppHeader = memo(function AppHeader({
             {(activeProvider === 'netease' || capabilities[activeProvider].login) &&
               (signedIn ? (
                 <>
-                  {qqIssue?.offerLogin ? (
+                  {qqIssue?.offerLogin && (
                     <button type="button" className="account is-login" disabled={accountBusy} onClick={login}>
                       重新授权
                     </button>
-                  ) : (
-                    <span className="account-name" title={accountName}>
-                      {accountName}
-                    </span>
                   )}
-                  <button
-                    type="button"
-                    className="account-refresh"
-                    title="刷新账号信息"
-                    aria-label="刷新账号信息"
-                    data-loading={accountBusy ? 'true' : 'false'}
-                    disabled={accountBusy}
-                    onClick={() => restore()}
-                  >
-                    <Icon name="refresh" />
-                    <span className="sr-only">{refreshText}</span>
-                  </button>
+                  <ActionMenu key={activeProvider} className="account-name" keepMounted disabled={accountBusy}
+                    label={`${accountName || '账号'} · 账号操作`} trigger={accountName || '账号'}>
+                    <button type="button" className="account-refresh" disabled={accountBusy}
+                      onClick={() => restore()}>{refreshText}</button>
+                    {(activeProvider === 'netease' || capabilities[activeProvider].logout) && (
+                      <button type="button" className="is-danger" disabled={accountBusy} onClick={logout}>
+                        {identityUnknown ? '退出本机账号' : '退出'}
+                      </button>
+                    )}
+                  </ActionMenu>
                 </>
               ) : (
                 <button
@@ -303,16 +293,11 @@ export const AppHeader = memo(function AppHeader({
                     : activeProvider === 'qqmusic'
                       ? platformFlavor.qqmusic === 'mock'
                         ? '进入模拟账号'
-                        : 'QQ / 微信登录'
+                        : '扫码登录 QQ 音乐'
                       : '扫码登录'}
                 </button>
               ))}
 
-            {(activeProvider === 'netease' || capabilities[activeProvider].logout) && signedIn && (
-              <button type="button" className="account" disabled={accountBusy} onClick={logout}>
-                {identityUnknown ? '退出本机账号' : '退出'}
-              </button>
-            )}
           </div>
         )}
 
@@ -322,7 +307,8 @@ export const AppHeader = memo(function AppHeader({
           aria-label={updateHint ? `设置（${updateHint}）` : '设置'}
           title={updateHint ? `设置（${updateHint}）` : '设置'}
           aria-pressed={view === 'settings'}
-          onClick={() => setView(view === 'settings' ? 'library' : 'settings')}
+          disabled={view === 'settings'}
+          onClick={() => setView('settings')}
         >
           <Icon name="settings" className="nr-icon is-sm" />
           <span className="lw-dot" data-on={updateAttention ? 'true' : 'false'} aria-hidden="true" />

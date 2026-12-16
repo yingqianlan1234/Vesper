@@ -20,7 +20,10 @@ const wait=async(fn)=>{for(let i=0;i<400;i++){if(fn())return;await new Promise(r
 const button=text=>[...document.querySelectorAll('button')].find(x=>x.textContent.includes(text));
 const req=(name,value)=>pending.find(x=>x.command===name&&(x.args?.query===value||x.args?.id===value));
 await wait(()=>document.body.textContent.includes('账号刷新失败'));
+document.querySelector('.account-name').click();
+await wait(()=>document.querySelector('.nr-action-menu:not([hidden])'));
 assert(button('刷新账号'));assert(button('退出本机账号'));
+assert.equal(document.activeElement,button('刷新账号'));
 const initialCalls=calls.length;document.querySelector('form').dispatchEvent(new dom.window.Event('submit',{bubbles:true,cancelable:true}));await wait(()=>document.body.textContent.includes('请先刷新账号，确认当前身份'));assert.equal(calls.length,initialCalls);
 button('退出本机账号').click();await wait(()=>button('扫码登录'));assert.match(document.body.textContent,/本机已退出，远端状态未确认/);
 const anonymousInput=document.querySelector('input[placeholder="搜索歌曲、歌手"]');Object.getOwnPropertyDescriptor(dom.window.HTMLInputElement.prototype,'value').set.call(anonymousInput,'匿名测试');anonymousInput.dispatchEvent(new dom.window.Event('input',{bubbles:true}));await new Promise(r=>setTimeout(r,0));anonymousInput.closest('form').dispatchEvent(new dom.window.Event('submit',{bubbles:true,cancelable:true}));await wait(()=>req('netease_search','匿名测试'));req('netease_search','匿名测试').resolve({result:{songs:[],songCount:0}});

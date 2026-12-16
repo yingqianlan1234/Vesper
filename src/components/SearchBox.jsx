@@ -42,7 +42,7 @@ export const SearchBox = memo(function SearchBox({
   const listId = useId();
   const isLocal = activeProvider === 'local';
   const placeholder = isLocal ? '筛选本地歌曲、歌手、专辑' : '搜索歌曲、歌手';
-  const ariaLabel = placeholder;
+  const scope = variant === 'top' && !isLocal ? (activeProvider === 'netease' ? '搜网易云' : '搜 QQ 音乐') : '';
   const submitLabel = isLocal ? '筛选' : '搜索';
   const formClass = variant === 'empty' ? 'empty-search' : 'nr-top-search';
   const trimmed = String(query || '').trim();
@@ -89,6 +89,7 @@ export const SearchBox = memo(function SearchBox({
         inert={inert}
       >
         <Icon name="search" className="nr-icon nr-search-ico" />
+        {scope && <span className="nr-search-scope">{scope}</span>}
         <input
           ref={inputRef}
           value={query}
@@ -110,7 +111,8 @@ export const SearchBox = memo(function SearchBox({
           onCompositionEnd={onCompositionEnd}
           onKeyDown={handleKeyDown}
           placeholder={placeholder}
-          aria-label={ariaLabel}
+          aria-label={placeholder}
+          aria-description={scope || undefined}
         />
         {isFocused && query && (
           <button

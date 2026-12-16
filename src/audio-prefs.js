@@ -1,3 +1,12 @@
+export const PLAYBACK_RATES = [0.75, 1, 1.25, 1.5, 2];
+export const SLEEP_OPTIONS = [
+  { id: 'off', label: '关' },
+  { id: '15', label: '15 分' },
+  { id: '30', label: '30 分' },
+  { id: '60', label: '60 分' },
+  { id: 'track', label: '播完本首' },
+];
+
 export const AUDIO_PREFS_STORAGE_KEY = 'vesper.audioPrefs.v1';
 
 export const DEFAULT_AUDIO_PREFS = Object.freeze({

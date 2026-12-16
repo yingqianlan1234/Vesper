@@ -1,6 +1,5 @@
 import {invoke} from '@tauri-apps/api/core';
 export const unsupported = (name) => Object.assign(new Error(`${name}暂不支持`), {code:'unsupported'});
-const no = name => async () => { throw unsupported(name); };
 const neteaseLibraryCapabilities = enabled => ({
  searchPagination:enabled,searchCategories:enabled,
  likeTrack:enabled,getLikedSongIds:enabled,trashFmTrack:enabled,editPlaylistTracks:enabled

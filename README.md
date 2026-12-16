@@ -31,7 +31,7 @@
 - **双行预告与暖光推进**：支持「双行下一句柔光预告 / 单行聚焦」、换句过渡、4 套主题配色（深夜琥珀 / 高对比 / 暖金 / 随封面色）、4 档字号、居中/靠左对齐、透明度调节，并在系统托盘右键提供播控与快捷锁定。
 
 ### 4. 独立设置页与更多桌面能力
-- 6 分组独立设置页、全局自定义系统热键（后台与托盘可用）、托盘右键播控与动态播放状态提示、Windows 开机自动启动（默认关闭）、应用内自动签名更新（支持 GitHub 直连与国内加速镜像切换）。
+- 独立设置页、全局自定义系统热键（后台与托盘可用）、托盘右键播控与动态播放状态提示、Windows 开机自动启动（默认关闭）、应用内自动签名更新（支持 GitHub 直连与国内加速镜像切换）。
 - 支持译文与音译歌词开关、播放倍速（`0.75×–2.0×`）、睡眠定时关闭、点播自动进入歌词舞台开关与关闭窗口行为选择（转入后台托盘 / 退出）。
 - 在「我的片刻」保存并回听某一秒；队列支持「播到这里收台」与「临时插播」，插播结束后回到原来的进度。
 - 账号凭据按来源隔离，Windows 使用凭据管理器，macOS 使用钥匙串。重启后可恢复上次播放队列、进度与专辑封面。
@@ -44,8 +44,8 @@
 
 | 安装形态 | 说明 |
 | :--- | :--- |
-| **`Vesper_1.6.5_x64-setup.exe`** | NSIS 简体中文安装向导（当前用户安装，支持完整安装与卸载） |
-| **`Vesper_1.6.5_universal.dmg`** | macOS 通用安装包，支持 Apple Silicon 和 Intel Mac |
+| **`Vesper_<版本号>_x64-setup.exe`** | NSIS 简体中文安装向导（当前用户安装，支持完整安装与卸载） |
+| **`Vesper_<版本号>_universal.dmg`** | macOS 通用安装包，支持 Apple Silicon 和 Intel Mac |
 
 > **使用提示**
 > - 需要 Windows 10 / 11（64 位）及系统自带 WebView2 Runtime。
@@ -83,7 +83,6 @@ cargo test --offline --manifest-path src-tauri/Cargo.toml
 npm run tauri build
 ```
 
-
 ### macOS 通用安装包本地构建
 
 ```bash
@@ -109,5 +108,5 @@ APPLE_SIGNING_IDENTITY=- npm run tauri -- build --target universal-apple-darwin 
 
 - 本项目源码基于 [MIT License](LICENSE) 开源。
 - 本项目仅供个人学习、技术研究与本地音乐管理使用，不绕过任何音乐平台的版权保护或会员付费限制。
-- 网易云接口协议适配参考及许可说明见 [src-tauri/NETEASE-API-LICENSE.txt](src-tauri/NETEASE-API-LICENSE.txt)；内置字体许可见 [src/fonts/](src/fonts/) 下的 `OFL.txt`。
+- 网易云接口协议适配参考及许可说明见 [src-tauri/NETEASE-API-LICENSE.txt](src-tauri/NETEASE-API-LICENSE.txt)；内置字体许可见 [src/fonts/](src/fonts/) 下的 `*-OFL.txt`。
 - 代码签名与隐私政策见 [CODE_SIGNING_POLICY.md](CODE_SIGNING_POLICY.md)。后续 Windows Authenticode 签名计划遵循 SignPath Foundation 的开源代码签名规范。

@@ -1,19 +1,5 @@
 {
   "app": {
-    "windows": [
-      {
-        "label": "main",
-        "title": "Vesper",
-        "width": 1280,
-        "height": 820,
-        "minWidth": 850,
-        "minHeight": 600,
-        "decorations": false,
-        "shadow": true,
-        "backgroundColor": "#080A0F",
-        "visible": false
-      }
-    ],
     "security": {
       "csp": "default-src 'self'; connect-src 'self' ipc: http://ipc.localhost; img-src 'self' data: https:; media-src 'self' https: http: vesperlocal: vespermedia:; style-src 'self' 'unsafe-inline'"
     }

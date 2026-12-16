@@ -4,7 +4,6 @@ import * as defaultProviders from './providers.js';
 import { createListeningDays } from './listening-days.js';
 import { ListeningTracker as DefaultListeningTracker } from './listening.js';
 import {
-  artist,
   accentFor,
   isOwnedPlaylist,
 } from './utils/format.js';
@@ -155,7 +154,6 @@ export function App({
   const [mixedQueue, setMixedQueue] = useState(null);
   const mixedQueueRef = useRef(null);
 
-  const [showDiagnostics, setShowDiagnostics] = useState(false);
   const [, setDiagnosticVersion] = useState(0);
   const [, setLastDiagnostic] = useState(null);
   const listening = useRef(null);
@@ -215,7 +213,6 @@ export function App({
     trackQuality,
     setTrackQuality,
     lyrics,
-    lyricsRef,
     lyricIndexStore,
     lyricStatus,
     setLyricStatus,
@@ -241,7 +238,6 @@ export function App({
     syncLyric,
     replaceLyrics,
     loadLyricsFor,
-    saveNow,
     scheduleSave,
     restoreSaved,
     restoreQq,
@@ -397,12 +393,10 @@ export function App({
 
   const {
     localFolders,
-    localFoldersRef,
     localActiveFolderId,
     localActiveFolderRef,
     localTotal,
     localHasMore,
-    localTruncated,
     localUnavailableIds,
     localBusy,
     localTracksRef,
@@ -594,7 +588,6 @@ export function App({
     setPickerBusyId,
     setPickerError,
     setActiveCustomPlaylistId,
-    play,
     advanceQueue,
     cancelQueueAdvance,
     cancelPlaylistFill,
@@ -930,10 +923,6 @@ export function App({
     return () => document.removeEventListener('scroll', onScroll, true);
   }, []);
 
-  const diagnostic = showDiagnostics ? listening.current.diagnosticSnapshot() : null;
-  const diagnosticText = d =>
-    `会话 ${d.sessionId} · 媒体前进 ${d.mediaSeconds.toFixed(1)} 秒 · 有效收听 ${d.validSeconds.toFixed(1)} 秒 · 暂停 ${d.pauses} 次 · 缓冲 ${d.buffering} 次 · 拖动 ${d.seeks} 次 · 全曲${d.thresholdReached ? '达到' : '未达到'} 30 秒候选阈值`;
-
   const messageRole = /失败|无法|不可用|超时|过期|未获取|请先登录|只能修改|权限/.test(message)
     ? 'alert'
     : 'status';
@@ -1196,30 +1185,6 @@ export function App({
         }}
         updateAttention={updateAttention}
         updateHint={updateSummary?.hint || ''}
-        onHome={() => {
-          setActiveCustomPlaylistId(null);
-          setRenamingCustomPlaylist(false);
-          setConfirmDeleteCustom(false);
-          if (view !== 'library') setView('library');
-          if (activeProvider === 'local') {
-            selectLocalFolder(null, '');
-            return;
-          }
-          recommendationPending.current = false;
-          browse.current[activeProvider].next();
-          update(activeProvider, {
-            title: '发现音乐',
-            songs: [],
-            searchItems: [],
-            searchTotal: null,
-            recommendLists: null,
-            trackOrigin: 'unknown',
-            page: 0,
-            searchQuery: '',
-            searching: false,
-            message: '搜索歌曲，开始聆听',
-          });
-        }}
       />
 
       <LibraryBar

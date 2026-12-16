@@ -1,3 +1,4 @@
+import { PLAYBACK_RATES, SLEEP_OPTIONS } from '../audio-prefs.js';
 import React, { memo, useEffect, useRef, useState } from 'react';
 import '../styles/queue-plans.css';
 import { time, artist, NETEASE_QUALITIES, QQ_QUALITIES, QUALITY_LABELS, formatBitrate } from '../utils/format.js';
@@ -18,15 +19,6 @@ const MODE_ICONS = {
   'repeat-one': 'modeRepeatOne',
   shuffle: 'modeShuffle',
 };
-
-const PLAYBACK_RATES = [0.75, 1, 1.25, 1.5, 2];
-const SLEEP_OPTIONS = [
-  { id: 'off', label: '关' },
-  { id: '15', label: '15 分' },
-  { id: '30', label: '30 分' },
-  { id: '60', label: '60 分' },
-  { id: 'track', label: '播完本首' },
-];
 
 export const FloatingDock = memo(function FloatingDock({
   view,

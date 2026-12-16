@@ -52,7 +52,6 @@ export const AppHeader = memo(function AppHeader({
   restore,
   login,
   logout,
-  onHome,
   updateAttention = false,
   updateHint = '',
 }) {

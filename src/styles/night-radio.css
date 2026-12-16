@@ -2669,55 +2669,6 @@ html[data-ambient='off'] .nr-ambient-layer *,
   color: var(--nr-muted);
 }
 
-.nr-stage-lyrics {
-  display: flex;
-  flex-direction: column;
-  gap: 13px;
-  padding: 10px 12px;
-  margin: 0 -12px;
-  cursor: pointer;
-  border-radius: 18px;
-  transition: background var(--dur-ui), transform var(--dur-press);
-}
-
-.nr-stage-lyrics:hover {
-  background: var(--nr-veil-1);
-}
-
-.nr-stage-lyrics:active {
-  transform: scale(0.992);
-}
-
-.nr-stage-lyrics p {
-  margin: 0;
-  font-size: 16px;
-  line-height: 1.6;
-  color: var(--nr-faint);
-  transform-origin: left center;
-  transition: color 240ms var(--ease-out), transform 260ms var(--ease-out), opacity 240ms var(--ease-out);
-}
-
-.nr-stage-lyrics p.is-current {
-  font-size: 22px;
-  font-weight: 600;
-  color: var(--nr-ink);
-  line-height: 1.5;
-  transform: translateX(6px) scale(1.02);
-}
-
-.nr-stage-trans {
-  display: block;
-  margin-top: 4px;
-  font-size: 13px;
-  font-weight: 400;
-  color: var(--nr-accent);
-}
-
-.nr-stage-lyrics p.is-empty {
-  color: var(--nr-faint);
-  font-size: 15px;
-}
-
 /* 待播波段横轨 */
 .nr-upnext-strip {
   display: flex;
@@ -3261,10 +3212,6 @@ html[data-ambient='off'] .nr-ambient-layer *,
   transform: translateX(2px);
 }
 
-.lw-icon-btn.nr-settings-btn:hover:not(:disabled) svg {
-  transform: rotate(42deg);
-}
-
 .lw-icon-btn.is-active {
   background: var(--nr-accent-soft);
   color: var(--nr-accent);
@@ -3744,28 +3691,7 @@ html[data-ambient='off'] .nr-ambient-layer *,
   color: var(--nr-faint);
 }
 
-/* ==================== 更多设置浮层（含倍速与睡眠定时） ==================== */
-.lw-more {
-  position: fixed;
-  right: 28px;
-  bottom: 96px;
-  width: 348px;
-  max-height: calc(100dvh - 124px);
-  overflow-y: auto;
-  scrollbar-gutter: stable;
-  z-index: var(--z-more);
-  padding: 18px;
-  border-radius: 24px;
-  background: var(--nr-surface-panel);
-  border: 1px solid var(--nr-border-hi);
-  box-shadow: var(--shadow-card), var(--nr-specular);
-  display: flex;
-  flex-direction: column;
-  gap: 10px;
-  transform-origin: bottom right;
-  animation: nr-pop-in 180ms var(--ease-out) both;
-}
-
+/* 设置页与播放栏共用控件 */
 .nr-more-desktop-row {
   display: grid;
   grid-template-columns: 1fr 1fr;
@@ -3777,41 +3703,6 @@ html[data-ambient='off'] .nr-ambient-layer *,
   padding: 0 8px;
   text-align: center;
   white-space: nowrap;
-}
-
-.nr-dlyric-expand {
-  width: 100%;
-  text-align: center;
-  color: var(--nr-ink);
-}
-
-.nr-dlyric-expand.is-open {
-  background: var(--nr-accent-soft);
-  border-color: var(--nr-accent-border);
-  color: var(--nr-accent);
-  font-weight: 600;
-}
-
-.nr-dlyric-style-box {
-  display: flex;
-  flex-direction: column;
-  gap: 8px;
-  padding: 10px;
-  border-radius: 16px;
-  background: var(--nr-veil-1);
-  border: 1px solid var(--nr-border);
-  animation: nr-fade-in 180ms var(--ease-out) both;
-}
-
-.nr-dlyric-style-box .nr-seg-btn {
-  height: 26px;
-  padding: 0 9px;
-}
-
-.nr-dlyric-subrow {
-  display: flex;
-  flex-direction: column;
-  gap: 5px;
 }
 
 .nr-theme-grid {
@@ -3826,12 +3717,6 @@ html[data-ambient='off'] .nr-ambient-layer *,
   justify-content: space-between;
   gap: 6px;
   flex-wrap: wrap;
-}
-
-.nr-more-sub-label {
-  font-size: 11px;
-  color: var(--nr-faint);
-  padding-left: 2px;
 }
 
 .nr-theme-pill {
@@ -3862,20 +3747,9 @@ html[data-ambient='off'] .nr-ambient-layer *,
   cursor: pointer;
 }
 
-.nr-dlyric-tip {
-  margin: 0;
-  font-size: 11px;
-  line-height: 1.45;
-  color: var(--nr-muted);
-}
-
 .nr-dlyric-unlock {
   border: 1px solid var(--nr-accent-border);
   background: var(--nr-accent-soft);
-}
-
-.lw-more[hidden] {
-  display: none;
 }
 
 .nr-more-group {
@@ -3955,49 +3829,6 @@ html[data-ambient='off'] .nr-ambient-layer *,
   border-color: var(--nr-accent);
   color: var(--nr-accent-ink);
   font-weight: 700;
-}
-
-.nr-more-divider {
-  height: 1px;
-  background: var(--nr-border);
-  margin: 2px 0;
-}
-
-.lw-more-item {
-  width: 100%;
-  padding: 9px 12px;
-  border: none;
-  border-radius: 14px;
-  background: var(--nr-veil-1);
-  color: var(--nr-ink);
-  text-align: left;
-  font-size: 13px;
-  transition: background var(--dur-ui), transform var(--dur-press);
-}
-
-.lw-more-item:hover {
-  background: var(--nr-surface-hover);
-  transform: translateX(3px);
-}
-
-.lw-more-item:active {
-  transform: scale(0.985);
-}
-
-.lw-more-item.is-close {
-  text-align: center;
-  color: var(--nr-muted);
-}
-
-.lw-more-note {
-  margin: 0;
-  padding: 8px 10px;
-  border-radius: 12px;
-  background: var(--nr-veil-1);
-  font-family: var(--font-mono);
-  font-size: 12px;
-  color: var(--nr-muted);
-  line-height: 1.5;
 }
 
 /* ==================== 模态遮罩、队列抽屉与弹窗 ==================== */
@@ -4808,13 +4639,6 @@ html[data-ambient='off'] .nr-ambient-layer *,
 }
 
 /* ==================== 应用更新入口与弹窗 ==================== */
-.nr-update-entry {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 10px;
-}
-
 .nr-update-pill {
   display: inline-flex;
   align-items: center;
@@ -5081,25 +4905,6 @@ html[data-ambient='off'] .nr-ambient-layer *,
 }
 
 /* ==================== 跨源本机歌单 & 独立设置页 ==================== */
-.nr-nav-settings {
-  display: inline-flex;
-  align-items: center;
-  gap: 5px;
-}
-
-.nr-nav-update-dot {
-  width: 6px;
-  height: 6px;
-  border-radius: 50%;
-  background: var(--nr-accent);
-  box-shadow: 0 0 8px color-mix(in srgb, var(--nr-accent) 75%, transparent);
-}
-
-.lw-nav button[aria-current='page'] .nr-nav-update-dot {
-  background: var(--nr-accent-ink);
-  box-shadow: none;
-}
-
 .nr-custom-side {
   padding-top: 10px;
   border-top: 1px solid var(--nr-border);
@@ -6302,7 +6107,6 @@ html[data-hidden='true'] *::after {
 @media (forced-colors: active) {
   .nr-dock-transition-surface,
   .row.song,
-  .lw-nav,
   .provider-switch,
   .dialog {
     border: 1px solid CanvasText;
@@ -6311,7 +6115,6 @@ html[data-hidden='true'] *::after {
 
 /* 所有浅色主题（data-tone='light'）统一高对比与控件兼容，不绑定单一主题名 */
 :root[data-tone='light'] .nr-song-row-wrap .row.song,
-:root[data-tone='light'] .lw-card-title,
 :root[data-tone='light'] .nr-theme-card-title strong {
   color: var(--nr-ink);
 }
@@ -6348,13 +6151,7 @@ html[data-hidden='true'] *::after {
 :root[data-tone='light'] .nr-shortcut-row,
 :root[data-tone='light'] .nr-update-notes,
 :root[data-tone='light'] .nr-update-pref-row,
-:root[data-tone='light'] .nr-update-progress,
-:root[data-tone='light'] .nr-dlyric-group,
-:root[data-tone='light'] .lw-more-note {
-  background: var(--nr-veil-1);
-}
-
-:root[data-tone='light'] .nr-stage-lyrics:hover {
+:root[data-tone='light'] .nr-update-progress {
   background: var(--nr-veil-1);
 }
 

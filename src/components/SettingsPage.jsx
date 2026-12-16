@@ -1,3 +1,4 @@
+import { PLAYBACK_RATES, SLEEP_OPTIONS } from '../audio-prefs.js';
 import React, { memo, useEffect, useRef, useState } from 'react';
 import { PlaylistStorageNotice } from './PlaylistStorageNotice.jsx';
 import {
@@ -35,14 +36,6 @@ import {
 import { WeeklyReport } from './WeeklyReport.jsx';
 import { Icon } from './Icons.jsx';
 
-const PLAYBACK_RATES = [0.75, 1, 1.25, 1.5, 2];
-const SLEEP_OPTIONS = [
-  { id: 'off', label: '关' },
-  { id: '15', label: '15 分' },
-  { id: '30', label: '30 分' },
-  { id: '60', label: '60 分' },
-  { id: 'track', label: '播完本首' },
-];
 const LYRIC_LAYOUTS = [
   { id: 'dual', label: '双行预告' },
   { id: 'single', label: '单行' },
@@ -457,7 +450,7 @@ export const SettingsPage = memo(function SettingsPage({
                           </div>
                         </div>
                         {!trayAvailable && (
-                          <p className="nr-settings-note">当前系统托盘不可用，暂不支持转入后台运行。</p>
+                          <p className="nr-settings-note">系统托盘不可用，无法转入后台。</p>
                         )}
                         {closeError && (
                           <p className="nr-dialog-error" role="alert">
@@ -648,7 +641,6 @@ export const SettingsPage = memo(function SettingsPage({
             <div className="nr-settings-panel" role="region" aria-label="播放与听感设置">
               <header className="nr-settings-head">
                 <h2>播放与听感</h2>
-                <p>配置音频淡入、输出设备、默认音质、播放倍速与睡眠定时。</p>
               </header>
 
               <div className="nr-settings-grid">
@@ -656,7 +648,7 @@ export const SettingsPage = memo(function SettingsPage({
                   <div className="nr-shortcut-master">
                     <div className="nr-shortcut-master-copy">
                       <strong>起播 / 恢复播放柔和淡入（140ms）</strong>
-                      <small>切歌或恢复播放时轻柔拉起音量，深夜戴耳机收听更护耳。</small>
+                      <small>切歌或恢复播放时，音量逐渐升高。</small>
                     </div>
                     <button
                       type="button"
@@ -671,7 +663,7 @@ export const SettingsPage = memo(function SettingsPage({
                   <div className="nr-shortcut-master">
                     <div className="nr-shortcut-master-copy">
                       <strong>点播歌曲时自动进入歌词舞台</strong>
-                      <small>在曲库点播歌曲成功后自动切入正在播放与歌词舞台；后台连播与快捷切歌时不打断浏览。</small>
+                      <small>曲库点播后自动进入歌词舞台，连播和快捷切歌时留在当前页面。</small>
                     </div>
                     <button
                       type="button"
@@ -716,7 +708,7 @@ export const SettingsPage = memo(function SettingsPage({
                           ))}
                       </select>
                     ) : (
-                      <p className="nr-settings-note">当前系统环境由操作系统统一托管输出设备。</p>
+                      <p className="nr-settings-note">输出设备由系统管理。</p>
                     )}
                     {audioOutputError && (
                       <p className="nr-dialog-error" role="alert">
@@ -857,7 +849,7 @@ export const SettingsPage = memo(function SettingsPage({
             <div className="nr-settings-panel" role="region" aria-label="桌面歌词设置">
               <header className="nr-settings-head">
                 <h2>桌面歌词</h2>
-                <p>将歌词置顶显示在其他窗口上方。移入歌词可使用播放和样式控件。</p>
+                <p>歌词置顶显示，鼠标悬停可控制播放和调整样式。</p>
               </header>
 
               <div className="nr-settings-card">
@@ -1024,7 +1016,7 @@ export const SettingsPage = memo(function SettingsPage({
             <div className="nr-settings-panel" role="region" aria-label="全局快捷键设置">
               <header className="nr-settings-head">
                 <h2>全局快捷键</h2>
-                <p>开启后即使主窗口最小化或缩进托盘，也能直接控制播控与桌面歌词。</p>
+                <p>窗口最小化或收起到托盘后，快捷键仍可控制播放和桌面歌词。</p>
               </header>
 
               <div className="nr-settings-card">
@@ -1349,7 +1341,7 @@ export const SettingsPage = memo(function SettingsPage({
             <div className="nr-settings-panel" role="region" aria-label="问题反馈与建议">
               <header className="nr-settings-head">
                 <h2>问题反馈与建议</h2>
-                <p>提交后会直接登记到 Vesper 问题清单，无需登录 GitHub 账号。</p>
+                <p>反馈将登记到 Vesper 问题清单，无需登录 GitHub。</p>
               </header>
 
               <form className="nr-settings-card nr-feedback-form" onSubmit={handleFeedbackSubmit} noValidate>

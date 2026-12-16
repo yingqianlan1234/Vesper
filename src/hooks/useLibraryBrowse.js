@@ -55,7 +55,6 @@ export function useLibraryBrowse({
   setPickerBusyId,
   setPickerError,
   setActiveCustomPlaylistId,
-  play,
   advanceQueue,
   cancelQueueAdvance,
   cancelPlaylistFill,

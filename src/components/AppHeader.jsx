@@ -189,7 +189,7 @@ export const AppHeader = memo(function AppHeader({
             <Icon name="vesper" className="nr-icon nr-tuner-star" />
             <span className="nr-tuner-brand">Vesper</span>
             <span className="nr-tuner-sep" aria-hidden="true">·</span>
-            <span className="nr-tuner-current">{currentProviderLabel}</span>
+            <span key={activeProvider} className="nr-tuner-current">{currentProviderLabel}</span>
             <Icon name="chevronDown" className="nr-icon is-xs nr-tuner-chev" />
           </button>
 

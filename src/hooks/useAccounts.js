@@ -317,12 +317,15 @@ export function useAccounts({
   const endQqLogin = async (message, closed = false) => {
     const token = account.current.qqmusic.next();
     setQqWebOpen(false);
-    setQqLoginNotice(message);
     update('qqmusic', { accountBusy: !closed });
-    if (closed) return;
+    if (closed) {
+      setQqLoginNotice(message);
+      return;
+    }
     try {
       const p = await getProvider('qqmusic');
       await p.loginCancel();
+      if (account.current.qqmusic.isCurrent(token)) setQqLoginNotice(message);
     } catch (e) {
       if (account.current.qqmusic.isCurrent(token)) setQqLoginNotice('无法关闭登录窗口，' + errorText(e));
     } finally {
@@ -355,12 +358,12 @@ export function useAccounts({
       if (switched) clearAccountContent(id);
       update(id, {
         profile: user, identityUnknown: false, accountIdentityVerified: true,
-        qqIssue: null, message: 'QQ 账号已验证',
+        qqIssue: null, message: '', accountBusy: true,
       });
       setQqWebOpen(false);
-      setQqLoginNotice('已登录 QQ 音乐');
-      update(id, { accountBusy: true });
       if (switched) await restoreQq(user.userId, identity.current.qqmusic.current());
+      if (!account.current[id].isCurrent(token)) return;
+      setQqLoginNotice('已登录 QQ 音乐');
       if (p.capabilities.getPlaylists) await loadLists(id, token);
     } catch (e) {
       if (account.current[id].isCurrent(token)) {

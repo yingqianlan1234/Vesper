@@ -1,3 +1,4 @@
+import { useDelayedProgress } from '../hooks/useUiTiming.js';
 import React, { memo, useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { useVisibleLyricIndex } from '../hooks/useVisibleLyricIndex.js';
 import { useStageMotion } from '../hooks/useStageMotion.js';
@@ -55,6 +56,7 @@ export const LyricPanel = memo(function LyricPanel({
 }) {
   const storeIndex = useVisibleLyricIndex(indexStore);
   const activeIndex = indexStore ? storeIndex : index;
+  const showLoading = useDelayedProgress(status === 'loading' && (songName || true));
   const motion = useStageMotion();
   const box = useRef(null);
   const heldPointer = useRef(null);
@@ -301,7 +303,7 @@ export const LyricPanel = memo(function LyricPanel({
       >
         {lyrics.length ? (
           rows
-        ) : (
+        ) : status === 'loading' && !showLoading ? null : (
           <div className="lw-lyric-state" role={status === 'error' ? 'alert' : 'status'}>
             <strong>
               {status === 'loading'
@@ -314,17 +316,7 @@ export const LyricPanel = memo(function LyricPanel({
                       ? '点击播放后显示歌词'
                       : '暂无歌词'}
             </strong>
-            <span>
-              {status === 'loading'
-                ? '请稍候'
-                : status === 'error'
-                  ? '稍后切换歌曲可再次尝试'
-                  : status === 'instrumental'
-                    ? '请静静聆听'
-                    : status === 'idle'
-                      ? '这首歌还没有开始播放'
-                      : '这首歌暂未提供歌词'}
-            </span>
+            {status === 'error' && <span>稍后切换歌曲可再次尝试</span>}
             {status === 'loading' && <i aria-hidden="true" />}
           </div>
         )}

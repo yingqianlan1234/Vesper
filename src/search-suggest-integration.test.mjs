@@ -174,6 +174,8 @@ try {
   await wait(() => document.querySelector('.nr-suggest-item')?.textContent.includes('夜车'), '空词聚焦展示历史联想');
 
   assert.equal(document.querySelectorAll('.nr-suggest-item').length, 8);
+  assert.equal(document.querySelectorAll('.nr-suggest-item .nr-suggest-sub').length, 0);
+  assert.equal(document.querySelector('.nr-suggest-head span').textContent, '最近搜索');
   assert(document.querySelector('.nr-suggest-clear-history'));
 
   // 2. IME 输入保护
@@ -225,9 +227,12 @@ try {
   qqInput.focus();
   typeText(qqInput, '周');
   await wait(() => qqSuggestCalls.includes('周'), '发送慢请求 周');
+  assert.equal(document.querySelector('.nr-suggest-empty'), null, '刚发出请求不闪加载');
+  await wait(() => document.querySelector('.nr-suggest-empty')?.textContent.trim() === '搜索中…', '慢联想保留进度');
   typeText(qqInput, '周杰');
   await wait(() => qqSuggestCalls.includes('周杰'), '发送新请求 周杰');
   await wait(() => document.body.textContent.includes('青花瓷'), '展示新请求结果');
+  assert.equal(document.querySelector('.nr-suggest-empty'), null, '新结果立即替换旧进度');
   releaseOldQq({ items: [{ kind: 'song', text: '旧过期结果', sub: '旧歌手', query: '旧过期结果' }] });
   await new Promise(r => setTimeout(r, 30));
   assert(!document.body.textContent.includes('旧过期结果'), '先发后到的旧联想不得覆盖新结果');

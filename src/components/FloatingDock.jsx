@@ -1,3 +1,4 @@
+import { usePanelPresence } from '../hooks/useUiTiming.js';
 import { PLAYBACK_RATES, SLEEP_OPTIONS } from '../audio-prefs.js';
 import React, { memo, useEffect, useRef, useState } from 'react';
 import '../styles/queue-plans.css';
@@ -80,6 +81,7 @@ export const FloatingDock = memo(function FloatingDock({
 }) {
   const [openPopover, setOpenPopover] = useState(false);
   const optionsButton = useRef(null);
+  const present = usePanelPresence(openPopover);
   const optionsPanel = useRef(null);
 
   useEffect(() => setOpenPopover(false), [view]);
@@ -185,17 +187,13 @@ export const FloatingDock = memo(function FloatingDock({
             <Icon name="lyrics" className="nr-icon is-xs" />
           </span>
         </span>
-        <span className="nr-current-copy">
+        <span className="nr-current-copy" key={song ? song.provider + song.id : "empty"}>
           <b title={song?.name || ''}>{song?.name || '还没有播放歌曲'}</b>
-          <small>
-            {song ? (
-              <>
+          {song && (
+            <small>
                 <SourceTag provider={song.provider} browsing={activeProvider} /> · {artist(song)}
-              </>
-            ) : (
-              '选一首歌，开始聆听'
-            )}
-          </small>
+            </small>
+          )}
         </span>
       </button>
       {showNeteaseActions && canLike && (
@@ -341,9 +339,9 @@ export const FloatingDock = memo(function FloatingDock({
     </div>
   );
 
-  const popoverNode = openPopover && (
+  const popoverNode = present && (
     <div
-      ref={optionsPanel}
+      ref={optionsPanel} inert={!openPopover}
       className="nr-mini-popover"
       role="dialog"
       aria-label="播放选项"

@@ -1,3 +1,4 @@
+import { useDelayedProgress } from './hooks/useUiTiming.js';
 import { ActionMenu } from './components/ActionMenu.jsx';
 import { WeeklyReport } from './components/WeeklyReport.jsx';
 import { makeFmState } from './playback-state.js';
@@ -439,7 +440,7 @@ export function App({
     setActiveCustomPlaylistId,
     customPlaylistFilter,
     setCustomPlaylistFilter,
-    customPlaylistNotice,
+    customPlaylistNotice: rawCustomNotice,
     setCustomPlaylistNotice,
     renamingCustomPlaylist,
     setRenamingCustomPlaylist,
@@ -985,6 +986,7 @@ export function App({
     (ws.playlistMeta?.hasMore || ws.qqTrackPage > 1)
       ? ws.playlistMeta?.total
       : null;
+  const discoverHome = activeProvider !== 'local' && ws.trackOrigin === 'unknown' && !songs.length;
   const libraryCount = songs.length
     ? `当前页 ${songs.length} 首${playlistTotal != null ? ` · 共 ${playlistTotal} 首` : ''}`
     : '搜索与收藏';
@@ -995,13 +997,22 @@ export function App({
     ['正在加载歌单…', '正在加载…', '正在搜索…', '正在读取本地记录…'].includes(message) ||
     (activeProvider === 'local' && localBusy);
 
+  const showListProgress = useDelayedProgress(isListLoading && activeProvider);
+  const showSidebarProgress = useDelayedProgress(listStatus === '正在加载歌单…' && activeProvider);
+  const fetchingSong = message === '正在获取歌曲…';
+  const showSongProgress = useDelayedProgress(fetchingSong && activeProvider);
+  const preparingMixed = rawCustomNotice.startsWith('正在准备播放「');
+  const showMixedProgress = useDelayedProgress(preparingMixed && rawCustomNotice);
+  const customPlaylistNotice = preparingMixed && !showMixedProgress ? '' : rawCustomNotice;
+  const visibleMessage = fetchingSong && !showSongProgress ? '' : message;
+
   const isCardSearch = activeProvider === 'netease' && ws.trackOrigin === 'search' && ws.searchType !== 1;
   const loadingCards = isListLoading && (isCardSearch
     ? (ws.searchType === 100 ? 'artist' : 'search')
     : ws.trackOrigin === 'recommendation' && ['resources', 'playlists'].includes(ws.recommendationKind)
       ? 'recommendation'
       : null);
-  const hasSongHeader = !loadingCards && (songs.length > 0 || isListLoading);
+  const hasSongHeader = !loadingCards && (songs.length > 0 || showListProgress);
   const libraryPlaylist = ws.trackOrigin === 'playlist' &&
     (ws.playlistMeta || (isListLoading ? ws.qqPlaylist : null));
   const playlistCreator = typeof libraryPlaylist?.creator === 'string'
@@ -1228,7 +1239,7 @@ export function App({
         recommendationCapabilities={discover}
         lists={ws.qqIssue && identityUnknown ? [] : lists}
         openList={openList}
-        listStatus={listStatus}
+        listStatus={listStatus === '正在加载歌单…' && !showSidebarProgress ? '' : listStatus}
         ws={ws}
         isFmPlaying={Boolean(
           song?.provider === activeProvider &&
@@ -1419,20 +1430,21 @@ export function App({
               </>
             ) : (
               <>
-                <div className="section-label">
+                {!discoverHome && <div className="section-label">
                   <span>音乐库</span>
                   <span className="nr-library-count" role="status">
-                    {isListLoading ? (message?.startsWith('正在') ? message : '正在加载曲目…') : libraryCount}
+                    {showListProgress ? (message?.startsWith('正在') ? message : '正在加载曲目…')
+                      : isListLoading && !songs.length ? '' : libraryCount}
                   </span>
-                </div>
+                </div>}
 
-                {songs.length > 0 && message && !isListLoading && !['搜索歌曲，开始聆听', '歌单为空'].includes(message) && (
+                {songs.length > 0 && visibleMessage && !isListLoading && !['搜索歌曲，开始聆听', '歌单为空'].includes(message) && (
                   <InlineNotice tone={messageRole === 'alert' ? 'err' : 'ok'} role={messageRole}>
                     {message}
                   </InlineNotice>
                 )}
 
-                <div className="heading nr-library-heading">
+                <div className={discoverHome ? "heading nr-discover-heading" : "heading nr-library-heading"}>
                   <div className="nr-library-heading-title">
                     <h1 title={title}>{title}</h1>
                     {hasSongHeader && (
@@ -1464,7 +1476,7 @@ export function App({
                   <div className="nr-list-heading-actions">
                     {recommendLists === null && !isSearchLoading &&
                       (ws.trackOrigin !== 'search' || ws.searchType === 1) && batchToolbar}
-                    {isListLoading && !songs.length && !loadingCards && (
+                    {showListProgress && !songs.length && !loadingCards && (
                       <span className="nr-soft-btn nr-batch-start nr-loading-action" aria-hidden="true">
                         批量选择
                       </span>
@@ -1560,7 +1572,7 @@ export function App({
               )}
 
             {loadingCards ? (
-              <BrowseCardsSkeleton kind={loadingCards} />
+              showListProgress && <BrowseCardsSkeleton kind={loadingCards} />
             ) : recommendLists !== null ? (
               <div className="recommend-lists">
                 {recommendLists.map(l => (
@@ -1576,7 +1588,7 @@ export function App({
                     <span className="nr-rec-title">{l.name}</span>
                   </button>
                 ))}
-                {message && <p role="status">{message}</p>}
+                {visibleMessage && <p role="status">{visibleMessage}</p>}
               </div>
             ) : activeProvider === 'netease' &&
               ws.trackOrigin === 'search' &&
@@ -1615,14 +1627,14 @@ export function App({
                 onRemoveFromPlaylist={removeTrackFromCurrentPlaylist}
               />
             ) : isListLoading ? (
-              <TrackListSkeleton actionCount={skeletonActions} />
+              showListProgress && <TrackListSkeleton actionCount={skeletonActions} />
             ) : activeProvider === 'local' ? (
               <LocalEmptyState
                 foldersCount={localFolders.length}
                 hasQuery={Boolean(String(query || '').trim())}
                 query={query}
                 busy={localBusy}
-                message={message}
+                message={visibleMessage}
                 messageRole={messageRole}
                 onPickFolder={pickLocalFolder}
                 onScan={scanLocalLibrary}
@@ -1633,7 +1645,7 @@ export function App({
                 platformFlavor={platformFlavor}
                 noSearchResults={noSearchResults}
                 ws={ws}
-                message={message}
+                message={visibleMessage}
                 messageRole={messageRole}
                 activeProvider={activeProvider}
                 search={submitSearch}
@@ -1641,7 +1653,10 @@ export function App({
                 query={query}
                 setQuery={setQuery}
                 profile={profile}
-                lists={lists}
+                lists={ws.qqIssue && identityUnknown ? [] : lists}
+                resumeSong={discoverHome && restoredProgress && song?.provider === activeProvider ? song : null}
+                resumePosition={restoredProgress?.position}
+                onResume={togglePlayback}
                 openList={openList}
                 searchHistory={searchHistory[activeProvider]}
                 onClearHistory={() => clearProviderSearchHistory(activeProvider)}
@@ -1666,7 +1681,7 @@ export function App({
                   disabled={localBusy}
                   onClick={loadMoreLocalTracks}
                 >
-                  {localBusy ? '加载中…' : `加载更多本地曲目（已加载 ${songs.length} / ${localTotal}）`}
+                  {localBusy && showListProgress ? '加载中…' : `加载更多本地曲目（已加载 ${songs.length} / ${localTotal}）`}
                 </button>
               </div>
             )}

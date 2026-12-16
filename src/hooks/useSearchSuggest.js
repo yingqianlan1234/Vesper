@@ -86,7 +86,7 @@ export function useSearchSuggest({
         ? searchHistory.map(term => ({
             kind: 'history',
             text: term,
-            sub: '最近搜索',
+            sub: '',
             query: term,
           }))
         : [];
@@ -113,7 +113,9 @@ export function useSearchSuggest({
       return undefined;
     }
 
-    setLoading(true);
+    setLoading(false);
+    setItems([]);
+    setActiveIndex(-1);
     clearTimer();
     const debounceMs =
       typeof globalThis !== 'undefined' &&
@@ -123,6 +125,7 @@ export function useSearchSuggest({
 
     const timer = setTimeout(async () => {
       timerRef.current = null;
+      setLoading(true);
       try {
         const provider = await getProvider(providerId);
         if (typeof provider?.searchSuggest !== 'function') {
@@ -170,6 +173,10 @@ export function useSearchSuggest({
 
   const onCompositionStart = useCallback(() => {
     composingRef.current = true;
+    requestSeqRef.current.next();
+    setLoading(false);
+    setItems([]);
+    setActiveIndex(-1);
     clearTimer();
   }, []);
 

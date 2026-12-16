@@ -84,9 +84,9 @@ export function usePageTransitions(view, settingsSection) {
     const end = toStage ? expanded : collapsed;
     const distance = Number.parseFloat(collapsed.top) - Number.parseFloat(expanded.top);
     const travel = Math.abs(Number.parseFloat(end.top) - Number.parseFloat(start.top));
-    const stretchDuration = toStage ? 350 : 300;
+    const stretchDuration = toStage ? 290 : 250;
     const duration = inFlightShape && distance > 0
-      ? Math.max(100, stretchDuration * Math.min(1, travel / distance))
+      ? Math.max(150, stretchDuration * Math.min(1, travel / distance))
       : stretchDuration;
     const geometryTiming = { duration, easing: stretchEasing, fill: 'both' };
     const opacityTiming = { duration, fill: 'both' };

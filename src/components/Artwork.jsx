@@ -1,3 +1,4 @@
+import { useDelayedProgress } from '../hooks/useUiTiming.js';
 import React, { memo, useEffect, useState } from 'react';
 import { playlistCoverUrl, coverUrl } from '../cover.js';
 import {
@@ -116,6 +117,7 @@ export function InlineNotice({ tone = 'err', role, children }) {
 
 // 温润鹅卵石主播放键：保持 .play-toggle 与无障碍状态语义，彻底告别锋利方框。
 export const PlayButton = memo(function PlayButton({ playing, buffering, pending, onClick, disabled, size = 'md' }) {
+  const showBuffer = useDelayedProgress(buffering || pending);
   const state = playing || buffering ? 'pause' : 'play';
   return (
     <button
@@ -126,7 +128,7 @@ export const PlayButton = memo(function PlayButton({ playing, buffering, pending
       aria-disabled={disabled}
       aria-label={state === 'pause' ? '暂停' : '播放'}
       data-state={state}
-      data-buffering={buffering || pending ? 'true' : 'false'}
+      data-buffering={showBuffer ? 'true' : 'false'}
     >
       <svg className="nr-play-glyph" viewBox="0 0 24 24" aria-hidden="true" focusable="false">
         <path className="nr-play-triangle" d="M6 5.6c0-1.4 1.4-2.2 2.6-1.5l10.5 6.4q1.8 1.5 0 3L8.6 19.9C7.4 20.6 6 19.8 6 18.4Z" />

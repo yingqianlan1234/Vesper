@@ -399,11 +399,6 @@ export const SettingsPage = memo(function SettingsPage({
             <div className="nr-settings-panel" role="region" aria-label="常规与数据设置">
               <header className="nr-settings-head">
                 <h2>常规与数据</h2>
-                <p>
-                  {hasWindowPrefs
-                    ? '调整 Vesper 在这台电脑上的运行方式，或备份和恢复本机跨源歌单。'
-                    : '用 JSON 文件备份和恢复本机跨源歌单。'}
-                </p>
               </header>
 
               <div className="nr-settings-grid">
@@ -542,14 +537,13 @@ export const SettingsPage = memo(function SettingsPage({
             <div className="nr-settings-panel" role="region" aria-label="外观与主题设置">
               <header className="nr-settings-head">
                 <h2>外观与主题</h2>
-                <p>共 {THEME_PRESETS.length} 套主题。环境光跟随主题配色，强度独立保存。</p>
               </header>
 
               <div className="nr-settings-card">
                 <div className="nr-settings-choice-row">
                   <div className="nr-settings-card-head">
                     <h3>环境光强度</h3>
-                    <p>光晕随播放沿底栏流动。暂停、隐藏窗口或开启系统「减少动态效果」时停止流动。</p>
+                    <p>暂停、隐藏窗口或开启「减少动态效果」时静止。</p>
                   </div>
                   <div className="nr-seg-pills" role="group" aria-label="环境光强度">
                     {AMBIENT_LEVELS.map(level => {
@@ -635,7 +629,6 @@ export const SettingsPage = memo(function SettingsPage({
                   <div className="nr-shortcut-master">
                     <div className="nr-shortcut-master-copy">
                       <strong>起播 / 恢复播放柔和淡入（140ms）</strong>
-                      <small>切歌或恢复播放时，音量逐渐升高。</small>
                     </div>
                     <button
                       type="button"
@@ -650,7 +643,7 @@ export const SettingsPage = memo(function SettingsPage({
                   <div className="nr-shortcut-master">
                     <div className="nr-shortcut-master-copy">
                       <strong>点播歌曲时自动进入歌词舞台</strong>
-                      <small>曲库点播后自动进入歌词舞台，连播和快捷切歌时留在当前页面。</small>
+                      <small>仅曲库点播时进入，连播和快捷切歌不跳转。</small>
                     </div>
                     <button
                       type="button"
@@ -803,7 +796,7 @@ export const SettingsPage = memo(function SettingsPage({
             <div className="nr-settings-panel" role="region" aria-label="桌面歌词设置">
               <header className="nr-settings-head">
                 <h2>桌面歌词</h2>
-                <p>歌词置顶显示，鼠标悬停可控制播放和调整样式。</p>
+                <p>悬停可控制播放和调整样式。</p>
               </header>
 
               <div className="nr-settings-card">
@@ -970,7 +963,7 @@ export const SettingsPage = memo(function SettingsPage({
             <div className="nr-settings-panel" role="region" aria-label="全局快捷键设置">
               <header className="nr-settings-head">
                 <h2>全局快捷键</h2>
-                <p>窗口最小化或收起到托盘后，快捷键仍可控制播放和桌面歌词。</p>
+                <p>最小化或收起到托盘后仍可用。</p>
               </header>
 
               <div className="nr-settings-card">
@@ -1081,7 +1074,7 @@ export const SettingsPage = memo(function SettingsPage({
             <div className="nr-settings-panel" role="region" aria-label="应用更新与关于">
               <header className="nr-settings-head">
                 <h2>应用更新与关于</h2>
-                <p>支持正式版 / 预览版更新通道与双下载线路，安装包均经本地公钥签名校验。</p>
+                <p>安装包均在本机校验签名。</p>
               </header>
 
               <div className="nr-settings-card">
@@ -1295,7 +1288,7 @@ export const SettingsPage = memo(function SettingsPage({
             <div className="nr-settings-panel" role="region" aria-label="问题反馈与建议">
               <header className="nr-settings-head">
                 <h2>问题反馈与建议</h2>
-                <p>反馈将登记到 Vesper 问题清单，无需登录 GitHub。</p>
+                <p>反馈将登记到问题清单，无需登录 GitHub。</p>
               </header>
 
               <form className="nr-settings-card nr-feedback-form" onSubmit={handleFeedbackSubmit} noValidate>

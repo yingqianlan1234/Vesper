@@ -107,6 +107,8 @@ try {
   assert.ok(before > 0);
   slider().getBoundingClientRect = () => ({ left: 0, width: 134 });
   pointer('pointermove', 3);
+  await new Promise(done => setTimeout(done, 30));
+  assert.equal(tip(), null, '掠过进度条不闪歌词浮层');
   await wait(() => tip()?.textContent === '0:03', '前奏只显示时间');
   pointer('pointermove', 31);
   await wait(() => cue() === '副歌 <b>纯文本</b>', '精确命中歌词边界');

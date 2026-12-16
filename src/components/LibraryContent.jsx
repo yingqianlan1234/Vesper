@@ -1,3 +1,4 @@
+import { useDelayedProgress } from '../hooks/useUiTiming.js';
 import { ActionMenu } from './ActionMenu.jsx';
 import React, { memo, useMemo } from 'react';
 import { useVisibleLyricIndex } from '../hooks/useVisibleLyricIndex.js';
@@ -358,8 +359,8 @@ export const LocalEmptyState = memo(function LocalEmptyState({
         </h2>
         <p>
           {hasQuery
-            ? '试试更换歌名、歌手或专辑关键词，或切回「全部本地歌曲」。'
-            : '支持 MP3、FLAC、WAV、M4A、OGG 与同名 .lrc 歌词，全程离线播放，不上传任何本机路径。'}
+            ? '换个关键词，或切回「全部本地歌曲」。'
+            : '支持同名 .lrc 歌词，离线播放，不上传本机路径。'}
         </p>
 
         <div className="nr-local-formats" aria-label="支持格式">
@@ -418,6 +419,9 @@ export const EmptyState = memo(function EmptyState({
   setQuery,
   profile,
   lists,
+  resumeSong,
+  resumePosition,
+  onResume,
   openList,
   searchHistory,
   onClearHistory,
@@ -433,39 +437,26 @@ export const EmptyState = memo(function EmptyState({
   onSearchCompositionEnd,
 }) {
   const cards = Array.isArray(lists) ? lists : [];
-  const metaOf = l => {
-    const who = l.creator?.nickname || l.creator?.name || '';
-    const n = Number.isFinite(Number(l.trackCount)) ? Number(l.trackCount) : null;
-    return [who || '未知创建者', n == null ? '——' : `${n} 首`].join(' · ');
-  };
+  const listHint = ws.listsBusy || ws.accountBusy
+    ? ''
+    : ws.listStatus?.startsWith('歌单加载失败')
+      ? ws.listStatus
+      : profile
+        ? '暂无同步歌单。'
+        : activeProvider === 'netease'
+          ? '登录后同步网易云歌单。'
+          : platformFlavor.qqmusic === 'mock'
+            ? '进入模拟账号后浏览模拟歌单。'
+            : '登录后可查看 QQ 歌单。';
+  const emptyTitle = noSearchResults
+    ? `没有找到“${ws.searchQuery}”`
+    : ws.trackOrigin === 'recent'
+      ? '暂无本地播放记录'
+      : message === '歌单为空' ? message : '';
 
   return (
     <div className="empty nr-online-empty">
-      <div className="empty-intro">
-        <span className="nr-empty-kicker">
-          {activeProvider === 'netease' ? '网易云音乐工作区' : 'QQ 音乐工作区'}
-        </span>
-        <h2>
-          {noSearchResults
-            ? `没有找到“${ws.searchQuery}”`
-            : ws.trackOrigin === 'recent'
-              ? '暂无本地播放记录'
-              : message === '歌单为空'
-                ? '歌单为空'
-                : '找到想听的音乐'}
-        </h2>
-        <p>
-          {noSearchResults
-            ? '换个关键词，或切换浏览平台再搜。'
-            : ws.trackOrigin === 'recent'
-              ? '播放网易云歌曲后，这里会显示本机记录。'
-              : message === '歌单为空'
-                ? '可以选择其他歌单或搜索歌曲。'
-                : activeProvider === 'qqmusic'
-                  ? '搜索歌曲或歌手，浏览社区匿名结果。'
-                  : '搜索歌曲或歌手，选一首开始今晚的波段。'}
-        </p>
-
+      <div className="nr-discover-search">
         <SearchBox
           variant="empty"
           activeProvider={activeProvider}
@@ -487,7 +478,8 @@ export const EmptyState = memo(function EmptyState({
           hasHistory={Array.isArray(searchHistory) && searchHistory.length > 0}
         />
 
-        {message !== '搜索歌曲，开始聆听' && (
+        {emptyTitle && <h2>{emptyTitle}</h2>}
+        {message && message !== emptyTitle && message !== '搜索歌曲，开始聆听' && (
           <InlineNotice tone={messageRole === 'alert' ? 'err' : 'ok'} role={messageRole}>
             {message}
           </InlineNotice>
@@ -495,18 +487,22 @@ export const EmptyState = memo(function EmptyState({
       </div>
 
       <div className="empty-hint">
-        <div className="nr-hint-head">
-          <span>我的歌单</span>
-          <p>
-            {profile
-              ? (cards.length ? '点封面打开歌单。' : '同步后的歌单会显示在这里。')
-              : activeProvider === 'qqmusic'
-                ? platformFlavor.qqmusic === 'mock'
-                  ? '进入模拟账号后浏览模拟歌单。'
-                  : '登录后可查看 QQ 歌单。'
-                : '登录后可在上方同步你的网易云歌单。'}
-          </p>
-        </div>
+        {resumeSong && (
+          <button type="button" className="nr-resume" onClick={onResume}>
+            <SongArtwork song={resumeSong} size={100} className="nr-resume-cover" />
+            <span>
+              <b>{resumeSong.name}</b>
+              <small>{[artist(resumeSong), time(resumePosition)].filter(Boolean).join(' · ')}</small>
+            </span>
+            <Icon name="play" className="nr-icon is-sm" />
+            继续播放
+          </button>
+        )}
+        {(cards.length > 0 || listHint) && (
+          <div className="nr-hint-head">
+            {cards.length ? <h2>我的歌单</h2> : <p>{listHint}</p>}
+          </div>
+        )}
         {cards.length > 0 && (
           <div className="lw-card-grid">
             {cards.map(l => (
@@ -525,7 +521,7 @@ export const EmptyState = memo(function EmptyState({
                   </span>
                 </span>
                 <b className="lw-card-name">{l.name}</b>
-                <small className="lw-card-meta">{metaOf(l)}</small>
+                {l.trackCount != null && <small className="lw-card-meta">{l.trackCount} 首</small>}
               </button>
             ))}
           </div>
@@ -557,6 +553,7 @@ export const NowPanel = memo(function NowPanel({
   qqDiagnostic,
   toggleQqDiagnostic,
 }) {
+  const showLoading = useDelayedProgress(lyricStatus === 'loading' && (song?.id || true));
   const storeIndex = useVisibleLyricIndex(lyricIndexStore);
   const lwLyrics = useMemo(() => lyricalLines(lyrics), [lyrics]);
   const previewLines = (() => {
@@ -700,7 +697,7 @@ export const NowPanel = memo(function NowPanel({
         ) : (
           <p>
             {lyricStatus === 'loading'
-              ? '正在加载歌词…'
+              ? (showLoading ? '正在加载歌词…' : '')
               : lyricStatus === 'error'
                 ? '歌词加载失败'
                 : lyricStatus === 'idle'

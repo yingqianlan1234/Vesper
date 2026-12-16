@@ -94,7 +94,7 @@
   /* 动效节奏（事件驱动，无常驻重循环） */
   --dur-press: 110ms;
   --dur-ui: 190ms;
-  --dur-stage: 320ms;
+  --dur-stage: 290ms;
   --ease-out: cubic-bezier(0.22, 0.82, 0.32, 1);
 
   /* 层级 */

@@ -151,7 +151,11 @@ const buttonIncludes = text => [...document.querySelectorAll('button')].find(x =
 try {
   // 1. 登录后同步红心列表与自建歌单
   await wait(() => buttonIncludes('我的深夜电台'));
-  buttonIncludes('我的深夜电台').click();
+  assert(buttonIncludes('我的深夜电台').closest('.library-bar'));
+  const wall = document.querySelector('.nr-online-empty .lw-card-grid');
+  assert.equal(wall.querySelectorAll('button').length, 2);
+  assert.equal(document.querySelector('.nr-online-empty .empty-intro'), null);
+  wall.querySelector('[aria-label="打开歌单：我的深夜电台"]').click();
   await wait(() => document.querySelector('[aria-label="取消喜欢 自建歌一"]'));
   const openActions = async name => {
     const trigger = document.querySelector(`[aria-label="更多操作 · ${name}"]`);
@@ -160,12 +164,17 @@ try {
     await wait(() => trigger.getAttribute('aria-expanded') === 'true');
     assert.equal(document.activeElement.getAttribute('aria-label'), `收藏 ${name} 到歌单`);
   };
+  window.matchMedia = () => ({ matches: false });
   await openActions('自建歌一');
   assert(document.querySelector('[aria-label="从歌单移出 自建歌一 · 我的深夜电台"]'), '自建歌单应显示移出按钮');
 
   // 2. 点击底栏音质芯片切换到无损音质后播放歌曲，检验 level 与试听徽章
   document.dispatchEvent(new window.KeyboardEvent('keydown', {key:'Escape', bubbles:true}));
   await wait(() => document.activeElement.getAttribute('aria-label') === '更多操作 · 自建歌一');
+  assert.equal(document.activeElement.getAttribute('aria-expanded'), 'false');
+  assert(document.querySelector('.nr-action-menu:not([hidden])[inert]'), '菜单退出时立即禁止交互');
+  await wait(() => !document.querySelector('.nr-action-menu:not([hidden])'));
+  delete window.matchMedia;
   document.querySelector('[aria-label="播放选项"]').click();
   await wait(() => buttonByText('无损'));
   buttonByText('无损').click();

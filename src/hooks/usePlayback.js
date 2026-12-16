@@ -713,7 +713,7 @@ export function usePlayback({
         );
       }
       setRestoredProgress({ position: c.position, duration: (track.duration || 0) / 1000 });
-      update('netease', { queue: snapshot, message: '已恢复播放状态，点击播放继续' });
+      update('netease', { queue: snapshot });
     } catch {
       if (identity.current.netease.isCurrent(generation)) {
         update('netease', { storageStatus: '播放状态读取失败' });
@@ -771,7 +771,7 @@ export function usePlayback({
       songRef.current = track;
       setSong(track);
       setRestoredProgress({ position: state.position, duration: (track.duration || 0) / 1000 });
-      update('qqmusic', { queue, message: '已恢复播放状态，点击播放继续' });
+      update('qqmusic', { queue });
     } catch {
       if (identity.current.qqmusic.isCurrent(generation)) {
         update('qqmusic', { storageStatus: '播放状态读取失败' });

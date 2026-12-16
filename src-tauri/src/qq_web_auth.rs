@@ -829,8 +829,8 @@ pub async fn qq_web_login_open(
         WebviewUrl::External("about:blank".parse().unwrap()),
     )
     .title("登录 QQ 音乐")
-    .inner_size(440.0, 520.0)
-    .min_inner_size(400.0, 480.0)
+    .inner_size(420.0, 440.0)
+    .min_inner_size(400.0, 420.0)
     .center()
     .background_color(tauri::webview::Color(8, 10, 15, 255))
     .initialization_script(script)

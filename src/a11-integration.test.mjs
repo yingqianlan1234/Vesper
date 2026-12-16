@@ -7,6 +7,9 @@ const wait=async(f)=>{for(let i=0;i<400;i++){if(f())return;await new Promise(r=>
 try{const built=await build({configFile:false,logLevel:'error',plugins:[react()],build:{outDir:temp,emptyOutDir:false,rollupOptions:{input:resolve('src/main.jsx')}}});await import(pathToFileURL(join(temp,built.output.find(x=>x.type==='chunk'&&x.isEntry).fileName)));await wait(()=>button('合成歌单'));const cover=button('合成歌单').querySelector('img');assert.equal(cover.src,'https://p1.music.126.net/synthetic.jpg');cover.dispatchEvent(new Event('error'));await wait(()=>button('合成歌单').querySelector('.lw-cover-fallback'));let releaseOpen;
 playlistHold=new Promise(resolve=>{releaseOpen=resolve;});
 button('合成歌单').click();
+await new Promise(r=>timer(r,35));
+assert.equal(document.querySelector('.nr-skeleton-table'),null,'短请求不插入骨架');
+assert(!document.querySelector('.nr-library-count')?.textContent.includes('正在加载'),'短请求不播报进度');
 await wait(()=>document.querySelector('.nr-skeleton-table .table-head'));
 assert.equal(document.querySelectorAll('.nr-skeleton-track').length,7);
 assert.equal(document.querySelector('.nr-skeleton-table button'),null,'占位不能进入键盘焦点');

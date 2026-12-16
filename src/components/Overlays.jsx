@@ -1,3 +1,4 @@
+import { usePanelPresence } from '../hooks/useUiTiming.js';
 import { isStop } from '../queue-plans.js';
 import React, { memo, useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import {
@@ -656,9 +657,10 @@ export const QueueDrawer = memo(function QueueDrawer({
 });
 
 export const QqAuthDialog = memo(function QqAuthDialog({ open, busy, message, onComplete, onCancel }) {
-  if (!open) return null;
+  const present = usePanelPresence(open);
+  if (!present) return null;
   return (
-    <div className="overlay">
+    <div className="overlay nr-auth-overlay" inert={!open}>
       <div
         className="dialog qq-auth-dialog"
         role="dialog"
@@ -666,7 +668,7 @@ export const QqAuthDialog = memo(function QqAuthDialog({ open, busy, message, on
         aria-labelledby="qq-auth-heading"
       >
         <h2 id="qq-auth-heading">登录 QQ 音乐</h2>
-        <p>用手机 QQ 扫码，也可在登录窗口切换到微信。确认后窗口会自动关闭。</p>
+        <p>用手机 QQ 或微信扫码，确认后窗口自动关闭。</p>
         <div className="nr-dialog-actions">
           <button type="button" className="nr-primary-btn" disabled={busy} onClick={onComplete}>
             检查登录状态

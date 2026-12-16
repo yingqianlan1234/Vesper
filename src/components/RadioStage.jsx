@@ -1,3 +1,4 @@
+import { useDelayedProgress } from '../hooks/useUiTiming.js';
 import React, { memo, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { artist, album } from '../utils/format.js';
 import { SongArtwork, SourceTag } from './Artwork.jsx';
@@ -5,7 +6,7 @@ import { Icon } from './Icons.jsx';
 import { useStageMotion } from '../hooks/useStageMotion.js';
 
 const DECK_EASING = 'cubic-bezier(.24, .78, .28, 1)';
-const DECK_DURATION = 340;
+const DECK_DURATION = 280;
 const DECK_SLOTS = Object.freeze({
   prev2: { y: 20, rot: -5, opacity: 0.36, z: 2 },
   prev1: { y: 10, rot: -2.5, opacity: 0.68, z: 3 },
@@ -42,6 +43,7 @@ export const RadioStage = memo(function RadioStage({
   onMoments,
   onTrashFm,
 }) {
+  const preparingFm = useDelayedProgress(!song && !fmError && waitingFmProvider);
   const motion = useStageMotion() && !exiting && !entering;
   const tracks = playingQueue?.tracks || [];
   const curIdx = playingQueue && song ? playingQueue.index : -1;
@@ -405,9 +407,7 @@ export const RadioStage = memo(function RadioStage({
                 <p title={song ? [artist(song), albumName].filter(Boolean).join(' · ') : undefined}>
                   {song
                     ? [artist(song), albumName].filter(Boolean).join(' · ')
-                    : waitingFmProvider
-                      ? fmError ? '' : '正在准备私人 FM…'
-                      : '选择一首歌，拨通今晚的电台'}
+                    : preparingFm ? '正在准备私人 FM…' : ''}
                 </p>
                 {song && (
                   <div className="nr-stage-actions">

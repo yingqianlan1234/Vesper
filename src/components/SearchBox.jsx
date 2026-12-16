@@ -1,3 +1,4 @@
+import { useDelayedProgress, usePanelPresence } from '../hooks/useUiTiming.js';
 import React, { memo, useId } from 'react';
 import { Icon } from './Icons.jsx';
 import { splitHighlightParts } from '../search-suggest.js';
@@ -47,7 +48,9 @@ export const SearchBox = memo(function SearchBox({
   const formClass = variant === 'empty' ? 'empty-search' : 'nr-top-search';
   const trimmed = String(query || '').trim();
   const showingHistory = isFocused && !trimmed && suggestItems.length > 0;
-  const showPanel = isFocused && (suggestItems.length > 0 || suggestLoading);
+  const showLoading = useDelayedProgress(isFocused && suggestLoading && !suggestItems.length && trimmed);
+  const showPanel = isFocused && (suggestItems.length > 0 || showLoading);
+  const present = usePanelPresence(showPanel);
 
   const handleKeyDown = e => {
     if (e.key === 'Escape') {
@@ -134,8 +137,8 @@ export const SearchBox = memo(function SearchBox({
         </button>
       </form>
 
-      {showPanel && (
-        <div
+      {present && (
+        <div inert={!showPanel}
           id={listId}
           className="nr-suggest-panel"
           role="listbox"
@@ -197,9 +200,9 @@ export const SearchBox = memo(function SearchBox({
             );
           })}
 
-          {suggestLoading && !suggestItems.length && (
+          {showLoading && (
             <div className="nr-suggest-empty" role="status">
-              正在寻找联想词…
+              搜索中…
             </div>
           )}
         </div>

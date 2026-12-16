@@ -1627,36 +1627,41 @@ html[data-ambient='off'] .nr-ambient-layer *,
   }
 }
 
-.nr-row-actions {
+.nr-row-actions,
+.nr-queue-actions {
   display: inline-flex;
+  justify-content: flex-end;
   align-items: center;
   gap: 4px;
   flex-shrink: 0;
 }
 
 .nr-row-act {
-  width: 28px;
-  height: 28px;
+  flex: none;
+  width: 36px;
+  height: 36px;
+  padding: 0;
   border-radius: 50%;
   border: none;
   background: transparent;
   color: var(--nr-muted);
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  opacity: 0.72;
-  transition: opacity var(--dur-press), background var(--dur-press), color var(--dur-press), transform var(--dur-press);
+  display: inline-grid;
+  place-items: center;
+  transition: background-color var(--dur-press), color var(--dur-press), transform var(--dur-press);
 }
 
-.nr-song-row-wrap:hover .nr-row-act,
-.nr-song-row-wrap:focus-within .nr-row-act,
-.nr-row-act.is-liked {
-  opacity: 1;
+.nr-row-act.nr-action-trigger {
+  background: var(--nr-surface-pill);
 }
 
-.nr-row-act:hover:not(:disabled) {
-  background: var(--nr-veil-3);
+.nr-row-act:is(:hover, :focus-visible, [aria-expanded='true']):not(:disabled) {
+  background: var(--nr-surface-active);
   color: var(--nr-ink);
+}
+
+.nr-row-act:focus-visible {
+  outline-color: var(--nr-ink);
+  outline-offset: 1px;
 }
 
 .nr-row-act:active:not(:disabled) {
@@ -1677,7 +1682,7 @@ html[data-ambient='off'] .nr-ambient-layer *,
   animation: none;
 }
 
-.nr-heart-btn.is-liked:hover:not(:disabled) {
+.nr-heart-btn.is-liked:is(:hover, :focus-visible):not(:disabled) {
   color: color-mix(in srgb, var(--nr-danger) 82%, var(--nr-ink));
 }
 
@@ -1871,8 +1876,10 @@ html[data-ambient='off'] .nr-ambient-layer *,
 
 .nr-col-dur {
   font-family: var(--font-mono);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
   font-size: 12px;
-  color: var(--nr-faint);
+  color: var(--nr-muted);
   text-align: right;
 }
 
@@ -3959,51 +3966,14 @@ html[data-ambient='off'] .nr-ambient-layer *,
   text-overflow: ellipsis;
 }
 
-.nr-queue-actions {
-  display: inline-flex;
-  align-items: center;
-  gap: 4px;
-  flex-shrink: 0;
-}
-
-.nr-play-next-btn {
-  width: 28px;
-  height: 28px;
-  border-radius: 50%;
-  border: none;
-  background: transparent;
-  color: var(--nr-muted);
-  opacity: 0.48;
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  padding: 0;
-  transition: opacity var(--dur-ui), background var(--dur-ui), color var(--dur-ui), transform var(--dur-press);
-}
-
-.queue-item:hover .nr-play-next-btn,
-.nr-play-next-btn:focus-visible {
-  opacity: 1;
-}
-
-.nr-play-next-btn:hover:not(:disabled),
-.nr-play-next-btn:focus-visible:not(:disabled) {
-  background: var(--nr-accent-soft);
-  color: var(--nr-accent);
-}
-
-.nr-play-next-btn:active:not(:disabled) {
-  transform: scale(0.9);
-}
-
 @media (hover: none) {
-  .nr-play-next-btn,
   .nr-queue-grip {
     opacity: 0.9;
   }
 }
 
 .nr-remove-btn {
+  min-height: 36px;
   border: none;
   background: var(--nr-surface-pill);
   color: var(--nr-muted);
@@ -5569,7 +5539,7 @@ html[data-ambient='off'] .nr-ambient-layer *,
   }
 
   .table {
-    --nr-columns: 56px minmax(0, 1fr) 56px;
+    --nr-columns: 36px minmax(0, 1fr) 52px;
     --nr-col-gap: 8px;
     --nr-row-inset: 12px;
   }
@@ -6148,10 +6118,6 @@ html[data-hidden='true'] *::after {
 .nr-action-trigger[aria-expanded='true'], .account-name:hover { background: var(--nr-surface-hover); opacity: 1; }
 .account-name { border: 1px solid var(--nr-border); }
 .account-name::after { content: ' ▾'; }
-.nr-row-act.nr-action-trigger { font-size: 12px; letter-spacing: 1px; color: var(--nr-ink); }
-@media (hover: none) {
-  .nr-row-actions .nr-row-act { opacity: 1; }
-}
 .nr-search-scope { font-size: 12px; color: var(--nr-muted); white-space: nowrap; }
 .nr-personal { display: flex; gap: 6px; }
 .nr-personal .nr-soft-btn { flex: 1; gap: 4px; padding: 0 5px; font-size: 12px; white-space: nowrap; }
@@ -6243,7 +6209,7 @@ html[data-hidden='true'] *::after {
   .nr-login-notice, .nr-batch-toolbar, .nr-mini-popover .nr-more-reload {
     animation: nr-library-ready 180ms var(--ease-out);
   }
-  .nr-song-row-wrap .nr-row-act, .nr-action-trigger, .nr-settings-tab {
+  .nr-row-act, .nr-action-trigger, .nr-settings-tab {
     transition: opacity 160ms ease-out, background-color 170ms ease-out,
       color 170ms ease-out, border-color 170ms ease-out, transform 160ms var(--ease-out);
   }

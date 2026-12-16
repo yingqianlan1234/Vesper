@@ -324,8 +324,8 @@ pub fn qq_playback_diagnostic(
 }
 
 // Only known QQ page origins are eligible for top-level navigation; subresources remain browser-managed.
-// Keep the QQ Connect authorization step after ptlogin. A bare login_jump
-// expects an embedding OAuth page and cannot complete a standalone login.
+// Let QQ Connect create its own login frame and handle the result. Starting a
+// standalone ptlogin first opens a new authorization flow after the scan.
 fn login_pages() -> (tauri::Url, tauri::Url) {
     let state: String = rand::thread_rng()
         .sample_iter(&Alphanumeric)
@@ -346,15 +346,6 @@ fn login_pages() -> (tauri::Url, tauri::Url) {
         .append_pair("response_type", "code")
         .append_pair("redirect_uri", callback("1").as_str())
         .append_pair("state", &state);
-    let mut qq = tauri::Url::parse("https://xui.ptlogin2.qq.com/cgi-bin/xlogin").unwrap();
-    qq.query_pairs_mut()
-        .append_pair("appid", "716027609")
-        .append_pair("daid", "383")
-        .append_pair("pt_3rd_aid", "100497308")
-        .append_pair("style", "33")
-        .append_pair("pt_no_auth", "1")
-        .append_pair("target", "self")
-        .append_pair("s_url", connect.as_str());
     let mut wx = tauri::Url::parse("https://open.weixin.qq.com/connect/qrconnect").unwrap();
     wx.query_pairs_mut()
         .append_pair("appid", "wx48db31d50e334801")
@@ -363,7 +354,7 @@ fn login_pages() -> (tauri::Url, tauri::Url) {
         .append_pair("redirect_uri", callback("2").as_str())
         .append_pair("state", &state);
     wx.set_fragment(Some("wechat_redirect"));
-    (qq, wx)
+    (connect, wx)
 }
 
 fn allowed_navigation(url: &tauri::Url) -> bool {
@@ -817,7 +808,7 @@ pub async fn qq_web_login_open(
     };
     let (qq, wx) = login_pages();
     let script = format!(
-        "({})({}, {})",
+        "({})(...(window === window.top ? [{}, {}] : []))",
         include_str!("qq_login_window.js"),
         json!(qq.as_str()),
         json!(wx.as_str())
@@ -833,7 +824,8 @@ pub async fn qq_web_login_open(
     .min_inner_size(400.0, 420.0)
     .center()
     .background_color(tauri::webview::Color(8, 10, 15, 255))
-    .initialization_script(script)
+    // Connect can embed ptlogin. Only the top document gets the switch URLs.
+    .initialization_script_for_all_frames(script)
     .visible(false)
     .incognito(true)
     .on_navigation(|url| {
@@ -2294,11 +2286,15 @@ mod tests {
             let value = url.query_pairs().find(|(k, _)| k == key).unwrap().1;
             tauri::Url::parse(&value).unwrap()
         };
-        assert_eq!(qq.host_str(), Some("xui.ptlogin2.qq.com"));
+        assert_eq!(qq.host_str(), Some("graph.qq.com"));
+        assert_eq!(qq.path(), "/oauth2.0/authorize");
+        assert!(qq
+            .query_pairs()
+            .any(|(k, v)| k == "client_id" && v == "100497308"));
+        assert!(!qq.query_pairs().any(|(k, _)| k == "s_url"));
         assert_eq!(wx.host_str(), Some("open.weixin.qq.com"));
-        let connect = nested(&qq, "s_url");
-        assert!(allowed_navigation(&qq) && allowed_navigation(&connect) && allowed_navigation(&wx));
-        for (page, mode) in [(connect, "1"), (wx, "2")] {
+        assert!(allowed_navigation(&qq) && allowed_navigation(&wx));
+        for (page, mode) in [(qq, "1"), (wx, "2")] {
             let callback = nested(&page, "redirect_uri");
             assert!(allowed_navigation(&callback));
             assert_eq!(callback.path(), "/portal/wx_redirect.html");

@@ -159,6 +159,7 @@ try {
   assert.equal(document.querySelector('.queue-overlay'), drawer, '旧退出计时不得卸载已重新打开的抽屉');
   control('移除 网易曲 3').click();
   await wait(() => !queueTrack('网易曲 3'), '删除旧曲');
+  assert(control('将 网易曲 4 设为下一首播放').matches('.nr-queue-actions .nr-row-act'));
   control('将 网易曲 4 设为下一首播放').click();
   await wait(() => queueNames()[1] === '网易曲 4', '插播重排');
   queueTrack('网易曲 4').dispatchEvent(new window.MouseEvent('dblclick', { bubbles: true }));

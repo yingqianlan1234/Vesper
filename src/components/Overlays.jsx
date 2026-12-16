@@ -537,20 +537,20 @@ export const QueueDrawer = memo(function QueueDrawer({
                               : '按顺序播到这里收台（替代睡眠定时）'}
                             onClick={() => stopAfter(activeQueue, index)}
                           >
-                            <Icon name="moon" className="nr-icon is-xs" />
+                            <Icon name="moon" />
                           </button>
                         )}
                         {playNextTarget >= 0 && (
                           <button
                             type="button"
-                            className="nr-play-next-btn"
+                            className="nr-row-act nr-play-next-btn"
                             disabled={pendingPlay}
                             aria-disabled={pendingPlay}
                             aria-label={`将 ${track.name} 设为下一首播放`}
                             title="下一首播放"
                             onClick={() => reorderAction(index, playNextTarget)}
                           >
-                            <Icon name="playNext" className="nr-icon is-xs" />
+                            <Icon name="playNext" />
                           </button>
                         )}
                         <button

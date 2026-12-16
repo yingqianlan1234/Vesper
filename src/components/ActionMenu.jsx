@@ -1,9 +1,10 @@
 import { usePanelPresence } from '../hooks/useUiTiming.js';
+import { Icon } from './Icons.jsx';
 import React, { useId, useLayoutEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 
 // Render above scrolling lists without widening a row or clipping its last item.
-export function ActionMenu({ label, className, trigger = '•••', children, disabled, keepMounted }) {
+export function ActionMenu({ label, className, trigger = <Icon name="moreVertical" />, children, disabled, keepMounted }) {
   const [open, setOpen] = useState(false);
   const present = usePanelPresence(open);
   const panelId = useId();

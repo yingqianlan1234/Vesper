@@ -242,7 +242,7 @@ export const SongList = memo(function SongList({
                     disabled={likeBusy}
                     onClick={() => onToggleLike(s)}
                   >
-                    <Icon name={isLiked ? 'heartFill' : 'heart'} className="nr-icon is-xs" />
+                    <Icon name={isLiked ? 'heartFill' : 'heart'} />
                   </button>
                 )}
                 {insert || remove ? (
@@ -265,7 +265,7 @@ export const SongList = memo(function SongList({
                     title="收藏到歌单"
                     onClick={() => onOpenPlaylistPicker(s)}
                   >
-                    <Icon name="plus" className="nr-icon is-xs" />
+                    <Icon name="plus" />
                   </button>
                 )}
               </div>

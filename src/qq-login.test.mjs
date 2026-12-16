@@ -10,11 +10,42 @@ import assert from 'node:assert/strict';
 const script = await readFile(new URL('../src-tauri/src/qq_login_window.js', import.meta.url), 'utf8');
 const qq = 'https://xui.ptlogin2.qq.com/cgi-bin/xlogin?style=33';
 const wx = 'https://open.weixin.qq.com/connect/qrconnect#wechat_redirect';
-for (const [url, target, label] of [[qq, wx, '切换到微信'], [wx, qq, '切换到 QQ'], ['https://y.qq.com/portal/wx_redirect.html', null]]) {
+const connect = 'https://graph.qq.com/oauth2.0/authorize';
+const native = await readFile(new URL('../src-tauri/src/qq_web_auth.rs', import.meta.url), 'utf8');
+assert.match(native, /initialization_script_for_all_frames\(script\)/);
+assert.doesNotMatch(native.slice(native.indexOf('fn login_pages'), native.indexOf('fn allowed_navigation')), /pt_no_auth|xui\.ptlogin2|s_url/);
+assert.doesNotMatch(script, /location\.(reload|replace|assign)|window\.open|document\.cookie|__TAURI__/);
+for (const url of [connect, 'https://graph.qq.com/oauth2.0/show', 'https://ssl.ptlogin2.graph.qq.com/check_sig',
+  'https://y.qq.com/portal/wx_redirect.html', 'https://y.qq.com/n/ryqq_v2/profile', connect]) {
+  const page = new JSDOM('<button>官方确认</button>', { url, runScripts: 'outside-only' });
+  const { window } = page;
+  const { document } = window;
+  await new Promise(resolve => window.addEventListener('load', resolve));
+  for (let i = 0; i < 2; i++) window.eval('(' + script + ')')(connect, wx);
+  assert.equal(document.querySelectorAll('#vesper-login-host').length, 1);
+  assert.equal(document.querySelector('button').disabled, false);
+  if (url.startsWith('https://graph.qq.com')) {
+    assert.equal(document.querySelectorAll('#vesper-login a').length, 1);
+    const frame = document.createElement('iframe');
+    document.body.append(frame);
+    const signal = (origin, data, source = frame.contentWindow) =>
+      window.dispatchEvent(new window.MessageEvent('message', { origin, source, data }));
+    const origin = new URL(qq).origin;
+    signal('https://example.org', 'vesper-card-open');
+    signal(origin, 'vesper-card-open', window);
+    assert(!frame.hasAttribute('data-vesper-card'));
+    signal(origin, 'vesper-card-open');
+    assert(frame.hasAttribute('data-vesper-card'));
+    signal(origin, 'vesper-card-close');
+    assert(!frame.hasAttribute('data-vesper-card'));
+  } else if (!url.includes('profile')) assert.match(document.body.textContent, /正在确认/);
+  window.close();
+}
+for (const [url, target, label] of [[qq, wx, '切换到微信'], [wx, connect, '切换到 QQ'], ['https://y.qq.com/portal/wx_redirect.html', null]]) {
   const page = new JSDOM('<div id="official">官方登录</div>', { url, runScripts: 'outside-only' });
   const { document } = page.window;
   const original = document.querySelector('#official');
-  page.window.eval('(' + script + ')')(qq, wx);
+  page.window.eval('(' + script + ')')(connect, wx);
   await new Promise(resolve => document.addEventListener('DOMContentLoaded', resolve));
   const link = document.querySelector('#vesper-login a');
   if (target) {
@@ -26,10 +57,17 @@ for (const [url, target, label] of [[qq, wx, '切换到微信'], [wx, qq, '切�
   page.window.close();
 }
 // JSDOM has no layout, modal top layer or canvas renderer.
-for (const url of [qq, wx]) {
+for (const [url, embedded] of [[qq, false], [wx, false], [qq, true]]) {
   const page = new JSDOM('<div>密码登录 意见反馈</div>', { url, runScripts: 'outside-only' });
   const { window } = page;
   const { document } = window;
+  const signals = [];
+  if (embedded) {
+    const parent = { postMessage: (...args) => signals.push(args) };
+    page.reconfigure({ windowTop: parent });
+    window.parent = parent;
+    window.sessionStorage.setItem('vesper-scan', '1');
+  }
   let dialog, drawn;
   window.HTMLDialogElement.prototype.showModal = function () {
     dialog = this;
@@ -39,7 +77,7 @@ for (const url of [qq, wx]) {
   window.HTMLCanvasElement.prototype.getContext = () => ({ drawImage(img) { drawn = img; } });
   const computed = window.getComputedStyle;
   window.getComputedStyle = el => el === dialog ? { display: 'grid' } : computed(el);
-  window.eval('(' + script + ')')(qq, wx);
+  window.eval('(' + script + ')')(connect, wx);
   await new Promise(resolve => document.addEventListener('DOMContentLoaded', resolve));
   assert.equal(dialog, undefined);
   const img = document.createElement('img');
@@ -51,20 +89,52 @@ for (const url of [qq, wx]) {
   await Promise.resolve();
   assert.equal(drawn, img);
   assert.equal(dialog.open, true);
-  assert.equal(dialog.querySelector('a').href, url === qq ? wx : qq);
+  if (embedded) {
+    assert.equal(dialog.querySelector('a'), null);
+    assert.deepEqual(signals, [['vesper-card-open', 'https://graph.qq.com']]);
+  } else assert.equal(dialog.querySelector('a').href, url === qq ? wx : connect);
   assert.equal(document.images.length, 1);
-  assert.equal(dialog.querySelector('p').textContent, url === qq ? '用手机 QQ 扫一扫' : '用微信扫一扫');
+  assert.equal(dialog.querySelector('p').textContent, embedded ? '请扫码继续 QQ 音乐授权' : url === qq ? '用手机 QQ 扫一扫' : '用微信扫一扫');
   assert.match(dialog.getRootNode().querySelector('style').textContent, /prefers-reduced-motion:no-preference[^]*card-in 200ms/);
   const status = document.createElement('div');
-  status.id = url === qq ? 'qr_invalid' : 'wx_after_scan';
+  status.id = url === qq ? 'qrlogin_step2' : 'wx_after_scan';
   status.getBoundingClientRect = img.getBoundingClientRect;
+  document.body.append(status);
+  await Promise.resolve();
+  const canvas = dialog.querySelector('canvas');
+  assert(dialog.open && canvas.hidden);
+  assert.match(dialog.querySelector('p').textContent, /已扫码/);
+  img.remove();
+  status.remove();
+  await Promise.resolve();
+  assert(dialog.open && canvas.hidden);
+  document.body.append(img);
+  await Promise.resolve();
+  assert(dialog.open && canvas.hidden);
+  assert.match(dialog.querySelector('p').textContent, /正在确认/);
+  img.dispatchEvent(new window.Event('load'));
+  assert(dialog.open && !canvas.hidden);
+  assert.match(dialog.querySelector('p').textContent, /继续/);
+  status.id = url === qq ? 'qr_invalid' : 'wx_after_timeout';
   document.body.append(status);
   await Promise.resolve();
   assert.equal(dialog.open, false);
   status.remove();
   await Promise.resolve();
   assert.equal(dialog.open, true);
-  dialog.querySelector('button').click();
+  if (embedded) {
+    const verification = document.createElement('iframe');
+    verification.getBoundingClientRect = img.getBoundingClientRect;
+    document.body.append(verification);
+    await Promise.resolve();
+    assert.equal(dialog.open, false);
+    assert.deepEqual(signals.at(-1), ['vesper-card-close', 'https://graph.qq.com']);
+    verification.remove();
+    await Promise.resolve();
+    assert(dialog.open);
+    dialog.dispatchEvent(new window.Event('cancel'));
+  } else dialog.querySelector('button').click();
+  window.eval('(' + script + ')')(connect, wx);
   img.dispatchEvent(new window.Event('load'));
   assert.equal(dialog.open, false);
   assert(img.isConnected);

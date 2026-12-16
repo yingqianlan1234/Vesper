@@ -160,7 +160,18 @@ try {
   const openActions = async name => {
     const trigger = document.querySelector(`[aria-label="更多操作 · ${name}"]`);
     assert.equal(trigger.closest('.nr-row-actions').querySelectorAll('button').length, 2);
-    trigger.click();
+    assert.equal(trigger.tabIndex, 0);
+    assert.equal(trigger.textContent.trim(), '');
+    const dots = trigger.querySelectorAll('svg[aria-hidden="true"] circle');
+    assert.deepEqual([...dots].map(dot => [dot.getAttribute('cx'), dot.getAttribute('cy')]),
+      [['12', '5'], ['12', '12'], ['12', '19']]);
+    if (name === '自建歌一') {
+      const heart = trigger.previousElementSibling;
+      assert.equal(heart.getAttribute('aria-pressed'), 'true');
+      assert(heart.querySelector('svg path[fill="currentColor"]'));
+      trigger.focus();
+      trigger.dispatchEvent(new window.KeyboardEvent('keydown', {key:'ArrowDown', bubbles:true}));
+    } else trigger.click();
     await wait(() => trigger.getAttribute('aria-expanded') === 'true');
     assert.equal(document.activeElement.getAttribute('aria-label'), `收藏 ${name} 到歌单`);
   };

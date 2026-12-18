@@ -1,23 +1,23 @@
 {
   "version": "v1.6.9-pre.1",
   "notes": "# Vesper 1.6.9-pre.1（预发布版）\n\n预发布版：新增悬浮歌词状态记忆——开关、锁定与位置都会记住，重启自动恢复。\n\n## 请帮忙验证\n\n- 重启应用后，悬浮歌词是否自动打开（上次开着的话）\n- 锁定状态是否与上次一致（上次锁定的，重启后直接是锁定态）\n- 歌词窗口位置是否恢复到上次的位置",
-  "pub_date": "2026-12-18T16:18:43Z",
+  "pub_date": "2026-12-18T17:06:16Z",
   "platforms": {
     "windows-x86_64": {
       "url": "https://github.com/yingqianlan1234/Vesper/releases/download/v1.6.9-pre.1/Vesper_1.6.9-pre.1_x64-setup.exe",
-      "signature": "dW50cnVzdGVkIGNvbW1lbnQ6IHNpZ25hdHVyZSBmcm9tIHRhdXJpIHNlY3JldCBrZXkKUlVTeFhqc3hUVGlIRWFHTkM1UHJaZFcwTVd6dk5XMVE3V3ZFVzBFZjV3QzQ2aytsR2ZydTdVMldJQnNHQldVbFAzMnpmVzFRN1R1ZWJzUmt5M3hJMFJSbkFQNGxZL1U5VkFFPQp0cnVzdGVkIGNvbW1lbnQ6IHRpbWVzdGFtcDoxNzk3NjEwMzcxCWZpbGU6VmVzcGVyXzEuNi45LXByZS4xX3g2NC1zZXR1cC5leGUJdmVyc2lvbjoxLjYuOS1wcmUuMQpKYldpQnd2Mm9ZZTR2ZFlPUnY1N29Gd2xiQUx4S0J3eUg5WDJ1MmdVOG02dExHSUNpTHVNU0JTSW9taFpGYktPOXFlQkcrWjkwbElqNlp1MXpOYXVBdz09Cg=="
+      "signature": "dW50cnVzdGVkIGNvbW1lbnQ6IHNpZ25hdHVyZSBmcm9tIHRhdXJpIHNlY3JldCBrZXkKUlVTeFhqc3hUVGlIRVlrcjJvTlA5V3NHcDhKWmoxK1BIcTdzTXdVZTVRQWNaS2JyRjkrazFib3JSSHg5UWxoc1c4cnJQLy9oamZjODNlSnZCTEcxeE11UG1nS1lubk54dVFnPQp0cnVzdGVkIGNvbW1lbnQ6IHRpbWVzdGFtcDoxNzk3NjEzNTYxCWZpbGU6VmVzcGVyXzEuNi45LXByZS4xX3g2NC1zZXR1cC5leGUJdmVyc2lvbjoxLjYuOS1wcmUuMQpLRjdaYk1ncmRQNlFVd3I1N3V5SUl6eDNSc2hOdGVlbFpveUtHTEMxOVJobDcxbFBwOGVwKzN5cFoxYnN0c081SHU2YXB1bWxJQ0s2OE5GY1A0UEpBQT09Cg=="
     },
     "windows-x86_64-nsis": {
       "url": "https://github.com/yingqianlan1234/Vesper/releases/download/v1.6.9-pre.1/Vesper_1.6.9-pre.1_x64-setup.exe",
-      "signature": "dW50cnVzdGVkIGNvbW1lbnQ6IHNpZ25hdHVyZSBmcm9tIHRhdXJpIHNlY3JldCBrZXkKUlVTeFhqc3hUVGlIRWFHTkM1UHJaZFcwTVd6dk5XMVE3V3ZFVzBFZjV3QzQ2aytsR2ZydTdVMldJQnNHQldVbFAzMnpmVzFRN1R1ZWJzUmt5M3hJMFJSbkFQNGxZL1U5VkFFPQp0cnVzdGVkIGNvbW1lbnQ6IHRpbWVzdGFtcDoxNzk3NjEwMzcxCWZpbGU6VmVzcGVyXzEuNi45LXByZS4xX3g2NC1zZXR1cC5leGUJdmVyc2lvbjoxLjYuOS1wcmUuMQpKYldpQnd2Mm9ZZTR2ZFlPUnY1N29Gd2xiQUx4S0J3eUg5WDJ1MmdVOG02dExHSUNpTHVNU0JTSW9taFpGYktPOXFlQkcrWjkwbElqNlp1MXpOYXVBdz09Cg=="
+      "signature": "dW50cnVzdGVkIGNvbW1lbnQ6IHNpZ25hdHVyZSBmcm9tIHRhdXJpIHNlY3JldCBrZXkKUlVTeFhqc3hUVGlIRVlrcjJvTlA5V3NHcDhKWmoxK1BIcTdzTXdVZTVRQWNaS2JyRjkrazFib3JSSHg5UWxoc1c4cnJQLy9oamZjODNlSnZCTEcxeE11UG1nS1lubk54dVFnPQp0cnVzdGVkIGNvbW1lbnQ6IHRpbWVzdGFtcDoxNzk3NjEzNTYxCWZpbGU6VmVzcGVyXzEuNi45LXByZS4xX3g2NC1zZXR1cC5leGUJdmVyc2lvbjoxLjYuOS1wcmUuMQpLRjdaYk1ncmRQNlFVd3I1N3V5SUl6eDNSc2hOdGVlbFpveUtHTEMxOVJobDcxbFBwOGVwKzN5cFoxYnN0c081SHU2YXB1bWxJQ0s2OE5GY1A0UEpBQT09Cg=="
     },
     "darwin-aarch64": {
       "url": "https://github.com/yingqianlan1234/Vesper/releases/download/v1.6.9-pre.1/Vesper.app.tar.gz",
-      "signature": "dW50cnVzdGVkIGNvbW1lbnQ6IHNpZ25hdHVyZSBmcm9tIHRhdXJpIHNlY3JldCBrZXkKUlVTeFhqc3hUVGlIRWNldHUyTnNYUGV3NmZPRVpJN1JCMHpPSS9pWFRGdTdmS0w4TDdsbytweDR2R01SRkltTFBMSjRpREx5VmxoSUxjQXJCNDFLUE9CS0dheGtBTkttYXdRPQp0cnVzdGVkIGNvbW1lbnQ6IHRpbWVzdGFtcDoxNzk3NjEwNjkzCWZpbGU6VmVzcGVyLmFwcC50YXIuZ3oJdmVyc2lvbjoxLjYuOS1wcmUuMQp2Y3MvUCtZdFNDNE4yWnJYdUQrRndPQ290MHNBUTRDMmU1RmcyWXdhcFlRSk85cllDbkJHRkhuQktjenBWcVJGVmJKTTBtdmhzckxkYXJHL01VME9Ddz09Cg=="
+      "signature": "dW50cnVzdGVkIGNvbW1lbnQ6IHNpZ25hdHVyZSBmcm9tIHRhdXJpIHNlY3JldCBrZXkKUlVTeFhqc3hUVGlIRWJVODBHMlA3dmFTWGZ5dEN5QVQzT2h4aFhpVHlOdEJ2VmdSelNNNTRZeWFBRk8ydUZZR3dDZWNtTzc0N0ZLYlZJV1dMNDM3Mit6OW1pRkloVUhodVFjPQp0cnVzdGVkIGNvbW1lbnQ6IHRpbWVzdGFtcDoxNzk3NjEzNDc3CWZpbGU6VmVzcGVyLmFwcC50YXIuZ3oJdmVyc2lvbjoxLjYuOS1wcmUuMQpGMFRoTUNNeXI3dGVRTEFDVVFyR1FCT09ZK3JnTlpDajFIcUlMSXBHcW5xUWZSMXgzOFhwMGw5YWd6MDN5UWhSWFc2NzdiRForWVMyRGVxWXh3SUVCQT09Cg=="
     },
     "darwin-x86_64": {
       "url": "https://github.com/yingqianlan1234/Vesper/releases/download/v1.6.9-pre.1/Vesper.app.tar.gz",
-      "signature": "dW50cnVzdGVkIGNvbW1lbnQ6IHNpZ25hdHVyZSBmcm9tIHRhdXJpIHNlY3JldCBrZXkKUlVTeFhqc3hUVGlIRWNldHUyTnNYUGV3NmZPRVpJN1JCMHpPSS9pWFRGdTdmS0w4TDdsbytweDR2R01SRkltTFBMSjRpREx5VmxoSUxjQXJCNDFLUE9CS0dheGtBTkttYXdRPQp0cnVzdGVkIGNvbW1lbnQ6IHRpbWVzdGFtcDoxNzk3NjEwNjkzCWZpbGU6VmVzcGVyLmFwcC50YXIuZ3oJdmVyc2lvbjoxLjYuOS1wcmUuMQp2Y3MvUCtZdFNDNE4yWnJYdUQrRndPQ290MHNBUTRDMmU1RmcyWXdhcFlRSk85cllDbkJHRkhuQktjenBWcVJGVmJKTTBtdmhzckxkYXJHL01VME9Ddz09Cg=="
+      "signature": "dW50cnVzdGVkIGNvbW1lbnQ6IHNpZ25hdHVyZSBmcm9tIHRhdXJpIHNlY3JldCBrZXkKUlVTeFhqc3hUVGlIRWJVODBHMlA3dmFTWGZ5dEN5QVQzT2h4aFhpVHlOdEJ2VmdSelNNNTRZeWFBRk8ydUZZR3dDZWNtTzc0N0ZLYlZJV1dMNDM3Mit6OW1pRkloVUhodVFjPQp0cnVzdGVkIGNvbW1lbnQ6IHRpbWVzdGFtcDoxNzk3NjEzNDc3CWZpbGU6VmVzcGVyLmFwcC50YXIuZ3oJdmVyc2lvbjoxLjYuOS1wcmUuMQpGMFRoTUNNeXI3dGVRTEFDVVFyR1FCT09ZK3JnTlpDajFIcUlMSXBHcW5xUWZSMXgzOFhwMGw5YWd6MDN5UWhSWFc2NzdiRForWVMyRGVxWXh3SUVCQT09Cg=="
     }
   }
 }

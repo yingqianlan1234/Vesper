@@ -1,6 +1,8 @@
 // 一次性离屏封面取色。只读像素，不常驻、不轮询。
 // 结果写入根节点 CSS 变量 --lw-a / --lw-on，不进 React state。
 const CACHE = new Map(); // url -> {a, on, monochrome, lyric} | 'fail'
+export const fallbackHues = Object.freeze([266, 72]);
+const hues = new Map();
 const pending = new Map();
 const TIMEOUT_MS = 4000;
 
@@ -138,23 +140,69 @@ export function cachedAccent(url) {
   return CACHE.get(url) || null;
 }
 
+export function stageHues(data) {
+  const colors = [];
+  for (let i = 0; i < data.length; i += 4) {
+    if (data[i + 3] < 128) continue;
+    const [, a, b] = linearToOklab(...[0, 1, 2].map(k => srgbToLinear(data[i + k] / 255)));
+    const c = Math.hypot(a, b);
+    if (c > .024) colors.push({ c, angle: Math.atan2(b, a) });
+  }
+  colors.sort((a, b) => b.c - a.c);
+  if (!colors.length || colors[0].c < .025) return fallbackHues;
+  const first = colors[0].angle;
+  const second = colors.find(color => Math.cos(color.angle - first) < .4);
+  const degrees = first * 180 / Math.PI;
+  return [degrees, second ? second.angle * 180 / Math.PI : degrees + 86];
+}
+
+export async function extractStagePalette(url, signal) {
+  if (!url) return fallbackHues;
+  await extractAccent(url, signal);
+  return hues.get(url) || fallbackHues;
+}
+
 // 单次离屏取色；失败/超时返回 null，由调用方回退到哈希策展色。
-export function extractAccent(url) {
+export function extractAccent(url, signal) {
   const hit = CACHE.get(url);
   if (hit) return Promise.resolve(hit === 'fail' ? null : hit);
-  if (pending.has(url)) return pending.get(url);
-  const request = new Promise(resolve => {
+  // 同一 URL 由主题和舞台共享，最后一个使用者离开才取消。
+  let job = pending.get(url);
+  if (!job) {
+    job = { users: 0 };
+    pending.set(url, job);
+    job.promise = readCover(url, job);
+  }
+  job.users++;
+  if (signal) {
+    const release = () => {
+      if (--job.users === 0) job.cancel();
+    };
+    if (signal.aborted) release();
+    else signal.addEventListener('abort', release, { once: true });
+    return job.promise.finally(() => signal.removeEventListener('abort', release));
+  }
+  return job.promise;
+}
+
+function readCover(url, job) {
+  return new Promise(resolve => {
     let settled = false;
-    const finish = v => {
+    let img;
+    const finish = (v, cancelled = false) => {
       if (settled) return;
       settled = true;
       clearTimeout(timer);
+      pending.delete(url);
+      if (img) img.onload = img.onerror = null;
+      if (cancelled) return resolve(null);
       if (v) CACHE.set(url, v); else CACHE.set(url, 'fail');
       resolve(v);
     };
+    job.cancel = () => finish(null, true);
     const timer = setTimeout(() => finish(null), TIMEOUT_MS);
     try {
-      const img = new Image();
+      img = new Image();
       img.crossOrigin = 'anonymous';
       img.decoding = 'async';
       img.onload = () => {
@@ -167,6 +215,7 @@ export function extractAccent(url) {
           if (!ctx) return finish(null);
           ctx.drawImage(img, 0, 0, size, size);
           const { data } = ctx.getImageData(0, 0, size, size);
+          hues.set(url, stageHues(data));
           finish(accentFromPixels(data));
         } catch {
           finish(null); // 跨域污染等
@@ -177,7 +226,5 @@ export function extractAccent(url) {
     } catch {
       finish(null);
     }
-  }).finally(() => pending.delete(url));
-  pending.set(url, request);
-  return request;
+  });
 }

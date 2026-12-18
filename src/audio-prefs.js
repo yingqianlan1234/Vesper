@@ -11,6 +11,7 @@ export const AUDIO_PREFS_STORAGE_KEY = 'vesper.audioPrefs.v1';
 
 export const STAGE_STYLES = Object.freeze({
   classic: '经典', curtain: '潮幕', score: '潮声谱', folds: '风折页',
+  glow: '取色光场', poem: '诗笺', orbit: '星轨',
 });
 
 const stageStyle = value => typeof value === 'string' && Object.hasOwn(STAGE_STYLES, value) ? value : 'classic';

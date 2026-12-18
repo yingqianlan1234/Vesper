@@ -1,3 +1,4 @@
+import { extractStagePalette, stageHues } from './accent.js';
 import { loadAudioPrefs } from './audio-prefs.js';
 import assert from 'node:assert/strict';
 import { mkdtemp, rm } from 'node:fs/promises';
@@ -16,7 +17,29 @@ globalThis.document = window.document;
 Object.defineProperty(globalThis, 'navigator', { value: window.navigator, configurable: true });
 for (const name of ['MutationObserver', 'HTMLElement', 'Event']) globalThis[name] = window[name];
 
-const tracks = ['A', 'B', 'C', 'D'].map((name, index) => ({ id: index + 1, name, picUrl: `https://example.invalid/${name}.jpg` }));
+assert.deepEqual(await extractStagePalette(null), [266, 72]);
+assert.deepEqual(stageHues([0,0,0,255,255,255,255,255]), [266, 72]);
+const red = stageHues([255,0,0,255]);
+assert.equal(red[1] - red[0], 86);
+assert.equal(loadAudioPrefs({ getItem: () => '{"stageStyle":"unknown"}' }).stageStyle, 'classic');
+let calls = [];
+let observers = 0;
+globalThis.ResizeObserver = class {
+  observe(node) { if (node.tagName === 'CANVAS') { observers++; this.canvas = node; } }
+  disconnect() { if (this.canvas) observers--; }
+  unobserve() {}
+};
+Object.defineProperties(window.HTMLCanvasElement.prototype, {
+  clientWidth: { value: 1440 }, clientHeight: { value: 732 },
+});
+window.HTMLCanvasElement.prototype.getContext = () => new Proxy({}, {
+  get: (_, method) => (...args) => {
+    calls.push([method, ...args]);
+    if (method === 'createRadialGradient') return { addColorStop() {} };
+  },
+});
+
+const tracks = ['A', 'B', 'C', 'D'].map((name, index) => ({ id: index + 1, name, ar: [{ name: '歌手' }], al: { name: '专辑' }, picUrl: `https://example.invalid/${name}.jpg` }));
 const attempts = [];
 const source = id => 'https://example.invalid/song/' + id;
 let paused = true;
@@ -181,7 +204,7 @@ try {
     await wait(() => button('外观与主题'), '打开设置');
     button('外观与主题').click();
     await wait(() => find('[aria-label="舞台样式"]'), '样式选择');
-    assert.equal(document.querySelectorAll('[aria-label="舞台样式"] button').length, 4);
+    assert.equal(document.querySelectorAll('[aria-label="舞台样式"] button').length, 7);
     button(label).click();
     await wait(() => loadAudioPrefs(window.localStorage).stageStyle === mode, '持久化 ' + label);
     find('[title="点击展开正在播放与歌词"]').click();
@@ -221,10 +244,55 @@ try {
   const track = tracks[attempts.at(-1) - 1];
   assert.equal(find('.cs-song strong').textContent, track.name);
   assert.ok(cover().includes(track.picUrl));
+  await select('取色光场', 'glow');
+  const thumbnail = find('.cs-glow img');
+  thumbnail.dispatchEvent(new Event('error'));
+  assert.equal(thumbnail.hidden, true);
+  assert.equal(find('.cs-signature strong').textContent, track.name);
+  await select('星轨', 'orbit');
+  assert.equal(find('.cs-orbit img'), null);
+  assert.equal(calls.filter(([method]) => method === 'ellipse').length, 6);
+  const firstSky = calls;
+  calls = [];
+  await select('诗笺', 'poem');
+  assert.equal(observers, 0);
+  await select('星轨', 'orbit');
+  assert.deepEqual(calls, firstSky);
+  calls = [];
+  find('.transport.is-next').click();
+  await wait(() => calls.length && playing(attempts.at(-1)), '星轨换歌');
+  assert.notDeepEqual(calls, firstSky);
+  await select('经典', 'classic');
+  const choose = async id => {
+    const tile = () => find('.nr-wave-card[aria-label="播放 ' + tracks[id - 1].name + '"]');
+    if (!playing(id)) {
+      await wait(tile, '选择歌曲 ' + id);
+      tile().click();
+      await wait(() => playing(id), '播放歌曲 ' + id);
+    }
+    await select('诗笺', 'poem');
+  };
+  await choose(3);
+  await wait(() => find('.cs-window')?.textContent === 'C', '纯音乐仅曲名');
+  assert.equal(find('.cs-signature').textContent, '歌手 · 专辑');
+  await select('经典', 'classic');
+  await choose(4);
+  seek(8);
+  await wait(() => find('.cs-window [aria-current=true]')?.textContent === '尾句', '诗笺换句');
+  assert.equal(document.querySelectorAll('.cs-window p').length, 5);
+  const transition = () => window.getComputedStyle(find('.cs-window [aria-current=true]')).transition;
+  assert.match(transition(), /transform/);
+  shared.pause();
+  await wait(() => transition() === 'none', '诗笺暂停取消过渡');
+  seek(2);
+  await wait(() => find('.cs-window [aria-current=true]')?.textContent === '短句', '诗笺暂停切句');
+  assert.equal(transition(), 'none');
+  await shared.play();
+  await wait(() => transition().includes('transform'), '诗笺恢复过渡');
   await select('经典', 'classic');
   assert.equal(find('.cover-stage'), null);
   assert.equal(audio(), shared);
-  console.log('通过：三套舞台切换、偏好回读、同步歌词、竖排长句裁切规则及外文横排');
+  console.log('通过：七套舞台切换、双色回退、星轨复现、诗笺纯音乐、偏好回读、同步歌词、竖排长句裁切规则及外文横排');
   console.log('通过：歌词悬停、回拖、触摸、无歌词、随机点封面及底栏切歌，单一音频');
 } finally {
   Math.random = random;

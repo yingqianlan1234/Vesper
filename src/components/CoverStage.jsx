@@ -1,7 +1,9 @@
-import React, { memo } from 'react';
+import React, { memo, useEffect, useState } from 'react';
 import { useVisibleLyricIndex } from '../hooks/useVisibleLyricIndex.js';
-import { artist } from '../utils/format.js';
+import { artist, album } from '../utils/format.js';
 import { useSongCover } from './Artwork.jsx';
+import { Orbit } from './Orbit.jsx';
+import { extractStagePalette, fallbackHues } from '../accent.js';
 import './CoverStage.css';
 
 const bars = Array.from({ length: 61 }, (_, i) => {
@@ -33,6 +35,9 @@ function needsHorizontal(line) {
 
 export function CoverStage({ mode, song, running, lyrics, indexStore, status, actions, trial }) {
   const index = useVisibleLyricIndex(indexStore);
+  if (mode === "glow" || mode === "orbit" || mode === "poem") {
+    return <LyricStage {...{ mode, song, running, lyrics, index, status, actions, trial }} />;
+  }
   const previous = lyrics[index - 1]?.text;
   const current = lyrics[index]?.text || (lyrics.length ? '' : empty[status] || '暂无歌词');
   const next = lyrics[index + 1]?.text;
@@ -56,6 +61,60 @@ export function CoverStage({ mode, song, running, lyrics, indexStore, status, ac
         {mode !== 'curtain' && <p>{next}</p>}
         {folds && info}
       </div>
+    </div>
+  );
+}
+
+function LyricStage({ mode, song, running, lyrics, index, status, actions, trial }) {
+  const poem = mode === 'poem';
+  const orbit = mode === 'orbit';
+  const src = useSongCover(song, 200);
+  const [palette, setPalette] = useState(fallbackHues);
+  useEffect(() => {
+    if (poem) return;
+    const controller = new AbortController();
+    extractStagePalette(src, controller.signal).then(colors => {
+      if (!controller.signal.aborted) setPalette(colors);
+    });
+    return () => controller.abort();
+  }, [src, poem]);
+
+  const byline = [artist(song), album(song).name].filter(Boolean).join(' · ');
+  const identity = song.id != null && song.id !== ''
+    ? JSON.stringify([song.provider, song.id])
+    : JSON.stringify([song.name, artist(song), album(song).name]);
+  const titleOnly = status === 'instrumental' || (!lyrics.length && status !== 'loading' && status !== 'error');
+  const single = titleOnly || !lyrics.length;
+  const offsets = single ? [0] : poem ? [-2, -1, 0, 1, 2] : [-1, 0, 1];
+  return (
+    <div className={'cover-stage cs-verse cs-' + mode} data-paused={poem && !running ? true : undefined} style={{
+      '--motion': running ? 'running' : 'paused',
+      ...(!poem && { '--hue-a': palette[0], '--hue-b': palette[1] }),
+    }}>
+      {orbit && <Orbit identity={identity} palette={palette} />}
+      {mode === 'glow' && <div className="cs-wash" />}
+      <div className="cs-header">
+        {trial && <span className="nr-trial-chip">试听</span>}
+        {actions}
+      </div>
+      <div className="cs-window">
+        {offsets.map(offset => {
+          const row = index + offset;
+          const line = single ? (titleOnly ? song.name : empty[status]) : lyrics[row]?.text;
+          return line ? (
+            <p key={row} title={line} aria-current={!offset}
+              style={{ '--row': offset, '--chars': Array.from(line).length }}>{line}</p>
+          ) : null;
+        })}
+      </div>
+      {!orbit && <div className="cs-signature">
+        {src && <img key={src} src={src} alt="" referrerPolicy="no-referrer"
+          onError={event => { event.currentTarget.hidden = true; }} />}
+        <div>
+          {!poem && <strong title={song.name}>{song.name}</strong>}
+          <span title={poem ? byline : artist(song)}>{poem ? byline : artist(song)}</span>
+        </div>
+      </div>}
     </div>
   );
 }

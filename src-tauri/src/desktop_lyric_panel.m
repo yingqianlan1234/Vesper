@@ -4,6 +4,8 @@
 
 typedef void (*Notify)(bool playback, const char *json);
 static NSString *const StyleKey = @"VesperDesktopLyricStyle";
+static NSString *const EnabledKey = @"VesperDesktopLyricEnabled";
+static NSString *const LockedKey = @"VesperDesktopLyricLocked";
 static NSString *const OriginKey = @"VesperDesktopLyricOrigin";
 
 static BOOL validSavedColors(id colors) {
@@ -19,6 +21,36 @@ static BOOL validSavedColors(id colors) {
             [value longLongValue] < 0 || [value longLongValue] > 0xffffff) return NO;
     }
     return YES;
+}
+
+static void restoreStyle(NSMutableDictionary *style, NSDictionary *saved) {
+    NSDictionary *ranges = @{
+        @"fontSize": @[@18, @48],
+        @"width": @[@460, @1200],
+        @"panelOpacity": @[@40, @100],
+    };
+    for (NSString *key in ranges) {
+        NSNumber *value = saved[key];
+        if (![value isKindOfClass:NSNumber.class]) continue;
+        NSArray<NSNumber *> *range = ranges[key];
+        double number = value.doubleValue;
+        if (number >= range.firstObject.doubleValue && number <= range.lastObject.doubleValue &&
+            number == value.integerValue) style[key] = @(value.integerValue);
+    }
+    for (NSString *key in @[@"karaoke", @"showTranslation", @"showRomaji"]) {
+        NSNumber *value = saved[key];
+        if ([value isKindOfClass:NSNumber.class]) style[key] = @(value.boolValue);
+    }
+    NSDictionary *choices = @{
+        @"theme": @[@"night", @"contrast", @"warm", @"accent"],
+        @"layout": @[@"dual", @"single"],
+        @"align": @[@"center", @"left"],
+    };
+    for (NSString *key in choices) {
+        NSString *value = saved[key];
+        if ([value isKindOfClass:NSString.class] && [choices[key] containsObject:value]) style[key] = value;
+    }
+    if (validSavedColors(saved[@"colors"])) style[@"colors"] = saved[@"colors"];
 }
 
 static NSString *jsonString(id value) {
@@ -130,6 +162,11 @@ static void setControlFace(NSButton *button, NSString *symbol, NSString *fallbac
     [NSUserDefaults.standardUserDefaults setObject:NSStringFromPoint(self.window.frame.origin) forKey:OriginKey];
 }
 
+- (void)saveState {
+    [NSUserDefaults.standardUserDefaults setBool:_enabled forKey:EnabledKey];
+    [NSUserDefaults.standardUserDefaults setBool:_locked forKey:LockedKey];
+}
+
 - (void)control:(NSButton *)button {
     switch (button.tag) {
         case 0: case 1: case 2: {
@@ -149,6 +186,7 @@ static void setControlFace(NSButton *button, NSString *symbol, NSString *fallbac
             break;
     }
     [NSUserDefaults.standardUserDefaults setObject:_style forKey:StyleKey];
+    [self saveState];
     [self refresh];
     [self publish];
 }
@@ -357,6 +395,16 @@ static void setControlFace(NSButton *button, NSString *symbol, NSString *fallbac
         [_unlockPanel orderOut:nil];
     }
 }
+
+- (void)applyVisibility {
+    if (_enabled) {
+        [self fitPanel];
+        if (!self.window.visible) [self.window orderFrontRegardless];
+    } else {
+        [self.window orderOut:nil];
+    }
+    [self refresh];
+}
 @end
 
 // Called synchronously on the main thread. The caller owns the returned C string.
@@ -370,13 +418,13 @@ char *vesper_lyric_request(const char *raw, Notify notify) {
         panel.contentView = view;
         view.style = [request[@"defaults"] mutableCopy];
         NSDictionary *saved = [NSUserDefaults.standardUserDefaults dictionaryForKey:StyleKey];
-        if (saved) {
-            [view.style addEntriesFromDictionary:saved];
-            if (!validSavedColors(saved[@"colors"])) [view.style removeObjectForKey:@"colors"];
-        }
+        if (saved) restoreStyle(view.style, saved);
         view.notify = notify;
         [NSNotificationCenter.defaultCenter addObserver:view selector:@selector(windowMoved:)
             name:NSWindowDidMoveNotification object:panel];
+        view.locked = [NSUserDefaults.standardUserDefaults boolForKey:LockedKey];
+        view.enabled = [NSUserDefaults.standardUserDefaults boolForKey:EnabledKey];
+        if (view.enabled && ![request[@"op"] isEqual:@"set"]) [view applyVisibility];
     }
     if ([request[@"op"] isEqual:@"set"]) {
         if ([request[@"style"] count]) {
@@ -385,13 +433,8 @@ char *vesper_lyric_request(const char *raw, Notify notify) {
         }
         if ([request[@"locked"] isKindOfClass:NSNumber.class]) view.locked = [request[@"locked"] boolValue];
         view.enabled = [request[@"enabled"] boolValue];
-        if (view.enabled) {
-            [view fitPanel];
-            if (!panel.visible) [panel orderFrontRegardless];
-        } else {
-            [panel orderOut:nil];
-        }
-        [view refresh];
+        [view saveState];
+        [view applyVisibility];
         [view publish];
     } else if ([request[@"op"] isEqual:@"update"] && view.enabled) {
         view.content = request[@"content"];

@@ -73,6 +73,10 @@ impl LyricStyle {
 #[serde(deny_unknown_fields)]
 struct Placement {
     version: u8,
+    #[serde(default)]
+    enabled: bool,
+    #[serde(default)]
+    locked: bool,
     position: Option<Position>,
     #[serde(default)]
     style: LyricStyle,
@@ -212,10 +216,25 @@ fn time_fraction(now: Instant, since: Option<Instant>) -> f32 {
     })
 }
 
+#[derive(Clone, Copy)]
+enum WindowChange {
+    Idle,
+    Creating,
+    Closing,
+}
+
+impl WindowChange {
+    fn commit_on_destroy(self) -> bool {
+        matches!(self, Self::Idle)
+    }
+}
+
 struct Overlay {
     app: AppHandle,
     path: Option<PathBuf>,
     hwnd: Option<HWND>,
+    shutting_down: bool,
+    window_change: WindowChange,
     locked: bool,
     unlock: Option<UnlockProbe>,
     unlock_hover_until: Option<Instant>,
@@ -267,12 +286,16 @@ pub(crate) fn install(app: &AppHandle) {
         .as_deref()
         .and_then(read_config::<Placement>)
         .and_then(Placement::migrate);
+    let enabled = saved.as_ref().is_some_and(|placement| placement.enabled);
+    let locked = saved.as_ref().is_some_and(|placement| placement.locked);
     OVERLAY.with(|cell| {
         cell.replace(Some(Overlay {
             app: app.clone(),
             path,
             hwnd: None,
-            locked: false,
+            shutting_down: false,
+            window_change: WindowChange::Idle,
+            locked,
             unlock: None,
             unlock_hover_until: None,
             position: saved.as_ref().and_then(|placement| placement.position),
@@ -289,10 +312,23 @@ pub(crate) fn install(app: &AppHandle) {
             content_updated: Instant::now(),
         }))
     });
+    if enabled {
+        if let Some(main) = app
+            .get_webview_window("main")
+            .and_then(|window| window.hwnd().ok())
+        {
+            if create(HWND(main.0), locked).is_ok() {
+                publish();
+            }
+        }
+    }
 }
 
 pub(crate) fn shutdown() {
-    if let Ok(Some(hwnd)) = state(|overlay| overlay.hwnd) {
+    if let Ok(Some(hwnd)) = update_state(|overlay| {
+        overlay.shutting_down = true;
+        overlay.hwnd
+    }) {
         stop_unlock_probe(hwnd);
         let _ = unsafe { DestroyWindow(hwnd) };
     }
@@ -311,6 +347,8 @@ fn persist() -> Result<()> {
             overlay.path.clone(),
             Placement {
                 version: 2,
+                enabled: overlay.hwnd.is_some(),
+                locked: overlay.locked,
                 position: overlay.position,
                 style: overlay.style,
             },
@@ -418,10 +456,13 @@ fn create(main: HWND, locked: bool) -> Result<()> {
     let height = scaled(monitor_dpi, height);
     let position = clamp_position(saved, area, width, height);
     let hwnd = create_native_window(instance, class, position, width, height, locked)?;
-    update_state(|overlay| {
+    let old_lock = update_state(|overlay| {
+        let old_lock = overlay.locked;
+        overlay.window_change = WindowChange::Creating;
         overlay.hwnd = Some(hwnd);
         overlay.locked = locked;
         overlay.position = Some(position);
+        old_lock
     })?;
     let result = (|| {
         if locked {
@@ -431,8 +472,14 @@ fn create(main: HWND, locked: bool) -> Result<()> {
     })();
     if let Err(error) = result {
         let _ = unsafe { DestroyWindow(hwnd) };
+        update_state(|overlay| {
+            overlay.locked = old_lock;
+            overlay.position = saved;
+            overlay.window_change = WindowChange::Idle;
+        })?;
         return Err(error);
     }
+    update_state(|overlay| overlay.window_change = WindowChange::Idle)?;
     unsafe {
         let _ = ShowWindow(hwnd, SW_SHOWNOACTIVATE);
     }
@@ -811,7 +858,9 @@ unsafe extern "system" fn unlock_window_proc(
             }) {
                 if clicked {
                     stop_unlock_probe(lyric);
-                    let _ = set_locked(lyric, false);
+                    if set_locked(lyric, false).is_ok() {
+                        let _ = persist();
+                    }
                     let now = Instant::now();
                     if update_state(|overlay| {
                         if overlay.locked {
@@ -923,15 +972,17 @@ fn set_enabled(main: HWND, enabled: bool, locked: Option<bool>) -> Result<LyricS
             redraw(hwnd)?;
         }
         (false, Some(hwnd)) => {
-            unsafe { DestroyWindow(hwnd) }.map_err(|_| err("unavailable", "无法关闭桌面歌词"))?;
-            if locked == old_lock {
-                return state(Overlay::status);
-            }
+            // DestroyWindow synchronously sends WM_DESTROY before the new lock is applied.
+            update_state(|overlay| overlay.window_change = WindowChange::Closing)?;
+            let result = unsafe { DestroyWindow(hwnd) };
+            update_state(|overlay| overlay.window_change = WindowChange::Idle)?;
+            result.map_err(|_| err("unavailable", "无法关闭桌面歌词"))?;
             update_state(|overlay| overlay.locked = locked)?;
         }
         (false, None) => update_state(|overlay| overlay.locked = locked)?,
         _ => {}
     }
+    let _ = persist();
     publish();
     state(Overlay::status)
 }
@@ -1251,6 +1302,7 @@ fn activate(hwnd: HWND, button: Button) -> Result<()> {
         Button::Larger => style.font_size = (style.font_size + 2).clamp(18, 48),
         Button::Lock => {
             set_locked(hwnd, true)?;
+            let _ = persist();
             redraw(hwnd)?;
             publish();
             return Ok(());
@@ -1428,9 +1480,12 @@ unsafe extern "system" fn window_proc(
                 x: rect.left,
                 y: rect.top,
             });
-            let _ = update_state(|overlay| {
+            let commit = update_state(|overlay| {
                 overlay.position = position.or(overlay.position);
-                overlay.hwnd = None;
+                // Keep the enabled state through the final save on application exit.
+                if !overlay.shutting_down {
+                    overlay.hwnd = None;
+                }
                 overlay.unlock_hover_until = None;
                 overlay.hover = Hover::default();
                 overlay.hover_button = None;
@@ -1440,14 +1495,17 @@ unsafe extern "system" fn window_proc(
                 overlay.timer = false;
                 overlay.line_changed = None;
                 overlay.content = Content::default();
+                overlay.window_change.commit_on_destroy()
             });
             RENDERER.with(|cell| {
                 if let Ok(mut renderer) = cell.try_borrow_mut() {
                     renderer.take();
                 }
             });
-            let _ = persist();
-            publish();
+            if commit.unwrap_or(false) {
+                let _ = persist();
+                publish();
+            }
         }
         _ => {}
     }
@@ -1457,6 +1515,13 @@ unsafe extern "system" fn window_proc(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn destroy_skips_failed_creation_and_defers_explicit_close() {
+        assert!(!WindowChange::Creating.commit_on_destroy());
+        assert!(!WindowChange::Closing.commit_on_destroy());
+        assert!(WindowChange::Idle.commit_on_destroy());
+    }
 
     fn bounds(left: i32, top: i32, right: i32, bottom: i32) -> RECT {
         RECT {
@@ -1674,6 +1739,44 @@ mod tests {
     }
 
     #[test]
+    fn old_v2_defaults_to_disabled_and_unlocked() {
+        let saved: Placement = serde_json::from_str(
+            r#"{"version":2,"position":{"x":-560,"y":95},"style":{"fontSize":36}}"#,
+        )
+        .unwrap();
+        let restored = saved.migrate().unwrap();
+        assert!(!restored.enabled && !restored.locked);
+        assert_eq!(restored.position, Some(Position { x: -560, y: 95 }));
+        assert_eq!(restored.style.font_size, 36);
+    }
+
+    #[test]
+    fn v2_round_trips_enabled_and_locked() {
+        let saved = Placement {
+            version: 2,
+            enabled: true,
+            locked: true,
+            position: Some(Position { x: 10, y: 20 }),
+            style: LyricStyle::default(),
+        };
+        let json = serde_json::to_string(&saved).unwrap();
+        let restored = serde_json::from_str::<Placement>(&json)
+            .unwrap()
+            .migrate()
+            .unwrap();
+        assert!(restored.enabled && restored.locked);
+        assert_eq!(serde_json::to_string(&restored).unwrap(), json);
+    }
+
+    #[test]
+    fn corrupt_placement_is_ignored() {
+        let saved = serde_json::from_str::<Placement>(r#"{"version":2,"enabled":"#)
+            .ok()
+            .and_then(Placement::migrate);
+        assert!(saved.is_none());
+    }
+
+    #[test]
     fn v2_recovers_bad_colors_without_relaxing_commands() {
         use serde_json::json;
         let mut saved = json!({
@@ -1720,7 +1823,8 @@ mod tests {
         assert_eq!(
             serde_json::to_value(upgraded).unwrap(),
             serde_json::json!({
-                "version": 2, "position": {"x": -560, "y": 95}, "style": {
+                "version": 2, "enabled": false, "locked": false,
+                "position": {"x": -560, "y": 95}, "style": {
                     "fontSize": 28, "theme": "night", "layout": "dual", "align": "center", "panelOpacity": 82,
                     "karaoke": true, "showTranslation": true, "showRomaji": false, "width": 720
                 }
@@ -1750,6 +1854,8 @@ mod tests {
             .unwrap();
         let serialized = serde_json::to_string(&Placement {
             version: 2,
+            enabled: false,
+            locked: false,
             position: None,
             style,
         })

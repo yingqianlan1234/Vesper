@@ -304,7 +304,6 @@ export function App({
     fadeActiveRef,
     refreshAudioOutputDevices,
     handleToggleSmoothFadeIn,
-    handleChangeStageStyle,
     handleToggleAutoOpenStage,
     handleSelectOutputDevice,
     stopSmoothFade,
@@ -1825,7 +1824,6 @@ export function App({
             }
           }}
           audioPrefs={audioPrefs}
-          onChangeStageStyle={handleChangeStageStyle}
           onToggleSmoothFadeIn={handleToggleSmoothFadeIn}
           onToggleAutoOpenStage={handleToggleAutoOpenStage}
           audioOutputSupported={audioOutputSupported}
@@ -1901,11 +1899,6 @@ export function App({
 
       {(view === 'stage' || keepStage) && (
         <RadioStage
-          stageStyle={audioPrefs.stageStyle}
-          playing={playing && !buffering}
-          lyrics={lyrics}
-          indexStore={lyricIndexStore}
-          lyricStatus={lyricStatus}
           onMoments={() => openMoments()}
           exiting={view !== 'stage'}
           entering={view === 'stage' && libraryVisible}

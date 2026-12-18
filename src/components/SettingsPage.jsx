@@ -1,3 +1,4 @@
+import { STAGE_STYLES } from '../audio-prefs.js';
 import React, { memo, useEffect, useRef, useState } from 'react';
 import { normalizeLyricColors } from '../utils/lyric-colors.js';
 import { PlaylistStorageNotice } from './PlaylistStorageNotice.jsx';
@@ -134,6 +135,7 @@ export const SettingsPage = memo(function SettingsPage({
   onReloadWithQuality,
   onReloadQqWithQuality,
   audioPrefs,
+  onChangeStageStyle,
   onToggleSmoothFadeIn,
   onToggleAutoOpenStage,
   audioOutputSupported,
@@ -601,6 +603,19 @@ export const SettingsPage = memo(function SettingsPage({
                         </button>
                       );
                     })}
+                  </div>
+                </div>
+                <div className="nr-settings-choice-row">
+                  <div className="nr-settings-card-head"><h3>舞台样式</h3></div>
+                  <div className="nr-seg-pills" role="group" aria-label="舞台样式">
+                    {Object.entries(STAGE_STYLES).map(([id, label]) => (
+                      <button key={id} type="button"
+                        className={'nr-seg-btn' + (audioPrefs.stageStyle === id ? ' is-on' : '')}
+                        aria-pressed={audioPrefs.stageStyle === id}
+                        onClick={() => onChangeStageStyle(id)}>
+                        {label}
+                      </button>
+                    ))}
                   </div>
                 </div>
                 <div className="nr-theme-card-grid" role="radiogroup" aria-label="界面主题选择">

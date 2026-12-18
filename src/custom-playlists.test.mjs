@@ -181,6 +181,7 @@ test('hydrateCustomTrack 与 audio-prefs 正确处理账号映射与输出设备
   assert.equal(DEFAULT_AUDIO_PREFS.autoOpenStageOnPlay, true);
   saveAudioPrefs({ smoothFadeIn: false, autoOpenStageOnPlay: false, outputDeviceId: 'headphone-1' }, storage);
   assert.deepEqual(loadAudioPrefs(storage), {
+    stageStyle: 'classic',
     smoothFadeIn: false,
     autoOpenStageOnPlay: false,
     outputDeviceId: 'headphone-1',

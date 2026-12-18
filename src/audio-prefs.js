@@ -9,7 +9,14 @@ export const SLEEP_OPTIONS = [
 
 export const AUDIO_PREFS_STORAGE_KEY = 'vesper.audioPrefs.v1';
 
+export const STAGE_STYLES = Object.freeze({
+  classic: '经典', curtain: '潮幕', score: '潮声谱', folds: '风折页',
+});
+
+const stageStyle = value => typeof value === 'string' && Object.hasOwn(STAGE_STYLES, value) ? value : 'classic';
+
 export const DEFAULT_AUDIO_PREFS = Object.freeze({
+  stageStyle: 'classic',
   smoothFadeIn: true,
   autoOpenStageOnPlay: true,
   outputDeviceId: '',
@@ -22,6 +29,7 @@ export function loadAudioPrefs(storage = globalThis?.localStorage) {
     const parsed = JSON.parse(raw);
     if (!parsed || typeof parsed !== 'object') return { ...DEFAULT_AUDIO_PREFS };
     return {
+      stageStyle: stageStyle(parsed.stageStyle),
       smoothFadeIn: parsed.smoothFadeIn !== false,
       autoOpenStageOnPlay: parsed.autoOpenStageOnPlay !== false,
       outputDeviceId: typeof parsed.outputDeviceId === 'string' ? parsed.outputDeviceId.slice(0, 256) : '',
@@ -33,6 +41,7 @@ export function loadAudioPrefs(storage = globalThis?.localStorage) {
 
 export function saveAudioPrefs(prefs, storage = globalThis?.localStorage) {
   const normalized = {
+    stageStyle: stageStyle(prefs?.stageStyle),
     smoothFadeIn: prefs?.smoothFadeIn !== false,
     autoOpenStageOnPlay: prefs?.autoOpenStageOnPlay !== false,
     outputDeviceId: typeof prefs?.outputDeviceId === 'string' ? prefs.outputDeviceId.slice(0, 256) : '',

@@ -1,0 +1,104 @@
+.cover-stage {
+  flex: 1;
+  min-height: 0;
+  container-type: size;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 2.5vh;
+  color: var(--nr-ink);
+  text-align: center;
+  animation: cs-in .35s ease-out;
+}
+.cs-header, .cs-song, .cs-art, .cs-lines {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  max-width: 100%;
+  min-width: 0;
+  gap: 14px;
+}
+.cs-song { color: var(--nr-muted); font-size: 15px; }
+.cs-song strong { color: var(--nr-ink); font-size: 21px; }
+.cs-lines {
+  flex-direction: column;
+  width: 100%;
+  gap: 2cqh;
+}
+.cs-lines h1, .cs-lines p, .cs-song > * {
+  max-inline-size: 100%;
+  min-inline-size: 0;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  margin: 0;
+  line-height: 1.3;
+}
+.cs-lines h1 {
+  font-size: clamp(20px, min(9cqw, 15cqh, 86cqw / var(--chars)), 120px);
+  letter-spacing: .08em;
+  min-inline-size: 1px;
+  min-block-size: 1.3em;
+  animation: cs-in .32s ease-out;
+}
+.cs-lines p {
+  color: var(--nr-accent-text);
+  font-size: clamp(15px, 3.6cqh, 28px);
+  letter-spacing: .1em;
+  min-block-size: 1.3em;
+}
+.cs-art { width: 100%; gap: 0; }
+.cs-art i {
+  display: block;
+  background: var(--nr-surface-card) var(--cover) center / cover no-repeat;
+  animation-play-state: var(--motion);
+  animation-timing-function: ease-in-out;
+  animation-iteration-count: infinite;
+  animation-direction: alternate;
+}
+.cs-curtain .cs-art { height: 57cqh; overflow: hidden; }
+.cs-curtain i { width: 100%; height: 100%; animation-name: cs-zoom; animation-duration: 25s; }
+.cs-curtain h1, .cs-folds .cs-lines { font-family: "Songti SC", "Noto Serif CJK SC", serif; }
+.cs-curtain h1 { font-size: clamp(18px, min(6cqh, 78cqw / var(--chars)), 52px); letter-spacing: .2em; }
+.cs-score .cs-art { width: min(96cqw, 168cqh); height: min(32cqw, 42cqh); justify-content: space-around; }
+.cs-score i {
+  width: calc(76% / 61);
+  border-radius: 999px;
+  background-size: calc(6100% / .76) auto;
+  animation-name: cs-pulse;
+  animation-duration: 3s;
+}
+.cs-folds { flex-direction: row; gap: 7cqw; position: relative; }
+.cs-folds .cs-header { position: absolute; top: 0; right: 0; }
+.cs-folds .cs-art { width: 44cqw; height: 72cqh; gap: 1cqw; }
+.cs-folds i {
+  flex: 1;
+  height: 85%;
+  border-radius: 999px;
+  animation-name: cs-float;
+  animation-duration: 7s;
+}
+.cs-folds i:first-child { margin-top: 10cqh; background-position: 30% center; }
+.cs-folds i:nth-child(2) { margin-bottom: 9cqh; animation-delay: -5s; }
+.cs-folds i:last-child { margin-top: 3cqh; background-position: 70% center; animation-delay: -3s; }
+.cs-folds .cs-lines {
+  width: 42cqw;
+  height: 76cqh;
+  overflow: hidden;
+  writing-mode: vertical-rl;
+  gap: 2cqw;
+  letter-spacing: .14em;
+}
+.cs-folds .cs-song { max-inline-size: 100%; min-inline-size: 0; }
+.cs-folds p { color: var(--nr-muted); font-size: min(2.5cqw, 3.5cqh); }
+.cs-folds h1 { font-size: clamp(16px, min(8cqw, 10cqh, 65cqh / var(--chars)), 80px); }
+.cs-folds .is-horizontal { writing-mode: horizontal-tb; gap: 2cqh; }
+.cs-folds .is-horizontal h1 { font-size: clamp(16px, min(6cqh, 55cqw / var(--chars)), 46px); }
+@keyframes cs-in { from { opacity: 0; transform: translateY(5px); } }
+@keyframes cs-zoom { to { transform: scale(1.12); } }
+@keyframes cs-pulse { to { transform: scaleY(.74); } }
+@keyframes cs-float { from { transform: translateY(-2cqh); } to { transform: translateY(2cqh); } }
+@media (prefers-reduced-motion: reduce) {
+  .cover-stage, .cs-art i, .cs-lines h1 { animation: none; }
+}

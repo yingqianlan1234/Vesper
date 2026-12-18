@@ -1,3 +1,4 @@
+import { loadAudioPrefs } from './audio-prefs.js';
 import assert from 'node:assert/strict';
 import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
@@ -10,11 +11,12 @@ import react from '@vitejs/plugin-react';
 const temp = await mkdtemp(join(tmpdir(), 'vesper-stage-preview-'));
 const dom = new JSDOM('<div id="root"></div>', { url: 'http://localhost' });
 globalThis.window = dom.window;
+Object.defineProperty(globalThis, "localStorage", { value: window.localStorage, configurable: true });
 globalThis.document = window.document;
 Object.defineProperty(globalThis, 'navigator', { value: window.navigator, configurable: true });
 for (const name of ['MutationObserver', 'HTMLElement', 'Event']) globalThis[name] = window[name];
 
-const tracks = ['A', 'B', 'C', 'D'].map((name, index) => ({ id: index + 1, name }));
+const tracks = ['A', 'B', 'C', 'D'].map((name, index) => ({ id: index + 1, name, picUrl: `https://example.invalid/${name}.jpg` }));
 const attempts = [];
 const source = id => 'https://example.invalid/song/' + id;
 let paused = true;
@@ -28,7 +30,7 @@ window.__TAURI_INTERNALS__ = {
       case 'netease_playlist': return { songs: tracks, hasMore: false };
       case 'netease_likelist': return { code: 200, ids: [] };
       case 'netease_lyric': return { lrc: {
-        lyric: args.id === 3 ? '' : '[00:08.00]第一句\n[00:31.00]副歌 <b>纯文本</b>\n[01:20.50]尾声',
+        lyric: args.id === 4 ? '[00:01.00]短句\n[00:03.00]' + '山河'.repeat(60) + '\n[00:07.00]尾句\n[00:09.00]A very long sentence in English\n[00:13.00]山河\n[00:15.00]风吹过 a very long way home' : args.id === 3 ? '' : '[00:08.00]第一句\n[00:31.00]副歌 <b>纯文本</b>\n[01:20.50]尾声',
       } };
       case 'playback_state_load': return { status: 'empty' };
       case 'playback_state_save':
@@ -173,6 +175,56 @@ try {
   assert.deepEqual(attempts, [2, 3, 2, 4]);
   assert.equal(audio(), shared);
   assert.equal(document.querySelectorAll('audio').length, 1);
+  const button = label => [...document.querySelectorAll('button')].find(b => b.textContent.trim() === label);
+  const select = async (label, mode) => {
+    find('.nr-top-settings-btn').click();
+    await wait(() => button('外观与主题'), '打开设置');
+    button('外观与主题').click();
+    await wait(() => find('[aria-label="舞台样式"]'), '样式选择');
+    assert.equal(document.querySelectorAll('[aria-label="舞台样式"] button').length, 4);
+    button(label).click();
+    await wait(() => loadAudioPrefs(window.localStorage).stageStyle === mode, '持久化 ' + label);
+    find('[title="点击展开正在播放与歌词"]').click();
+    await wait(() => find(mode === 'classic' ? '.nr-cover-wave' : '.cs-' + mode), label);
+  };
+  const seek = seconds => {
+    shared.currentTime = seconds;
+    shared.dispatchEvent(new Event('timeupdate'));
+  };
+  await select('潮幕', 'curtain');
+  seek(2);
+  await wait(() => find('.cs-lines h1')?.textContent === '短句', '潮幕当前句');
+  await select('潮声谱', 'score');
+  assert.equal(document.querySelectorAll('.cs-art i').length, 61);
+  seek(4);
+  await wait(() => find('.cs-lines p')?.textContent === '尾句', '潮声谱下一句');
+  await select('风折页', 'folds');
+  const long = find('.cs-lines h1');
+  assert.equal(long.textContent.length, 120);
+  assert.equal(long.style.getPropertyValue('--chars'), '120');
+  const style = document.createElement('style');
+  style.textContent = built.output.find(x => x.fileName.endsWith('.css') && x.source.includes('.cs-folds')).source;
+  document.head.append(style);
+  const css = window.getComputedStyle(long);
+  assert.equal(css.overflow, 'hidden');
+  assert.equal(css.textOverflow, 'ellipsis');
+  assert.equal(css.maxInlineSize, '100%');
+  assert.equal(window.getComputedStyle(long.parentElement).writingMode, 'vertical-rl');
+  seek(10);
+  await wait(() => find('.cs-lines.is-horizontal h1')?.textContent.startsWith('A very'), '外文横排');
+  seek(16);
+  await wait(() => find('.cs-lines.is-horizontal h1')?.textContent.startsWith('风吹过'), '中外文混排');
+  const cover = () => find('.cs-art').style.getPropertyValue('--cover');
+  assert.match(cover(), /D\.jpg/);
+  find('.transport.is-next').click();
+  await wait(() => attempts.length > 4 && playing(attempts.at(-1)) && find('.cs-song strong')?.textContent !== 'D', '风折页切歌');
+  const track = tracks[attempts.at(-1) - 1];
+  assert.equal(find('.cs-song strong').textContent, track.name);
+  assert.ok(cover().includes(track.picUrl));
+  await select('经典', 'classic');
+  assert.equal(find('.cover-stage'), null);
+  assert.equal(audio(), shared);
+  console.log('通过：三套舞台切换、偏好回读、同步歌词、竖排长句裁切规则及外文横排');
   console.log('通过：歌词悬停、回拖、触摸、无歌词、随机点封面及底栏切歌，单一音频');
 } finally {
   Math.random = random;

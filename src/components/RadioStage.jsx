@@ -1,3 +1,4 @@
+import { CoverStage } from './CoverStage.jsx';
 import { useDelayedProgress } from '../hooks/useUiTiming.js';
 import React, { memo, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { artist, album } from '../utils/format.js';
@@ -23,6 +24,11 @@ export const RadioStage = memo(function RadioStage({
   activeProvider,
   playingQueue,
   lyricSlot,
+  stageStyle = 'classic',
+  playing,
+  lyrics,
+  indexStore,
+  lyricStatus,
   exiting = false,
   entering = false,
   play,
@@ -333,12 +339,62 @@ export const RadioStage = memo(function RadioStage({
   const albumName = song ? album(song).name : '';
   const sourceProvider = song?.provider || waitingFmProvider;
   const showNeteaseActions = neteaseSignedIn && song?.provider === 'netease';
+  const actions = (
+    <div className="nr-stage-actions">
+      {showNeteaseActions && canLike && (
+        <button
+          type="button"
+          className={'nr-stage-act-btn nr-heart-btn' + (isLiked ? ' is-liked' : '')}
+          aria-label={isLiked ? '取消喜欢' : '喜欢这首歌'}
+          aria-pressed={isLiked}
+          title={isLiked ? '取消喜欢' : '喜欢'}
+          disabled={likeBusy}
+          onClick={onToggleLike}
+        >
+          <Icon name={isLiked ? 'heartFill' : 'heart'} className="nr-icon is-sm" />
+        </button>
+      )}
+      {canCollect && (
+        <button
+          type="button"
+          className="nr-stage-act-btn"
+          aria-label="收藏到歌单"
+          title="收藏到歌单"
+          onClick={onOpenPlaylistPicker}
+        >
+          <Icon name="plus" className="nr-icon is-sm" />
+        </button>
+      )}
+      <button type="button" className="nr-stage-act-btn" aria-label="记片刻"
+        title="记片刻" aria-haspopup="dialog" onClick={onMoments}>
+        <Icon name="moment" className="nr-icon is-sm" />
+      </button>
+      {showNeteaseActions && canTrashFm && (
+        <button
+          type="button"
+          className="nr-stage-act-btn nr-dislike-btn"
+          aria-label="私人 FM 不喜欢并跳过"
+          title="不喜欢并跳过"
+          disabled={fmTrashBusy}
+          onClick={onTrashFm}
+        >
+          <Icon name="dislike" className="nr-icon is-sm" />
+        </button>
+      )}
+    </div>
+  );
+  const alternative = song && stageStyle !== 'classic' && !(fmError && (fmStageFocus || playingQueue?.type === 'fm'));
   return (
     <section
       className={'lw-stage nr-radio-stage is-unified' + (exiting ? ' is-exiting' : '')}
       inert={exiting || entering}
       aria-label="正在播放与歌词"
     >
+      {alternative ? (
+        <CoverStage key={stageStyle + songKey} mode={stageStyle} song={song} running={playing && motion}
+          lyrics={lyrics} indexStore={indexStore} status={lyricStatus} actions={actions}
+          trial={trackQuality?.isTrial && song.provider === 'netease'} />
+      ) : (
       <div className="nr-radio-center">
         {/* 左侧：横向错落封面电台波段 + 曲目信息 */}
         <div className="nr-stage-deck">
@@ -410,48 +466,7 @@ export const RadioStage = memo(function RadioStage({
                     : preparingFm ? '正在准备私人 FM…' : ''}
                 </p>
                 {song && (
-                  <div className="nr-stage-actions">
-                    {showNeteaseActions && canLike && (
-                      <button
-                        type="button"
-                        className={'nr-stage-act-btn nr-heart-btn' + (isLiked ? ' is-liked' : '')}
-                        aria-label={isLiked ? '取消喜欢' : '喜欢这首歌'}
-                        aria-pressed={isLiked}
-                        title={isLiked ? '取消喜欢' : '喜欢'}
-                        disabled={likeBusy}
-                        onClick={onToggleLike}
-                      >
-                        <Icon name={isLiked ? 'heartFill' : 'heart'} className="nr-icon is-sm" />
-                      </button>
-                    )}
-                    {canCollect && (
-                      <button
-                        type="button"
-                        className="nr-stage-act-btn"
-                        aria-label="收藏到歌单"
-                        title="收藏到歌单"
-                        onClick={onOpenPlaylistPicker}
-                      >
-                        <Icon name="plus" className="nr-icon is-sm" />
-                      </button>
-                    )}
-                    <button type="button" className="nr-stage-act-btn" aria-label="记片刻"
-                      title="记片刻" aria-haspopup="dialog" onClick={onMoments}>
-                      <Icon name="moment" className="nr-icon is-sm" />
-                    </button>
-                    {showNeteaseActions && canTrashFm && (
-                      <button
-                        type="button"
-                        className="nr-stage-act-btn nr-dislike-btn"
-                        aria-label="私人 FM 不喜欢并跳过"
-                        title="不喜欢并跳过"
-                        disabled={fmTrashBusy}
-                        onClick={onTrashFm}
-                      >
-                        <Icon name="dislike" className="nr-icon is-sm" />
-                      </button>
-                    )}
-                  </div>
+                  actions
                 )}
               </div>
             </div>
@@ -470,7 +485,7 @@ export const RadioStage = memo(function RadioStage({
         {/* 右侧：常驻完整大歌词 */}
         <div className="nr-stage-lyric-pane">{lyricSlot}</div>
       </div>
-
+      )}
     </section>
   );
 });

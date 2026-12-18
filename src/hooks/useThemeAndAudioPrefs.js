@@ -97,6 +97,11 @@ export function useThemeAndAudioPrefs({
     setAudioPrefs(savedPrefs);
   };
 
+  const handleChangeStageStyle = stageStyle => {
+    audioPrefsRef.current = saveAudioPrefs({ ...audioPrefsRef.current, stageStyle });
+    setAudioPrefs(audioPrefsRef.current);
+  };
+
   const handleToggleAutoOpenStage = nextEnabled => {
     const savedPrefs = saveAudioPrefs({
       ...audioPrefsRef.current,
@@ -269,6 +274,7 @@ export function useThemeAndAudioPrefs({
     fadeActiveRef,
     refreshAudioOutputDevices,
     handleToggleSmoothFadeIn,
+    handleChangeStageStyle,
     handleToggleAutoOpenStage,
     handleSelectOutputDevice,
     stopSmoothFade,

@@ -33,7 +33,7 @@ export const PlaylistCover = memo(function PlaylistCover({ url, className }) {
   return <span className={`${className} lw-cover-fallback`} aria-hidden="true" />;
 });
 
-export const SongArtwork = memo(function SongArtwork({ song, size, className, variant = 'small' }) {
+export function useSongCover(song, size) {
   const directSrc = coverUrl(song, size);
   const localId = !directSrc && song?.provider === 'local' && song?.id ? String(song.id) : null;
   const [resolvedLocal, setResolvedLocal] = useState(() => {
@@ -71,6 +71,11 @@ export const SongArtwork = memo(function SongArtwork({ song, size, className, va
   }, [localId]);
 
   const src = directSrc || (localId && resolvedLocal?.id === localId ? resolvedLocal.src : null);
+  return src;
+}
+
+export const SongArtwork = memo(function SongArtwork({ song, size, className, variant = 'small' }) {
+  const src = useSongCover(song, size);
   const [failed, markFailed] = useImageFailure(src);
   if (src && !failed) {
     return (

@@ -6,6 +6,21 @@ typedef void (*Notify)(bool playback, const char *json);
 static NSString *const StyleKey = @"VesperDesktopLyricStyle";
 static NSString *const OriginKey = @"VesperDesktopLyricOrigin";
 
+static BOOL validSavedColors(id colors) {
+    if (![colors isKindOfClass:NSDictionary.class] || [colors count] != 4) return NO;
+    id gradient = colors[@"gradient"];
+    if (![gradient isKindOfClass:NSNumber.class] ||
+        CFGetTypeID((__bridge CFTypeRef)gradient) != CFBooleanGetTypeID()) return NO;
+    for (NSString *key in @[@"solid", @"top", @"bottom"]) {
+        id value = colors[key];
+        if (![value isKindOfClass:NSNumber.class] ||
+            CFGetTypeID((__bridge CFTypeRef)value) == CFBooleanGetTypeID() ||
+            CFNumberIsFloatType((__bridge CFNumberRef)value) ||
+            [value longLongValue] < 0 || [value longLongValue] > 0xffffff) return NO;
+    }
+    return YES;
+}
+
 static NSString *jsonString(id value) {
     NSData *data = [NSJSONSerialization dataWithJSONObject:value options:0 error:nil];
     return [[NSString alloc] initWithData:data encoding:NSUTF8StringEncoding];
@@ -235,6 +250,34 @@ static void setControlFace(NSButton *button, NSString *symbol, NSString *fallbac
     CGFloat width = MIN(NSWidth(self.bounds) - 36, ceil([text sizeWithAttributes:attrs].width) + 1);
     CGFloat x = [_style[@"align"] isEqual:@"left"] ? 18 : (NSWidth(self.bounds) - width) / 2;
     NSRect rect = NSMakeRect(x, y, width, ceil(size * 1.45));
+    NSDictionary *colors = _style[@"colors"];
+    if (colors) {
+        [NSGraphicsContext saveGraphicsState];
+        CGContextRef context = NSGraphicsContext.currentContext.CGContext;
+        [shadow set];
+        CGContextBeginTransparencyLayer(context, NULL);
+        [attrs removeObjectForKey:NSShadowAttributeName];
+        attrs[NSForegroundColorAttributeName] = rgb([colors[@"solid"] unsignedIntValue]);
+        [text drawInRect:rect withAttributes:attrs];
+        if ([colors[@"gradient"] boolValue]) {
+            NSGradient *gradient = [[NSGradient alloc]
+                initWithStartingColor:rgb([colors[@"top"] unsignedIntValue])
+                endingColor:rgb([colors[@"bottom"] unsignedIntValue])];
+            CGContextSetBlendMode(context, kCGBlendModeSourceIn);
+            [gradient drawFromPoint:NSMakePoint(x, y) toPoint:NSMakePoint(x, y + size * 1.2)
+                options:NSGradientDrawsAfterEndingLocation];
+        }
+        CGFloat progress = primary && [_style[@"karaoke"] boolValue] ? self.progress : 0;
+        if (progress > 0 && progress < 1) {
+            CGContextSetBlendMode(context, kCGBlendModeDestinationIn);
+            CGContextSetRGBFillColor(context, 0, 0, 0, 0.62);
+            CGContextFillRect(context, NSMakeRect(x + width * progress, y,
+                width * (1 - progress), NSHeight(rect)));
+        }
+        CGContextEndTransparencyLayer(context);
+        [NSGraphicsContext restoreGraphicsState];
+        return;
+    }
     [text drawInRect:rect withAttributes:attrs];
     if (primary && [_style[@"karaoke"] boolValue] && self.progress > 0) {
         [NSGraphicsContext saveGraphicsState];
@@ -327,7 +370,10 @@ char *vesper_lyric_request(const char *raw, Notify notify) {
         panel.contentView = view;
         view.style = [request[@"defaults"] mutableCopy];
         NSDictionary *saved = [NSUserDefaults.standardUserDefaults dictionaryForKey:StyleKey];
-        if (saved) [view.style addEntriesFromDictionary:saved];
+        if (saved) {
+            [view.style addEntriesFromDictionary:saved];
+            if (!validSavedColors(saved[@"colors"])) [view.style removeObjectForKey:@"colors"];
+        }
         view.notify = notify;
         [NSNotificationCenter.defaultCenter addObserver:view selector:@selector(windowMoved:)
             name:NSWindowDidMoveNotification object:panel];

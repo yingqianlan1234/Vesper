@@ -625,15 +625,16 @@ impl Canvas<'_> {
         }
     }
 
-    fn karaoke_brush(
+    fn gradient_brush(
         &self,
-        split: f32,
+        start: Vector2,
+        end: Vector2,
         accent: u32,
         base: u32,
         alpha: f32,
     ) -> Result<ID2D1LinearGradientBrush> {
         let target = &self.renderer.target;
-        let half_pixel = self.pixel_width / 2.0;
+
         unsafe {
             let stops = target.CreateGradientStopCollection(
                 &[
@@ -651,8 +652,8 @@ impl Canvas<'_> {
             )?;
             target.CreateLinearGradientBrush(
                 &D2D1_LINEAR_GRADIENT_BRUSH_PROPERTIES {
-                    startPoint: Vector2::new(split - half_pixel, 0.0),
-                    endPoint: Vector2::new(split + half_pixel, 0.0),
+                    startPoint: start,
+                    endPoint: end,
                 },
                 None,
                 &stops,
@@ -669,36 +670,65 @@ impl Canvas<'_> {
         alpha: f32,
         progress: f32,
         stroke_width: f32,
+        colors: Option<super::LyricColors>,
     ) -> Result<()> {
         if alpha <= 0.0 {
             return Ok(());
         }
         let origin = Vector2::new(area.left, area.top);
         let shadow_offset = 1.6;
-        let (fill, split) = if progress <= 0.0 {
-            (rgb, None)
-        } else if progress >= 1.0 {
-            (palette.accent, None)
-        } else {
-            let mut metrics = DWRITE_TEXT_METRICS::default();
-            unsafe { layout.GetMetrics(&mut metrics)? };
-            let split =
-                (area.left + metrics.left + metrics.width * progress).clamp(area.left, area.right);
-            (rgb, Some(split))
-        };
         let target = &self.renderer.target;
+        let mut metrics = DWRITE_TEXT_METRICS::default();
+        unsafe { layout.GetMetrics(&mut metrics)? };
+        let split = (area.left + metrics.left + metrics.width * progress)
+            .clamp(area.left, area.right);
+        let half = self.pixel_width / 2.0;
+        let fill = colors.map_or(rgb, |c| c.solid);
+        let gradient = if let Some(c) = colors.filter(|c| c.gradient) {
+            let y = area.top + metrics.top;
+            Some(self.gradient_brush(
+                Vector2::new(0.0, y), Vector2::new(0.0, y + metrics.height),
+                c.top, c.bottom, alpha,
+            )?)
+        } else if colors.is_none() && progress > 0.0 && progress < 1.0 {
+            Some(self.gradient_brush(
+                Vector2::new(split - half, 0.0), Vector2::new(split + half, 0.0),
+                palette.accent, rgb, alpha,
+            )?)
+        } else {
+            None
+        };
+        // Keep the chosen hue on both sides of the karaoke boundary.
+        let paint = |draw: &dyn Fn(&ID2D1Brush)| unsafe {
+            let ink = if colors.is_none() && progress >= 1.0 { palette.accent } else { fill };
+            self.brush.SetColor(&color(ink, alpha));
+            let brush: &ID2D1Brush = match &gradient {
+                Some(gradient) => gradient,
+                None => &self.brush,
+            };
+            if colors.is_some() && progress > 0.0 && progress < 1.0 {
+                for (left, right, opacity) in [(area.left, split, 1.0), (split, area.right, 0.62)] {
+                    target.PushAxisAlignedClip(
+                        &rect(left, area.top, right, area.bottom), D2D1_ANTIALIAS_MODE_ALIASED,
+                    );
+                    brush.SetOpacity(opacity);
+                    draw(brush);
+                    target.PopAxisAlignedClip();
+                }
+                brush.SetOpacity(1.0);
+            } else {
+                draw(brush);
+            }
+        };
         let paths = self.lyric_path(layout, origin).and_then(|path| {
             let shadow = unsafe {
                 self.renderer
                     .factory
                     .CreateTransformedGeometry(&path, &Matrix3x2::translation(0.0, shadow_offset))?
             };
-            let gradient = split
-                .map(|x| self.karaoke_brush(x, palette.accent, fill, alpha))
-                .transpose()?;
-            Ok((path, shadow, gradient))
+            Ok((path, shadow))
         });
-        if let Ok((path, shadow, gradient)) = paths {
+        if let Ok((path, shadow)) = paths {
             unsafe {
                 target.PushAxisAlignedClip(&area, D2D1_ANTIALIAS_MODE_PER_PRIMITIVE);
                 self.brush.SetColor(&color(palette.shadow, alpha * 0.30));
@@ -711,12 +741,7 @@ impl Canvas<'_> {
                     stroke_width,
                     &self.renderer.lyric_stroke,
                 );
-                self.brush.SetColor(&color(fill, alpha));
-                let brush: &ID2D1Brush = match &gradient {
-                    Some(gradient) => gradient,
-                    None => &self.brush,
-                };
-                target.FillGeometry(&path, brush, None::<&ID2D1Brush>);
+                paint(&|brush| target.FillGeometry(&path, brush, None::<&ID2D1Brush>));
                 target.PopAxisAlignedClip();
             }
             return Ok(());
@@ -729,34 +754,14 @@ impl Canvas<'_> {
             palette.shadow,
             alpha * 0.30,
         );
-        let draw_native = |rgb| unsafe {
-            self.brush.SetColor(&color(rgb, alpha));
+        paint(&|brush| unsafe {
             target.DrawTextLayout(
                 origin,
                 layout,
-                &self.brush,
+                brush,
                 D2D1_DRAW_TEXT_OPTIONS_CLIP | D2D1_DRAW_TEXT_OPTIONS_ENABLE_COLOR_FONT,
             );
-        };
-        if let Some(split) = split {
-            for (left, right, rgb) in [
-                (area.left, split, palette.accent),
-                (split, area.right, fill),
-            ] {
-                if left < right {
-                    unsafe {
-                        target.PushAxisAlignedClip(
-                            &rect(left, area.top, right, area.bottom),
-                            D2D1_ANTIALIAS_MODE_PER_PRIMITIVE,
-                        );
-                        draw_native(rgb);
-                        target.PopAxisAlignedClip();
-                    }
-                }
-            }
-        } else {
-            draw_native(fill);
-        }
+        });
         Ok(())
     }
 
@@ -814,6 +819,7 @@ impl Canvas<'_> {
                 ease,
                 effects.progress,
                 (style.font_size as f32 * 0.10).clamp(2.4, 3.2),
+                style.colors,
             )?;
         }
         top += style.primary_height() as f32;
@@ -843,6 +849,7 @@ impl Canvas<'_> {
                 1.0,
                 0.0,
                 ((style.secondary_height() - 6) as f32 * 0.10).clamp(1.8, 2.2),
+                style.colors,
             )?;
             top = area.bottom;
         }
@@ -855,7 +862,7 @@ impl Canvas<'_> {
                 style.align,
                 DWRITE_FONT_WEIGHT_MEDIUM,
             )?;
-            self.lyric(&layout, area, &palette, palette.secondary, 1.0, 0.0, 1.8)?;
+            self.lyric(&layout, area, &palette, palette.secondary, 1.0, 0.0, 1.8, style.colors)?;
         }
         Ok(())
     }
@@ -886,7 +893,7 @@ impl Canvas<'_> {
             self.ink(
                 &layout,
                 Vector2::new(area.left, area.top),
-                AMBER,
+                palette.accent,
                 effects.shell,
             );
         }
@@ -1045,7 +1052,7 @@ mod tests {
                 )?;
                 assert!(canvas.lyric_path(&layout, origin).is_err());
                 let palette = palette(&Content::default(), LyricTheme::Contrast);
-                canvas.lyric(&layout, area, &palette, ICE, 1.0, 0.5, 2.8)
+                canvas.lyric(&layout, area, &palette, ICE, 1.0, 0.5, 2.8, None)
             })
             .unwrap();
         let pixels = surface.pixels();

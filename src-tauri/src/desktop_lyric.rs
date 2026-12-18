@@ -1674,6 +1674,43 @@ mod tests {
     }
 
     #[test]
+    fn v2_recovers_bad_colors_without_relaxing_commands() {
+        use serde_json::json;
+        let mut saved = json!({
+            "version": 2, "position": {"x": -560, "y": 95}, "style": {"fontSize": 36}
+        });
+        for colors in [
+            None,
+            Some(json!({"gradient": true, "solid": 16777216, "top": 0, "bottom": 0})),
+            Some(json!({"gradient": true, "solid": 0, "top": 0})),
+            Some(json!({"gradient": true, "solid": -1, "top": 0, "bottom": 0})),
+            Some(json!({"gradient": 1, "solid": 0, "top": 0, "bottom": 0})),
+            Some(json!(42)),
+        ] {
+            if let Some(colors) = colors {
+                saved["style"]["colors"] = colors.clone();
+                if let Ok(patch) = serde_json::from_value::<LyricStylePatch>(json!({"colors": colors})) {
+                    assert!(LyricStyle::default().merge(patch).is_err());
+                }
+            }
+            let placement: Placement = serde_json::from_value(saved.clone()).unwrap();
+            let restored = placement.migrate().unwrap();
+            assert_eq!(restored.position, Some(Position { x: -560, y: 95 }));
+            assert_eq!(restored.style.colors, None);
+            let patch = serde_json::from_value(json!({"theme": "warm"})).unwrap();
+            let changed = restored.style.merge(patch).unwrap();
+            assert_eq!(changed.theme, LyricTheme::Warm);
+            assert_eq!(changed.font_size, 36);
+        }
+        saved["style"]["colors"] = json!({
+            "gradient": true, "solid": 0, "top": 0xffffff, "bottom": 0
+        });
+        let placement: Placement = serde_json::from_value(saved.clone()).unwrap();
+        let roundtrip = serde_json::to_value(placement.migrate().unwrap()).unwrap();
+        assert_eq!(roundtrip["style"]["colors"], saved["style"]["colors"]);
+    }
+
+    #[test]
     fn validates_style_and_migrates_v1_placements() {
         let defaults = LyricStyle::default();
         let previous: Placement =

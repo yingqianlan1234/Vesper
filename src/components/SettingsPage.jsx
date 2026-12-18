@@ -1,4 +1,5 @@
 import React, { memo, useEffect, useRef, useState } from 'react';
+import { normalizeLyricColors } from '../utils/lyric-colors.js';
 import { PlaylistStorageNotice } from './PlaylistStorageNotice.jsx';
 import {
   NETEASE_QUALITIES,
@@ -48,6 +49,46 @@ const LYRIC_THEMES = [
   { id: 'warm', label: '暖金', dot: '#F5B762' },
   { id: 'accent', label: '随封面色', dot: 'var(--nr-glow, #73B3E6)' },
 ];
+const LYRIC_SWATCHES = [
+  ['冰白', 0xf0f4fa], ['琥珀', 0xf2a65a], ['暖金', 0xffda80],
+  ['薄荷', 0x78e6bd], ['天蓝', 0x73b3e6], ['淡紫', 0xc4afff], ['樱粉', 0xffa6c9],
+];
+const hexColor = value => '#' + value.toString(16).padStart(6, '0');
+
+function LyricColors({ colors, onUpdate }) {
+  const current = normalizeLyricColors(colors);
+  const update = patch => onUpdate({ colors: patch });
+  const rows = current.gradient ? [['top', '上'], ['bottom', '下']] : [['solid', '纯色']];
+  return (
+    <div className="nr-settings-field nr-lyric-colors">
+      <div className="nr-more-label-row">
+        <span className="nr-more-label">歌词颜色</span>
+        <div className="nr-seg-pills">
+          {['纯色', '渐变'].map((label, index) => (
+            <button key={label} type="button" aria-pressed={current.gradient === Boolean(index)}
+              className={'nr-seg-btn' + (current.gradient === Boolean(index) ? ' is-on' : '')}
+              onClick={() => update({ gradient: Boolean(index) })}>{label}</button>
+          ))}
+        </div>
+      </div>
+      {rows.map(([key, label]) => (
+        <div className="nr-lyric-swatches" key={key}>
+          {current.gradient && <span>{label}</span>}
+          {LYRIC_SWATCHES.map(([name, value]) => (
+            <button key={name} type="button" title={name} aria-label={label + name}
+              aria-pressed={current[key] === value} style={{ backgroundColor: hexColor(value) }}
+              onClick={() => update({ [key]: value })} />
+          ))}
+          <label style={{ backgroundColor: hexColor(current[key]) }} title="自定义颜色">
+            <input type="color" aria-label={label + '自定义颜色'} value={hexColor(current[key])}
+              onChange={e => update({ [key]: parseInt(e.target.value.slice(1), 16) })} />
+          </label>
+        </div>
+      ))}
+    </div>
+  );
+}
+
 const LYRIC_FONT_SIZES = [
   { size: 22, label: '小' },
   { size: 28, label: '中' },
@@ -889,6 +930,8 @@ export const SettingsPage = memo(function SettingsPage({
                     ))}
                   </div>
                 </div>
+
+                <LyricColors colors={lyricStyle.colors} onUpdate={onUpdateDesktopLyricStyle} />
 
                 <div className="nr-settings-field">
                   <div className="nr-more-label-row">

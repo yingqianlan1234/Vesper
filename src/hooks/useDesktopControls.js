@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
+import { normalizeLyricColors } from '../utils/lyric-colors.js';
 import { invoke } from '@tauri-apps/api/core';
 import { listen } from '@tauri-apps/api/event';
 import { getCurrentWindow } from '@tauri-apps/api/window';
@@ -132,7 +133,9 @@ export function useDesktopControls({
       .then(async () => {
         const res = await desktop.desktopLyricSet({
           enabled: desktopLyricRef.current.enabled,
-          style: patch,
+          style: patch.colors
+            ? { ...patch, colors: { ...normalizeLyricColors(desktopLyricRef.current.style.colors), ...patch.colors } }
+            : patch,
         });
         const next = normalizeDesktopLyricState(res, desktopLyricRef.current);
         desktopLyricRef.current = next;
@@ -465,6 +468,7 @@ export function useDesktopControls({
   }, [
     canDesktopLyric,
     desktopLyric.enabled,
+    desktopLyric.style.theme,
     song,
     lyrics,
     lyricStatus,

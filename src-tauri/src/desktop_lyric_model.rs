@@ -25,10 +25,44 @@ enum LyricAlign {
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Deserialize, Serialize)]
+#[serde(deny_unknown_fields)]
+struct LyricColors {
+    gradient: bool,
+    solid: u32,
+    top: u32,
+    bottom: u32,
+}
+
+impl LyricColors {
+    fn valid(&self) -> bool {
+        self.solid.max(self.top).max(self.bottom) <= 0xffffff
+    }
+}
+
+// Only saved styles may recover from invalid colors. Command patches remain strict.
+fn saved_colors<'de, D: serde::Deserializer<'de>>(
+    d: D,
+) -> std::result::Result<Option<LyricColors>, D::Error> {
+    let value = serde_json::Value::deserialize(d)?;
+    if !value.is_object() {
+        return Ok(None);
+    }
+    Ok(serde_json::from_value::<LyricColors>(value)
+        .ok()
+        .filter(LyricColors::valid))
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Deserialize, Serialize)]
 #[serde(rename_all = "camelCase", default, deny_unknown_fields)]
 struct LyricStyle {
     font_size: i32,
     theme: LyricTheme,
+    #[serde(
+        default,
+        deserialize_with = "saved_colors",
+        skip_serializing_if = "Option::is_none"
+    )]
+    colors: Option<LyricColors>,
     layout: LyricLayout,
     align: LyricAlign,
     panel_opacity: u8,
@@ -43,6 +77,7 @@ impl Default for LyricStyle {
         Self {
             font_size: 28,
             theme: LyricTheme::Night,
+            colors: None,
             layout: LyricLayout::Dual,
             align: LyricAlign::Center,
             panel_opacity: 82,
@@ -59,6 +94,7 @@ impl Default for LyricStyle {
 pub(crate) struct LyricStylePatch {
     font_size: Option<i64>,
     theme: Option<LyricTheme>,
+    colors: Option<LyricColors>,
     layout: Option<LyricLayout>,
     align: Option<LyricAlign>,
     panel_opacity: Option<i64>,
@@ -106,7 +142,14 @@ impl LyricStyle {
         let panel_opacity = patch.panel_opacity.unwrap_or(self.panel_opacity.into());
         let width = patch.width.unwrap_or(self.width.into());
         Self::validate_numbers(font_size, panel_opacity, width)?;
+        let colors = patch.colors.or(self.colors);
+        if let Some(c) = colors {
+            if !c.valid() {
+                return Err(err("validation", "桌面歌词颜色无效"));
+            }
+        }
         Ok(Self {
+            colors,
             font_size: font_size as i32,
             theme: patch.theme.unwrap_or(self.theme),
             layout: patch.layout.unwrap_or(self.layout),

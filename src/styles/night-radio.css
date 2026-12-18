@@ -3500,6 +3500,64 @@ html[data-ambient='off'] .nr-ambient-layer *,
   gap: 6px;
 }
 
+.nr-lyric-colors :is(.nr-more-label, .nr-seg-btn:not(.is-on)),
+.nr-lyric-swatches {
+  color: var(--nr-ink);
+}
+
+.nr-lyric-swatches {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 9px;
+  padding: 4px;
+  font-size: 12px;
+}
+
+.nr-lyric-swatches :is(button, label) {
+  position: relative;
+  width: 22px;
+  height: 22px;
+  border: 1px solid var(--nr-ink);
+  border-radius: 50%;
+  outline: 2px solid transparent;
+  outline-offset: 2px;
+  transition: outline-color var(--dur-ui), transform var(--dur-press), background-color var(--dur-ui);
+}
+
+.nr-lyric-swatches :is([aria-pressed='true'], :focus-within) {
+  outline-color: var(--nr-ink);
+}
+
+.nr-lyric-swatches :is(button, label):hover {
+  transform: scale(1.1);
+}
+
+.nr-lyric-swatches label {
+  margin-left: 4px;
+  border-radius: 6px;
+}
+
+.nr-lyric-swatches label::after {
+  content: '+';
+  position: absolute;
+  inset: 0;
+  text-align: center;
+  color: white;
+  text-shadow: 0 0 2px black, 0 0 3px black;
+  font: bold 16px/20px sans-serif;
+  pointer-events: none;
+}
+
+.nr-lyric-swatches input {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  opacity: 0;
+  cursor: pointer;
+}
+
 .nr-dlyric-split {
   display: flex;
   align-items: center;

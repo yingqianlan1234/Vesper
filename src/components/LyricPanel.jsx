@@ -62,7 +62,7 @@ export const LyricPanel = memo(function LyricPanel({
   const heldPointer = useRef(null);
   const timer = useRef(null);
   const rowAnimations = useRef(new Map());
-  const rowOffsets = useRef(new Map());
+  const rowMetrics = useRef(new Map());
   const stopRowMotion = () => {
     for (const animation of rowAnimations.current.values()) animation.cancel();
     rowAnimations.current.clear();
@@ -153,7 +153,7 @@ export const LyricPanel = memo(function LyricPanel({
     prevLyricsRef.current = lyrics;
     if (changed || activeIndex < 0) {
       stopRowMotion();
-      rowOffsets.current.clear();
+      rowMetrics.current.clear();
       hasPositioned.current = false;
     }
     if (changed && !following) {
@@ -181,38 +181,44 @@ export const LyricPanel = memo(function LyricPanel({
       (container.clientHeight > 0 && Math.abs(delta) > container.clientHeight * .85);
     const rows = container.children;
     const radius = Math.ceil(container.clientHeight / 32) + 2;
-    const offsets = new Map();
+    const metrics = new Map();
     const moves = [];
     for (let i = Math.max(0, activeIndex - radius); i <= Math.min(rows.length - 1, activeIndex + radius); i++) {
       const row = rows[i];
       const top = row.offsetTop;
-      offsets.set(row, top);
+      // Scale about the row center without animating layout or changing the scroll target.
+      const center = top + row.offsetHeight / 2;
+      const style = window.getComputedStyle(row);
+      const size = parseFloat(style.fontSize) || 1;
+      metrics.set(row, { center, size });
       if (!snap && row.animate) {
         // Retarget from the visible position, including any unfinished previous transition.
         const previous = rowAnimations.current.get(row);
-        const shift = previous && previous.playState !== 'finished' ? rowShift(row) : 0;
-        const distance = (rowOffsets.current.get(row) ?? top) - top + delta + shift;
+        const moving = previous && previous.playState !== 'finished';
+        const before = rowMetrics.current.get(row);
+        const scale = (before?.size ?? size) / size * (moving ? parseFloat(style.scale) || 1 : 1);
+        const distance = (before?.center ?? center) - center + delta + (moving ? rowShift(row) : 0);
         // No need for a Web Animation if the whole path is outside the clip.
         const end = top - target;
         if (Math.min(end, end + distance) > container.clientHeight ||
             Math.max(end, end + distance) + row.offsetHeight < 0) continue;
-        moves.push({ row, distance });
+        moves.push({ row, distance, scale });
       }
     }
     stopRowMotion();
-    rowOffsets.current = offsets;
+    rowMetrics.current = metrics;
     if (container.scrollTo) {
       container.scrollTo({ top: target, behavior: snap || moves.length ? 'auto' : 'smooth' });
     } else {
       container.scrollTop = target;
     }
     // One trajectory for the whole verse; no delayed tail behind short cues.
-    const duration = Math.abs(delta) > 110 ? 300 : 240;
-    for (const { row, distance } of moves) {
-      if (Math.abs(distance) < 1) continue;
+    const duration = Math.min(380, 280 + Math.abs(delta) * .5);
+    for (const { row, distance, scale } of moves) {
+      if (Math.abs(distance) < 1 && scale === 1) continue;
       rowAnimations.current.set(row, row.animate([
-        { translate: '0 ' + distance + 'px' }, { translate: '0 0px' },
-      ], { duration, easing: 'cubic-bezier(.24, .78, .28, 1)' }));
+        { translate: '0 ' + distance + 'px', scale }, { translate: '0 0px', scale: 1 },
+      ], { duration, easing: 'cubic-bezier(.25, .65, .3, 1)' }));
     }
   }, [activeIndex, following, lyrics, transitioning, showRomaji, showTrans, motion]);
 

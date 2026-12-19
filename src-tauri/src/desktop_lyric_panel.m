@@ -138,8 +138,12 @@ static void setControlFace(NSButton *button, NSString *symbol, NSString *fallbac
     return self;
 }
 
+- (BOOL)showsTranslation {
+    return [_style[@"showTranslation"] boolValue] && [_content[@"translation"] length];
+}
+
 - (NSString *)secondary {
-    if ([_style[@"showTranslation"] boolValue] && [_content[@"translation"] length]) return _content[@"translation"];
+    if (self.showsTranslation) return _content[@"translation"];
     return [_style[@"layout"] isEqual:@"dual"] ? _content[@"nextText"] : nil;
 }
 
@@ -343,7 +347,22 @@ static void setControlFace(NSButton *button, NSString *symbol, NSString *fallbac
     [self drawLine:_content[@"text"] y:y size:font color:color primary:YES];
     y += ceil(font * 1.4);
     if (self.secondary.length) {
-        [self drawLine:self.secondary y:y size:font * 0.66 color:self.accent primary:NO];
+        if (self.showsTranslation) {
+            [self drawLine:self.secondary y:y size:font * 0.66 color:self.accent primary:NO];
+        } else {
+            // Composite each complete line, including its gradient and shadow.
+            CGContextRef ctx = NSGraphicsContext.currentContext.CGContext;
+            static const CGPoint offsets[] = {{-1,0}, {1,0}, {0,-1}, {0,1}, {0,0}};
+            for (NSUInteger i = 0; i < 5; i++) {
+                CGContextSaveGState(ctx);
+                CGContextTranslateCTM(ctx, offsets[i].x, offsets[i].y);
+                CGContextSetAlpha(ctx, i == 4 ? 0.45 : 0.25);
+                CGContextBeginTransparencyLayer(ctx, NULL);
+                [self drawLine:self.secondary y:y size:font * 0.66 color:self.accent primary:NO];
+                CGContextEndTransparencyLayer(ctx);
+                CGContextRestoreGState(ctx);
+            }
+        }
         y += ceil(font * 0.92) + 2;
     }
     if ([_style[@"showRomaji"] boolValue]) [self drawLine:_content[@"romaji"] y:y size:15 color:rgb(0xcbd5e1) primary:NO];

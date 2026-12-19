@@ -837,20 +837,28 @@ impl Canvas<'_> {
                 style.align,
                 DWRITE_FONT_WEIGHT_MEDIUM,
             )?;
-            self.lyric(
-                &layout,
-                area,
-                &palette,
-                if translation {
-                    palette.accent
-                } else {
-                    palette.secondary
-                },
-                1.0,
-                0.0,
-                ((style.secondary_height() - 6) as f32 * 0.10).clamp(1.8, 2.2),
-                style.colors,
-            )?;
+            let draw = |dx: f32, dy: f32, alpha: f32| {
+                self.lyric(
+                    &layout,
+                    rect(area.left + dx, area.top + dy, area.right + dx, area.bottom + dy),
+                    &palette,
+                    if translation { palette.accent } else { palette.secondary },
+                    alpha,
+                    0.0,
+                    ((style.secondary_height() - 6) as f32 * 0.10).clamp(1.8, 2.2),
+                    style.colors,
+                )
+            };
+            if translation {
+                draw(0.0, 0.0, 1.0)?;
+            } else {
+                // Move the gradient and outline with the glyphs. Keep the center pass last.
+                const R: f32 = 1.0;
+                for (dx, dy) in [(-R, 0.0), (R, 0.0), (0.0, -R), (0.0, R)] {
+                    draw(dx, dy, 0.25)?;
+                }
+                draw(0.0, 0.0, 0.45)?;
+            }
             top = area.bottom;
         }
         if style.romaji(content) {

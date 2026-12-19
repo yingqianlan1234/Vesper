@@ -3324,7 +3324,8 @@ html[data-ambient='off'] .nr-ambient-layer *,
   font-size: clamp(16px, min(1.6vw, 2.6vh), 22px);
   line-height: 1.6;
   transform-origin: left center;
-  transition: color var(--dur-ui), background-color 105ms, transform 195ms var(--ease-out);
+  transition: color 260ms ease-out, background-color 105ms,
+    transform 280ms var(--ease-out), filter 280ms cubic-bezier(.25, .65, .3, 1);
 }
 
 .lyric-line:hover {
@@ -3337,7 +3338,11 @@ html[data-ambient='off'] .nr-ambient-layer *,
   transform: translateX(2px) scale(0.992);
 }
 
+.lyric-line[data-depth='3'] { filter: blur(1.8px); }
+.lyric-line[data-depth='2'] { filter: blur(1.2px); }
+
 .lyric-line[data-depth='1'] {
+  filter: blur(.65px);
   color: var(--nr-muted);
 }
 

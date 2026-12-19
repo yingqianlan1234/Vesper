@@ -45,6 +45,7 @@ export const FloatingDock = memo(function FloatingDock({
   muted,
   volume,
   onToggleMute,
+  onVolumeAdjust,
   onVolumeChange,
   onVolumeCommit,
   onOpenQueue,
@@ -80,6 +81,19 @@ export const FloatingDock = memo(function FloatingDock({
   onToggleDesktopLyricLock,
 }) {
   const [openPopover, setOpenPopover] = useState(false);
+  const volumeControl = useRef(null);
+
+  useEffect(() => {
+    const control = volumeControl.current;
+    const handleWheel = event => {
+      if (!event.deltaY || event.ctrlKey) return;
+      event.preventDefault();
+      onVolumeAdjust(event.deltaY < 0 ? 0.02 : -0.02);
+    };
+    control.addEventListener('wheel', handleWheel, { passive: false });
+    return () => control.removeEventListener('wheel', handleWheel);
+  }, [onVolumeAdjust]);
+
   const optionsButton = useRef(null);
   const present = usePanelPresence(openPopover);
   const optionsPanel = useRef(null);
@@ -264,7 +278,7 @@ export const FloatingDock = memo(function FloatingDock({
         <span className="sr-only">{modeText}</span>
         <span className="lw-dot" data-on={mode === 'sequential' ? 'false' : 'true'} aria-hidden="true" />
       </button>
-      <div className="nr-volume">
+      <div className="nr-volume" ref={volumeControl}>
         <button
           type="button"
           className="lw-icon-btn tool"
@@ -282,9 +296,19 @@ export const FloatingDock = memo(function FloatingDock({
             type="range"
             min="0"
             max="1"
-            step="0.05"
+            step="0.01"
             style={{ '--nr-v': `${muted ? 0 : volume * 100}%` }}
             value={volume}
+            onKeyDown={e => {
+              if (e.ctrlKey || e.metaKey || e.altKey) return;
+              if (e.key === 'ArrowUp' || e.key === 'ArrowRight') {
+                e.preventDefault();
+                onVolumeAdjust(0.05);
+              } else if (e.key === 'ArrowDown' || e.key === 'ArrowLeft') {
+                e.preventDefault();
+                onVolumeAdjust(-0.05);
+              }
+            }}
             onChange={e => onVolumeChange(Number(e.target.value))}
             onPointerUp={onVolumeCommit}
           />

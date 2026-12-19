@@ -1971,6 +1971,7 @@ export function App({
           stopSmoothFade({ restoreVolume: false });
           audio.current.muted = !audio.current.muted;
         }}
+        onVolumeAdjust={adjustVolume}
         onVolumeChange={v => {
           stopSmoothFade({ restoreVolume: false });
           audio.current.volume = v;

@@ -1838,11 +1838,16 @@ export function usePlayback({
     const visited = new Set();
     const key = track => track && `${track.provider}:${track.id}`;
     const limit = Math.min(queue.tracks.length, 20);
-    const choose = (q, index) => mode === 'shuffle'
-      ? shuffleStep(q.tracks, index, q[queueShuffle], delta, automatic, Math.random, failed)
-      : { index: automatic && !failed.size && startIndex == null
+    const choose = (q, index) => {
+      // FM 到队尾时由下方的补歌流程接管，不能回到已播曲目。
+      if (!plan && (q.type === 'fm' || q.source === 'fm') && delta > 0 && index + 1 >= q.tracks.length) {
+        return { index: -1 };
+      }
+      if (mode === 'shuffle') return shuffleStep(q.tracks, index, q[queueShuffle], delta, automatic, Math.random, failed);
+      return { index: automatic && !failed.size && startIndex == null
         ? nextIndex(mode, index, q.tracks.length)
         : manualIndex(mode, index, q.tracks.length, delta) };
+    };
     const first = startIndex == null ? choose(queue, queue.index) : { index: startIndex };
     const finish = () => {
       audio.current.pause();

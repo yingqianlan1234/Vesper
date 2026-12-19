@@ -66,9 +66,9 @@ export function makeFmState(generation = 0, accountId = null, tracks = []) {
     firstPlay: !tracks.length, pending: null, error: '', autoStart: false, waitingFor: null,
   };
 }
-export function nextIndex(mode,index,length,random=Math.random){if(length<=0)return -1;if(mode==='repeat-one')return index;if(mode==='list-loop')return (index+1)%length;if(mode==='shuffle'){if(length===1)return 0;return (index+1+Math.floor(random()*(length-1)))%length;}return index+1<length?index+1:-1;}
+export function nextIndex(mode,index,length,random=Math.random){if(length<=0)return -1;if(mode==='repeat-one')return index;if(mode==='list-loop'||mode==='sequential')return (index+1)%length;if(mode==='shuffle'){if(length===1)return 0;return (index+1+Math.floor(random()*(length-1)))%length;}return index+1<length?index+1:-1;}
 
-export function manualIndex(mode,index,length,delta,random=Math.random){if(length<=0)return -1;if(mode==='shuffle'&&length>1)return (index+1+Math.floor(random()*(length-1)))%length;const next=index+delta;if(mode==='list-loop')return (next+length)%length;return next>=0&&next<length?next:-1;}
+export function manualIndex(mode,index,length,delta,random=Math.random){if(length<=0)return -1;if(mode==='shuffle'&&length>1)return (index+1+Math.floor(random()*(length-1)))%length;const next=index+delta;if(mode==='list-loop'||(mode==='sequential'&&delta===1))return (next+length)%length;return next>=0&&next<length?next:-1;}
 
 export function queueMode(mode,queue){return queue?.type==='fm'||queue?.source==='fm'?'sequential':mode;}
 

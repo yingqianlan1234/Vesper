@@ -1,9 +1,18 @@
-import test from 'node:test';import assert from 'node:assert/strict';import {makePlaybackState,restorePlaybackState,makeQqPlaybackState,restoreQqPlaybackState,nextIndex,coverForStorage,reorderQueueTracks,computePlayNextTarget} from './playback-state.js';
+import test from 'node:test';import assert from 'node:assert/strict';import {makePlaybackState,restorePlaybackState,makeQqPlaybackState,restoreQqPlaybackState,nextIndex,manualIndex,coverForStorage,reorderQueueTracks,computePlayNextTarget} from './playback-state.js';
 import { recordShuffleTrack, shuffleStep } from './playback-state.js';
+
+test('顺序播放在队尾自动和手动前进均回到首曲，首曲不向后回绕', () => {
+  assert.equal(nextIndex('sequential', 2, 3), 0);
+  assert.equal(manualIndex('sequential', 2, 3, 1), 0);
+  assert.equal(manualIndex('sequential', 0, 3, -1), -1);
+  assert.equal(manualIndex('sequential', 2, 3, -1), 1);
+  assert.equal(nextIndex('sequential', 0, 1), 0);
+  assert.equal(manualIndex('sequential', 0, 1, 1), 0);
+});
 const track={id:12,name:'合成歌曲',ar:[{name:'合成歌手'}],al:{name:'合成专辑',picUrl:'https://example.invalid/private'},url:'https://example.invalid/audio?token=secret',cookie:'secret',dt:120000,provider:'netease',accountId:1};
 const queue={tracks:[track],index:0,source:'playlist'};
 test('只保存白名单，恢复时拒绝不同平台和账号',()=>{const s=makePlaybackState({accountId:1,normalQueue:queue,fmQueue:null,current:{provider:'netease',kind:'normal',index:0,position:17},mode:'shuffle',volume:.4,muted:true});assert(!JSON.stringify(s).includes('https'));assert(!JSON.stringify(s).includes('secret'));assert.equal(restorePlaybackState(s,2),null);assert.equal(restorePlaybackState({...s,provider:'qqmusic'},1),null);const r=restorePlaybackState(s,1);assert.equal(r.normalQueue.tracks[0].name,'合成歌曲');assert.equal(r.current.position,17);assert.equal(r.mode,'shuffle');assert.equal(r.muted,true);});
-test('FM 与普通队列独立，单曲与随机模式可用',()=>{const s=makePlaybackState({accountId:1,normalQueue:queue,fmQueue:{...queue,source:'fm'},current:{provider:'netease',kind:'fm',index:0,position:1},mode:'repeat-one',volume:1,muted:false});assert.equal(s.normalQueue.source,'playlist');assert.equal(s.fmQueue.source,'fm');assert.equal(s.current.kind,'fm');assert.equal(nextIndex('repeat-one',0,2),0);assert.equal(nextIndex('shuffle',0,2,()=>0),1);assert.equal(nextIndex('sequential',1,2),-1);});
+test('FM 与普通队列独立，单曲与随机模式可用',()=>{const s=makePlaybackState({accountId:1,normalQueue:queue,fmQueue:{...queue,source:'fm'},current:{provider:'netease',kind:'fm',index:0,position:1},mode:'repeat-one',volume:1,muted:false});assert.equal(s.normalQueue.source,'playlist');assert.equal(s.fmQueue.source,'fm');assert.equal(s.current.kind,'fm');assert.equal(nextIndex('repeat-one',0,2),0);assert.equal(nextIndex('shuffle',0,2,()=>0),1);assert.equal(nextIndex('sequential',1,2),0);});
 test('QQ 队列使用单独平台与账号，保留安全专辑封面且不持久化地址或凭据',()=>{const q={source:'playlist',index:0,tracks:[{...track,id:'MID1',mediaMid:'FILE1',album:{name:'合成专辑',picUrl:'http://y.gtimg.cn/music/photo_new/T002R300x300M000ALB1.jpg'}}]};const state=makeQqPlaybackState({accountId:1,queue:q,position:9,mode:'shuffle',volume:.5,muted:false});assert(!JSON.stringify(state).includes('secret'));assert.equal(state.queue.tracks[0].coverUrl,'https://y.gtimg.cn/music/photo_new/T002R300x300M000ALB1.jpg');assert.equal(restoreQqPlaybackState(state,2),null);const restored=restoreQqPlaybackState(state,1);assert.equal(restored.queue.tracks[0].mediaMid,'FILE1');assert.equal(restored.queue.tracks[0].album.picUrl,'https://y.gtimg.cn/music/photo_new/T002R300x300M000ALB1.jpg');assert.equal(restorePlaybackState(state,1),null);assert.throws(()=>makeQqPlaybackState({accountId:1,queue:{...q,tracks:[{...q.tracks[0],id:'https://bad'}]}}));const unsafe={source:'playlist',index:0,tracks:[{...track,id:'MID2',album:{name:'合成',picUrl:'https://y.gtimg.cn/music/photo_new/T002R300x300M000ALB1.jpg?token=secret'}}]};assert.equal(makeQqPlaybackState({accountId:1,queue:unsafe}).queue.tracks[0].coverUrl,undefined);});
 test('私人 FM 仅保存受限的无参数网易封面并在恢复时保留',()=>{
  const fmTrack={...track,album:{name:'专辑',picUrl:'http://p1.music.126.net/Ab_c-1==/109951168912345678.jpg'}};

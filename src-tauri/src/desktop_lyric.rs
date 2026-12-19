@@ -1918,7 +1918,7 @@ mod tests {
         let content = Content {
             title: "夜间广播 · Night Radio".into(),
             text: "PRISM DESKTOP LYRICS".into(),
-            next_text: "NEXT LINE".into(),
+            next_text: "NEXT █ LINE".into(),
             playing: true,
             ..Default::default()
         };
@@ -1977,7 +1977,13 @@ mod tests {
                     assert!(count_color(0xfff2a65a, true) > 0);
                     assert_eq!(count_color(0xfff2a65a, false), 0);
                     assert!(count_color(0xfff0f4fa, false) > 0);
-                    assert!(pixels[at(0, primary_bottom)..].contains(&0xff8fa2bc));
+                    // 0xff8fa2bc was the fully opaque secondary color from a single pass at alpha 1.0.
+                    // Since 5bb41d2, the candidate line uses four offset passes at 0.25 and one
+                    // center pass at 0.45, each with a shadow at 0.30 times the pass opacity.
+                    // Fully covered pixels composite to premultiplied 0xe36b7a8f
+                    // (alpha 0.8898 rounds to 0xe3, RGB 107/122/143). The block glyph ensures
+                    // full interior coverage at each DPI, verified on Windows at 96/120/144 DPI.
+                    assert!(pixels[at(0, primary_bottom)..].contains(&0xe36b7a8f));
                 }
             }
         }

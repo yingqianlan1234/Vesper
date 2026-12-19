@@ -8,7 +8,9 @@ const activateSong = el => {
 };
 
 import { JSDOM } from 'jsdom';
-import { build } from 'vite';
+import { mock } from 'node:test';
+import { setTimeout as sleep } from 'node:timers/promises';
+import { build, normalizePath } from 'vite';
 import react from '@vitejs/plugin-react';
 import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
@@ -188,7 +190,7 @@ window.__TAURI_INTERNALS__ = {
 const wait = async (fn, label) => {
   for (let i = 0; i < 400; i++) {
     if (fn()) return;
-    await new Promise(r => setTimeout(r, 10));
+    await sleep(10);
   }
   throw Error('等待超时: ' + label);
 };
@@ -213,7 +215,7 @@ try {
       name: 'expose-playback-for-test',
       enforce: 'pre',
       transform(code, id) {
-        if (id === resolve('src/App.jsx')) {
+        if (id === normalizePath(resolve('src/App.jsx'))) {
           return code.replace('playbackDepsRef.current = {', `
             window.testPlayback = { play, workRef, playbackDepsRef };
             playbackDepsRef.current = {
@@ -223,6 +225,9 @@ try {
     }],
     build: { outDir: temp, emptyOutDir: false, rollupOptions: { input: resolve('src/main.jsx') } },
   });
+  // 模拟音频不会自然前进。仅在指定步骤推进看门狗和退避时钟，DOM 轮询使用真实时间。
+  const timings = globalThis.__VESPER_RECOVERY_TIMINGS__;
+  mock.timers.enable({ apis: ['Date', 'setInterval', 'setTimeout'], now: Date.now() });
   await import(pathToFileURL(join(temp, built.output.find(x => x.type === 'chunk' && x.isEntry).fileName)));
 
   await wait(() => button('私人 FM'), '私人 FM 入口');
@@ -244,10 +249,10 @@ try {
   assert.equal(document.querySelectorAll('audio').length, 1);
 
   // 2. 达到自动恢复上限后，用户拖动进度条与点击播放必须立即重连恢复
-  await new Promise(r => setTimeout(r, 45));
+  mock.timers.tick(timings.minGapMs);
   failNextPlay = true;
   audio.dispatchEvent(new Event('error'));
-  await wait(() => neteaseSeq >= 3, '第2次自动恢复尝试');
+  await wait(() => neteaseSeq === 3 && paused && mediaError && !failNextPlay, '第2次自动恢复播放失败');
   // 此时流仍坏且已达 2 次自动恢复上限，拖动进度条必须直接走手动恢复
   const slider = document.querySelector('input[aria-label="播放进度"]');
   assert(slider, '应存在播放进度滑块');
@@ -260,12 +265,12 @@ try {
   mediaError = { code: 2 };
   paused = true;
   audio.dispatchEvent(new Event('error'));
-  await wait(() => neteaseSeq >= 5, '误差后再自动恢复一次前等待窗口');
+  await wait(() => neteaseSeq === 5 && !paused && audio.src.endsWith('/netease-5.mp3'), '拖动后再次自动恢复');
   // 若自动恢复已触发并成功，这里显式模拟死流停播态后再测试点播放恢复
   failNextPlay = true;
-  await new Promise(r => setTimeout(r, 45));
+  mock.timers.tick(timings.minGapMs);
   audio.dispatchEvent(new Event('error'));
-  await wait(() => paused && mediaError != null, '进入需人工恢复的停播状态');
+  await wait(() => neteaseSeq === 6 && paused && mediaError != null, '进入需人工恢复的停播状态');
   const seqBeforeClick = neteaseSeq;
   const playToggle = document.querySelector('.nr-dock-island .play-toggle');
   playToggle.click();
@@ -278,13 +283,13 @@ try {
       releaseStaleResolve = resolveWaiter;
     }),
   };
-  await new Promise(r => setTimeout(r, 45));
+  mock.timers.tick(timings.minGapMs);
   audio.dispatchEvent(new Event('error'));
   await wait(() => !holdNeteaseResolve, '断流重连请求已在途');
   document.querySelector('.nr-dock-island .transport.is-next').click();
   await wait(() => document.querySelector('.nr-stage-heading h1')?.textContent === '网易乙', '切到网易乙');
   releaseStaleResolve();
-  await new Promise(r => setTimeout(r, 40));
+  await new Promise(resolve => setImmediate(resolve));
   assert.equal(document.querySelector('.nr-stage-heading h1')?.textContent, '网易乙', '过期恢复不得覆盖新歌');
   assert.equal(document.querySelectorAll('audio').length, 1);
 
@@ -331,6 +336,8 @@ try {
   audio.dispatchEvent(new Event('timeupdate'));
   readyState = 1;
   audio.dispatchEvent(new Event('stalled'));
+  const freeze = () => mock.timers.tick(timings.stallTimeoutMs + timings.intervalMs);
+  freeze();
   await wait(() => qqSeq >= 2 && audio.src.includes('vespermedia.localhost/2222'), 'QQ 卡死看门狗触发自动重载');
   await wait(() => !paused && Math.abs(audio.currentTime - 65) < 0.01, 'QQ 从断点 65 秒继续播放');
   assert.equal(document.querySelectorAll('audio').length, 1);
@@ -339,14 +346,18 @@ try {
   globalThis.__VESPER_RECOVERY_TIMINGS__.maxAttempts = 3;
   audio.currentTime = 72;
   qqOffline = true;
+  mock.timers.tick(timings.intervalMs); // 首次检查记录从 65 到 72 秒的进度
+  freeze();
   await wait(() => qqSeq === 3, '无 stalled/error/timeupdate 的静默冻结');
   qqOffline = false;
+  mock.timers.tick(timings.minGapMs);
   await wait(() => qqSeq === 4 && !paused, '没有 online 事件也能退避重试');
   assert.equal(audio.currentTime, 72);
   assert(audio.src.includes('vespermedia.localhost/4444'));
 
   // 6. 预算耗尽后停止，手动恢复重置预算。退避期间暂停必须取消 online 和定时重试。
   audio.dispatchEvent(new Event('error'));
+  mock.timers.tick(timings.minGapMs);
   await wait(() => paused, '自动重连达到上限');
   window.dispatchEvent(new Event('online'));
   assert.equal(qqSeq, 4);
@@ -359,7 +370,8 @@ try {
   playToggle.click();
   qqOffline = false;
   window.dispatchEvent(new Event('online'));
-  await new Promise(r => setTimeout(r, 200));
+  mock.timers.tick(200);
+  await new Promise(resolve => setImmediate(resolve));
   assert.equal(qqSeq, 6);
   assert(paused);
 
@@ -377,7 +389,6 @@ try {
   assert(audio.src.includes('vespermedia.localhost/9999'));
 
   // 8. 换源归零后，元数据到达前暂停，手动播放仍使用原断点。
-  const timings = globalThis.__VESPER_RECOVERY_TIMINGS__;
   timings.minGapMs = 0;
   timings.maxAttempts = 6;
   for (const lateEvent of [null, 'playing', 'seeked']) {
@@ -440,6 +451,7 @@ try {
 
   console.log('通过：静默冻结、取流失败退避、暂停取消、online 唤醒、网易云/QQ 断流与卡死自愈、坏流拖动进度条与点播放恢复、在途切歌隔离与单 audio 约束');
 } finally {
+  mock.timers.reset();
   delete globalThis.__VESPER_RECOVERY_TIMINGS__;
   dom.window.close();
   if (resolve(temp).startsWith(resolve(tmpdir(), 'prism-recovery-'))) {

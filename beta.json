@@ -1,23 +1,23 @@
 {
-  "version": "v1.6.9-pre.2",
-  "notes": "# Vesper 1.6.9-pre.2（预发布版）\n\n预发布版，本版两件事：\n\n- 悬浮歌词状态记忆：开关、锁定与位置都会记住，重启应用自动恢复到上次的样子。\n- 断连自动重连：开关梯子、切换网络导致断网后，播放会自动重新拉流并从断开进度附近续播，不用再重启应用。\n\n## 请帮忙验证\n\n- 播放中开关一次梯子（或断网再恢复），看播放是否自动恢复、是否从断开进度附近续播而不是从头开始\n- 重启应用后，悬浮歌词是否按上次的开关/锁定/位置自动恢复",
-  "pub_date": "2026-12-19T04:39:11Z",
+  "version": "v1.6.9-pre.3",
+  "notes": "# Vesper 1.6.9-pre.3（预发布版）\n\n预发布版，本版三件事：\n\n- 悬浮歌词状态记忆：开关、锁定与位置都会记住，重启应用自动恢复到上次的样子。\n- 断连自动重连：断网后播放会自动重新拉流，并从断开进度附近续播，不用再重启应用。\n- 代理断连自动切直连：代理（梯子）不可用时，请求自动改走直连；代理恢复后自动切回代理。网易云和 QQ 音乐都是国内服务，直连本来就通。\n\n## 请帮忙验证\n\n- 播放中关掉梯子，看播放是否不断播、或只是短暂卡顿后经直连继续播放\n- 再把梯子打开，播放应无感知、不中断\n- 重启应用后，悬浮歌词是否按上次的开关/锁定/位置自动恢复",
+  "pub_date": "2026-12-19T07:41:53Z",
   "platforms": {
     "windows-x86_64": {
-      "url": "https://github.com/yingqianlan1234/Vesper/releases/download/v1.6.9-pre.2/Vesper_1.6.9-pre.2_x64-setup.exe",
-      "signature": "dW50cnVzdGVkIGNvbW1lbnQ6IHNpZ25hdHVyZSBmcm9tIHRhdXJpIHNlY3JldCBrZXkKUlVTeFhqc3hUVGlIRWEyOVZoWmgza3dwY25XMVdrc24yZzEwNTltTWhNYXZNUGpqRHFpMmlwN0NYTHRBSVc2WnZZTTYvbUo3M0JBY2o5RU9sWDNVY3FMdHQ4OWpiWUI4L3dRPQp0cnVzdGVkIGNvbW1lbnQ6IHRpbWVzdGFtcDoxNzk3NjU1MTIzCWZpbGU6VmVzcGVyXzEuNi45LXByZS4yX3g2NC1zZXR1cC5leGUJdmVyc2lvbjoxLjYuOS1wcmUuMgovdW9SWmZYRnJVOHliN1JRR3VEMkNvZ2d6QS93NjBSNjFPWmY4S29DSUE3N1NVeWVjbmJRRmE5cG83ZHZaTmdXL2NvV2lQazByVU5JSWVjdXIvYlpDUT09Cg=="
+      "url": "https://github.com/yingqianlan1234/Vesper/releases/download/v1.6.9-pre.3/Vesper_1.6.9-pre.3_x64-setup.exe",
+      "signature": "dW50cnVzdGVkIGNvbW1lbnQ6IHNpZ25hdHVyZSBmcm9tIHRhdXJpIHNlY3JldCBrZXkKUlVTeFhqc3hUVGlIRWEzN3VRWTV0aklGYndpeE1jVnc2TzJCWnJORU9Xc2RIeU03M0hDQWJrOVV5VUd0MndVUHdHZFpMTDVvMDhNQ01PVGRFTlROZk5JTlk3bU1za3ZqS3c4PQp0cnVzdGVkIGNvbW1lbnQ6IHRpbWVzdGFtcDoxNzk3NjY2MDg5CWZpbGU6VmVzcGVyXzEuNi45LXByZS4zX3g2NC1zZXR1cC5leGUJdmVyc2lvbjoxLjYuOS1wcmUuMwpkSU55cVM2aDdTMkdqNVFLdXpBVFFyVUcybDN3cWhXK1pWVDV3WE14dy9NY3ZXU0dCK0lwMFd6TzR6RHhKTzhsSEF3aEluNitNbC9JZENzNzZqZ3lDdz09Cg=="
     },
     "windows-x86_64-nsis": {
-      "url": "https://github.com/yingqianlan1234/Vesper/releases/download/v1.6.9-pre.2/Vesper_1.6.9-pre.2_x64-setup.exe",
-      "signature": "dW50cnVzdGVkIGNvbW1lbnQ6IHNpZ25hdHVyZSBmcm9tIHRhdXJpIHNlY3JldCBrZXkKUlVTeFhqc3hUVGlIRWEyOVZoWmgza3dwY25XMVdrc24yZzEwNTltTWhNYXZNUGpqRHFpMmlwN0NYTHRBSVc2WnZZTTYvbUo3M0JBY2o5RU9sWDNVY3FMdHQ4OWpiWUI4L3dRPQp0cnVzdGVkIGNvbW1lbnQ6IHRpbWVzdGFtcDoxNzk3NjU1MTIzCWZpbGU6VmVzcGVyXzEuNi45LXByZS4yX3g2NC1zZXR1cC5leGUJdmVyc2lvbjoxLjYuOS1wcmUuMgovdW9SWmZYRnJVOHliN1JRR3VEMkNvZ2d6QS93NjBSNjFPWmY4S29DSUE3N1NVeWVjbmJRRmE5cG83ZHZaTmdXL2NvV2lQazByVU5JSWVjdXIvYlpDUT09Cg=="
+      "url": "https://github.com/yingqianlan1234/Vesper/releases/download/v1.6.9-pre.3/Vesper_1.6.9-pre.3_x64-setup.exe",
+      "signature": "dW50cnVzdGVkIGNvbW1lbnQ6IHNpZ25hdHVyZSBmcm9tIHRhdXJpIHNlY3JldCBrZXkKUlVTeFhqc3hUVGlIRWEzN3VRWTV0aklGYndpeE1jVnc2TzJCWnJORU9Xc2RIeU03M0hDQWJrOVV5VUd0MndVUHdHZFpMTDVvMDhNQ01PVGRFTlROZk5JTlk3bU1za3ZqS3c4PQp0cnVzdGVkIGNvbW1lbnQ6IHRpbWVzdGFtcDoxNzk3NjY2MDg5CWZpbGU6VmVzcGVyXzEuNi45LXByZS4zX3g2NC1zZXR1cC5leGUJdmVyc2lvbjoxLjYuOS1wcmUuMwpkSU55cVM2aDdTMkdqNVFLdXpBVFFyVUcybDN3cWhXK1pWVDV3WE14dy9NY3ZXU0dCK0lwMFd6TzR6RHhKTzhsSEF3aEluNitNbC9JZENzNzZqZ3lDdz09Cg=="
     },
     "darwin-aarch64": {
-      "url": "https://github.com/yingqianlan1234/Vesper/releases/download/v1.6.9-pre.2/Vesper.app.tar.gz",
-      "signature": "dW50cnVzdGVkIGNvbW1lbnQ6IHNpZ25hdHVyZSBmcm9tIHRhdXJpIHNlY3JldCBrZXkKUlVTeFhqc3hUVGlIRVhnak9GdVh3VVh4eERxaTJ2SjRIYSsyeUZRL0pUVTVYT3l1YzdZSzRzalE4bHFVMXZzR1BxVmNLZkpBMld1c214eEFJSnFoN0VRWXRBR3ZDbkEvN3c0PQp0cnVzdGVkIGNvbW1lbnQ6IHRpbWVzdGFtcDoxNzk3NjU1MTAxCWZpbGU6VmVzcGVyLmFwcC50YXIuZ3oJdmVyc2lvbjoxLjYuOS1wcmUuMgorNDlzSHpoRWdyeXNTV3Rwb1lOczJiR0NtMGMrWTNiUVJrYUdSMld3ZVhvRVprenFqRDUzdTJWeU9qZHFjRHVZNWpnV0E4d0xDMGpTdmJDbXRHMXpCQT09Cg=="
+      "url": "https://github.com/yingqianlan1234/Vesper/releases/download/v1.6.9-pre.3/Vesper.app.tar.gz",
+      "signature": "dW50cnVzdGVkIGNvbW1lbnQ6IHNpZ25hdHVyZSBmcm9tIHRhdXJpIHNlY3JldCBrZXkKUlVTeFhqc3hUVGlIRWZZazFPR2JEMTZoUUYzOFYxZ1hNRC9SVjlreVBpMHU4MWtaNGkwQU9sK054UDV6cEMvaXVSWEJWTmoxYit3RE1aS1J1cmdIWGJJejZBcjJOUW1CbWc0PQp0cnVzdGVkIGNvbW1lbnQ6IHRpbWVzdGFtcDoxNzk3NjY1OTk0CWZpbGU6VmVzcGVyLmFwcC50YXIuZ3oJdmVyc2lvbjoxLjYuOS1wcmUuMwpCZDc4YTRUdUczdzdaTC9uZi9HRG1oZGF5Q3R6WEFGVk5Obkc2alNraXNEQXlLWGpSM3lML1BzQ256cHcyZXU4eVptbXFneGFFZUtsdHdjWUFBSWVDUT09Cg=="
     },
     "darwin-x86_64": {
-      "url": "https://github.com/yingqianlan1234/Vesper/releases/download/v1.6.9-pre.2/Vesper.app.tar.gz",
-      "signature": "dW50cnVzdGVkIGNvbW1lbnQ6IHNpZ25hdHVyZSBmcm9tIHRhdXJpIHNlY3JldCBrZXkKUlVTeFhqc3hUVGlIRVhnak9GdVh3VVh4eERxaTJ2SjRIYSsyeUZRL0pUVTVYT3l1YzdZSzRzalE4bHFVMXZzR1BxVmNLZkpBMld1c214eEFJSnFoN0VRWXRBR3ZDbkEvN3c0PQp0cnVzdGVkIGNvbW1lbnQ6IHRpbWVzdGFtcDoxNzk3NjU1MTAxCWZpbGU6VmVzcGVyLmFwcC50YXIuZ3oJdmVyc2lvbjoxLjYuOS1wcmUuMgorNDlzSHpoRWdyeXNTV3Rwb1lOczJiR0NtMGMrWTNiUVJrYUdSMld3ZVhvRVprenFqRDUzdTJWeU9qZHFjRHVZNWpnV0E4d0xDMGpTdmJDbXRHMXpCQT09Cg=="
+      "url": "https://github.com/yingqianlan1234/Vesper/releases/download/v1.6.9-pre.3/Vesper.app.tar.gz",
+      "signature": "dW50cnVzdGVkIGNvbW1lbnQ6IHNpZ25hdHVyZSBmcm9tIHRhdXJpIHNlY3JldCBrZXkKUlVTeFhqc3hUVGlIRWZZazFPR2JEMTZoUUYzOFYxZ1hNRC9SVjlreVBpMHU4MWtaNGkwQU9sK054UDV6cEMvaXVSWEJWTmoxYit3RE1aS1J1cmdIWGJJejZBcjJOUW1CbWc0PQp0cnVzdGVkIGNvbW1lbnQ6IHRpbWVzdGFtcDoxNzk3NjY1OTk0CWZpbGU6VmVzcGVyLmFwcC50YXIuZ3oJdmVyc2lvbjoxLjYuOS1wcmUuMwpCZDc4YTRUdUczdzdaTC9uZi9HRG1oZGF5Q3R6WEFGVk5Obkc2alNraXNEQXlLWGpSM3lML1BzQ256cHcyZXU4eVptbXFneGFFZUtsdHdjWUFBSWVDUT09Cg=="
     }
   }
 }

@@ -43,6 +43,9 @@ let networkState = 1;
 let mediaError = null;
 let loadCount = 0;
 let failNextPlay = false;
+let deferMetadata = false;
+let rejectPendingPlay;
+let pendingQqResolve;
 
 Object.defineProperty(dom.window.HTMLMediaElement.prototype, 'paused', {
   configurable: true,
@@ -77,11 +80,20 @@ Object.defineProperty(dom.window.HTMLMediaElement.prototype, 'error', {
 
 dom.window.HTMLMediaElement.prototype.load = function () {
   loadCount += 1;
+  if (deferMetadata) {
+    readyState = 0;
+    this.currentTime = 0;
+    this.dispatchEvent(new Event('timeupdate'));
+  }
   mediaError = null;
   networkState = 1;
 };
 
 dom.window.HTMLMediaElement.prototype.play = function () {
+  if (deferMetadata) {
+    paused = false;
+    return new Promise((_, reject) => { rejectPendingPlay = reject; });
+  }
   if (failNextPlay) {
     failNextPlay = false;
     paused = true;
@@ -103,11 +115,15 @@ dom.window.HTMLMediaElement.prototype.play = function () {
 
 dom.window.HTMLMediaElement.prototype.pause = function () {
   paused = true;
+  rejectPendingPlay?.(new DOMException('Paused', 'AbortError'));
+  rejectPendingPlay = null;
   this.dispatchEvent(new Event('pause'));
 };
 
 let neteaseSeq = 0;
+let neteaseOffline = false;
 let qqSeq = 0;
+let qqOffline = false;
 let holdNeteaseResolve = null;
 
 window.__TAURI_INTERNALS__ = {
@@ -132,6 +148,7 @@ window.__TAURI_INTERNALS__ = {
         };
       case 'netease_url': {
         neteaseSeq += 1;
+        if (neteaseOffline) throw Error('network unavailable');
         const seq = neteaseSeq;
         if (holdNeteaseResolve) {
           const waiter = holdNeteaseResolve;
@@ -153,6 +170,8 @@ window.__TAURI_INTERNALS__ = {
         };
       case 'qq_web_resolve': {
         qqSeq += 1;
+        if (pendingQqResolve) return pendingQqResolve;
+        if (qqOffline) throw Error('network unavailable');
         const handle = String(qqSeq % 10).repeat(40);
         return { data: [{ code: 200, url: `http://vespermedia.localhost/${handle}` }] };
       }
@@ -190,7 +209,18 @@ try {
   const built = await build({
     configFile: false,
     logLevel: 'error',
-    plugins: [react()],
+    plugins: [react(), {
+      name: 'expose-playback-for-test',
+      enforce: 'pre',
+      transform(code, id) {
+        if (id === resolve('src/App.jsx')) {
+          return code.replace('playbackDepsRef.current = {', `
+            window.testPlayback = { play, workRef, playbackDepsRef };
+            playbackDepsRef.current = {
+          `);
+        }
+      },
+    }],
     build: { outDir: temp, emptyOutDir: false, rollupOptions: { input: resolve('src/main.jsx') } },
   });
   await import(pathToFileURL(join(temp, built.output.find(x => x.type === 'chunk' && x.isEntry).fileName)));
@@ -258,6 +288,35 @@ try {
   assert.equal(document.querySelector('.nr-stage-heading h1')?.textContent, '网易乙', '过期恢复不得覆盖新歌');
   assert.equal(document.querySelectorAll('audio').length, 1);
 
+  // 切歌校验失败不能取消网易乙的退避重连。
+  const beforeFailure = neteaseSeq;
+  audio.currentTime = 67;
+  audio.dispatchEvent(new Event('timeupdate'));
+  neteaseOffline = true;
+  paused = true;
+  audio.dispatchEvent(new Event('error'));
+  await wait(() => neteaseSeq === beforeFailure + 1 && paused, '网易乙离线取流失败');
+  const { play, workRef, playbackDepsRef } = window.testPlayback;
+  const qqWorkspace = workRef.current.qqmusic;
+  const deps = playbackDepsRef.current;
+  let notice;
+  try {
+    workRef.current.qqmusic = { ...qqWorkspace, profile: null, identityUnknown: false };
+    playbackDepsRef.current = { ...deps, setCustomPlaylistNotice: value => { notice = value; } };
+    await play({ provider: 'qqmusic', id: 'QQMID1' }, { type: 'custom' });
+    assert.match(notice, /请先登录 QQ 音乐/);
+    assert.equal(qqSeq, 0);
+  } finally {
+    workRef.current.qqmusic = qqWorkspace;
+    playbackDepsRef.current = deps;
+  }
+  neteaseOffline = false;
+  window.dispatchEvent(new Event('online'));
+  await wait(() => audio.src.endsWith(`/netease-${beforeFailure + 2}.mp3`) && !paused, '校验失败后网易乙重连');
+  assert.equal(neteaseSeq, beforeFailure + 2);
+  assert.equal(audio.currentTime, 67);
+  assert.equal(document.querySelector('.nr-stage-heading h1')?.textContent, '网易乙');
+
   // 4. QQ 音乐播放中途卡死冻结 -> 看门狗触发自动恢复并从断点续播
   button('返回曲库').click();
   await wait(() => document.querySelector('.app')?.dataset.view === 'library', '返回曲库');
@@ -276,7 +335,110 @@ try {
   await wait(() => !paused && Math.abs(audio.currentTime - 65) < 0.01, 'QQ 从断点 65 秒继续播放');
   assert.equal(document.querySelectorAll('audio').length, 1);
 
-  console.log('通过：网易云/QQ 断流与卡死自愈、坏流拖动进度条与点播放恢复、在途切歌隔离与单 audio 约束');
+  // 5. 最后一次 timeupdate 后时钟又走了一段，然后静默冻结，首次解析也断网。
+  globalThis.__VESPER_RECOVERY_TIMINGS__.maxAttempts = 3;
+  audio.currentTime = 72;
+  qqOffline = true;
+  await wait(() => qqSeq === 3, '无 stalled/error/timeupdate 的静默冻结');
+  qqOffline = false;
+  await wait(() => qqSeq === 4 && !paused, '没有 online 事件也能退避重试');
+  assert.equal(audio.currentTime, 72);
+  assert(audio.src.includes('vespermedia.localhost/4444'));
+
+  // 6. 预算耗尽后停止，手动恢复重置预算。退避期间暂停必须取消 online 和定时重试。
+  audio.dispatchEvent(new Event('error'));
+  await wait(() => paused, '自动重连达到上限');
+  window.dispatchEvent(new Event('online'));
+  assert.equal(qqSeq, 4);
+  playToggle.click();
+  await wait(() => qqSeq === 5 && !paused, '手动恢复');
+  globalThis.__VESPER_RECOVERY_TIMINGS__.minGapMs = 150;
+  qqOffline = true;
+  audio.dispatchEvent(new Event('error'));
+  await wait(() => qqSeq === 6 && paused, '等待下一次重连');
+  playToggle.click();
+  qqOffline = false;
+  window.dispatchEvent(new Event('online'));
+  await new Promise(r => setTimeout(r, 200));
+  assert.equal(qqSeq, 6);
+  assert(paused);
+
+  // 7. 网络恢复事件可以提前唤醒退避，仍须重新获取 URL。
+  playToggle.click();
+  await wait(() => qqSeq === 7 && !paused, '暂停后手动恢复');
+  globalThis.__VESPER_RECOVERY_TIMINGS__.minGapMs = 10000;
+  qqOffline = true;
+  audio.dispatchEvent(new Event('error'));
+  await wait(() => qqSeq === 8 && paused, '网络中断后进入长退避');
+  qqOffline = false;
+  window.dispatchEvent(new Event('online'));
+  await wait(() => qqSeq === 9 && !paused, 'online 提前唤醒');
+  assert.equal(audio.currentTime, 72);
+  assert(audio.src.includes('vespermedia.localhost/9999'));
+
+  // 8. 换源归零后，元数据到达前暂停，手动播放仍使用原断点。
+  const timings = globalThis.__VESPER_RECOVERY_TIMINGS__;
+  timings.minGapMs = 0;
+  timings.maxAttempts = 6;
+  for (const lateEvent of [null, 'playing', 'seeked']) {
+    audio.currentTime = 71.8;
+    audio.dispatchEvent(new Event('timeupdate'));
+    audio.currentTime = 72;
+    const beforeRecovery = qqSeq;
+    let resolveStream;
+    pendingQqResolve = new Promise(resolve => { resolveStream = resolve; });
+    deferMetadata = true;
+    audio.dispatchEvent(new Event('error'));
+    await wait(() => qqSeq === beforeRecovery + 1, '等待重连取流');
+    // 旧音源迟到的非零进度不能清掉断点或断流标记。
+    audio.dispatchEvent(new Event('timeupdate'));
+    if (lateEvent) {
+      assert(!audio.paused && audio.readyState >= 3, lateEvent + ' 前旧音源应可播放');
+      audio.dispatchEvent(new Event(lateEvent));
+    }
+    pendingQqResolve = null;
+    resolveStream({ data: [{ code: 200, url: `http://vespermedia.localhost/${'a'.repeat(40)}` }] });
+    await wait(() => rejectPendingPlay, '换源后等待元数据');
+    assert.equal(audio.currentTime, 0);
+    playToggle.click();
+    assert(paused);
+    deferMetadata = false;
+    readyState = 1;
+    audio.dispatchEvent(new Event('loadedmetadata'));
+    playToggle.click();
+    await wait(() => !paused && readyState === 4, '暂停后再次播放');
+    assert.equal(qqSeq, beforeRecovery + 2, '媒体错误已清除，断流标记仍应触发重新取流');
+    assert.equal(audio.currentTime, 72, '恢复中暂停不能丢失断点');
+  }
+  timings.maxAttempts = 4;
+
+  // 9. 第四次取流跨过窗口边界，首次记录过期后仍可重试。
+  const realNow = Date.now;
+  const base = realNow() + timings.windowMs;
+  let seconds = 0;
+  Date.now = () => base + seconds * 1000;
+  try {
+    const before = qqSeq;
+    for (const [index, at] of [0, 10, 20].entries()) {
+      seconds = at;
+      audio.dispatchEvent(new Event('error'));
+      await wait(() => qqSeq === before + index + 1 && !paused, '窗口内成功恢复');
+    }
+    seconds = 58;
+    let failResolve;
+    pendingQqResolve = new Promise((_, reject) => { failResolve = reject; });
+    audio.dispatchEvent(new Event('error'));
+    await wait(() => qqSeq === before + 4, '第 58 秒发起第四次取流');
+    seconds = 63;
+    pendingQqResolve = null;
+    failResolve(Error('network unavailable'));
+    await wait(() => qqSeq === before + 5 && !paused, '第 63 秒仍有额度重试');
+    assert.equal(audio.currentTime, 72);
+  } finally {
+    Date.now = realNow;
+  }
+
+  console.log('通过：静默冻结、取流失败退避、暂停取消、online 唤醒、网易云/QQ 断流与卡死自愈、坏流拖动进度条与点播放恢复、在途切歌隔离与单 audio 约束');
 } finally {
   delete globalThis.__VESPER_RECOVERY_TIMINGS__;
   dom.window.close();

@@ -144,6 +144,23 @@ export function usePlayback({
 
   const streamBrokenRef = useRef(false);
   const recoveringRef = useRef(false);
+  const retryWaitRef = useRef(null);
+  const cancelRecovery = () => {
+    retryWaitRef.current?.(false);
+    recoveringRef.current = false;
+  };
+  const waitForRetry = delay => new Promise(resolve => {
+    const finish = retry => {
+      clearTimeout(timer);
+      window.removeEventListener('online', wake);
+      retryWaitRef.current = null;
+      resolve(retry);
+    };
+    const wake = () => finish(true);
+    const timer = setTimeout(wake, delay);
+    retryWaitRef.current = finish;
+    window.addEventListener('online', wake);
+  });
   const playWantedRef = useRef(false);
   const recoveryTrackerRef = useRef(createRecoveryTracker());
   const progressWatchRef = useRef({ time: 0, at: 0, seekAt: 0, targetTime: null });
@@ -187,17 +204,18 @@ export function usePlayback({
     clearPendingSeek();
     clearPlayTimeout();
     streamBrokenRef.current = false;
-    recoveringRef.current = false;
+    cancelRecovery();
     progressWatchRef.current = { time: initialTime || 0, at: Date.now(), seekAt: 0, targetTime: null };
     if (trackKey !== recoveryTrackerRef.current.key) {
       resetRecoveryTracker(recoveryTrackerRef.current, trackKey);
     }
   };
 
-  const playAudioWithTimeout = (target, isStillValid) => {
+  const playAudioWithTimeout = (target, valid) => withPlaybackTimeout(target.play(), valid);
+
+  const withPlaybackTimeout = (playPromise, isStillValid) => {
     clearPlayTimeout();
     const { playStartTimeoutMs } = getRecoveryTimings();
-    const playPromise = target.play();
     if (!playStartTimeoutMs || playStartTimeoutMs <= 0) return playPromise;
     return new Promise((resolve, reject) => {
       let settled = false;
@@ -820,7 +838,7 @@ export function usePlayback({
     if (pendingPlay.current) pendingPlay.current.autoplay = false;
     if (recoveringRef.current) {
       playback.current.next();
-      recoveringRef.current = false;
+      cancelRecovery();
     }
     if (!audio.current.paused) audio.current.pause();
     setPlaying(false);
@@ -890,7 +908,7 @@ export function usePlayback({
     }
     if (recoveringRef.current && songRef.current?.provider === id) {
       playback.current.next();
-      recoveringRef.current = false;
+      cancelRecovery();
     }
     if (songRef.current?.provider === id) {
       playback.current.next();
@@ -917,10 +935,6 @@ export function usePlayback({
     autoOpenStage = false, shuffleState, advance, startAt, autoplay = true, returning = false,
   } = {}) => {
     if (!advance) cancelQueueAdvance();
-    clearPendingSeek();
-    clearPlayTimeout();
-    streamBrokenRef.current = false;
-    recoveringRef.current = false;
     const deps = playbackDepsRef.current;
     deps.stopSmoothFade?.({ restoreVolume: false });
     const id = s.provider;
@@ -961,6 +975,10 @@ export function usePlayback({
       else update(id, { message: msg });
       return;
     }
+    clearPendingSeek();
+    clearPlayTimeout();
+    streamBrokenRef.current = false;
+    cancelRecovery();
     const current = songRef.current;
     const activeQueue = mixedQueueRef.current || (current && workRef.current[current.provider].queue);
     const sameBrowsePage =
@@ -1441,6 +1459,7 @@ export function usePlayback({
     position,
     autoplay = true,
     reason = 'auto',
+    attempt = 1,
     manual = false,
   } = {}) => {
     const current = songRef.current;
@@ -1458,16 +1477,10 @@ export function usePlayback({
 
     const timings = getRecoveryTimings();
     const trackKey = `${id}:${current.id}`;
-    const now = Date.now();
-    if (!manual) {
-      if (!canRecordAutoRecovery(recoveryTrackerRef.current, trackKey, now, timings)) {
-        streamBrokenRef.current = true;
-        setBuffering(false);
-        return false;
-      }
-      recordAutoRecovery(recoveryTrackerRef.current, trackKey, now, timings);
-    } else {
-      resetRecoveryTracker(recoveryTrackerRef.current, trackKey);
+    const tracker = recoveryTrackerRef.current;
+    if (manual) {
+      cancelRecovery();
+      resetRecoveryTracker(tracker, trackKey);
       clearPendingSeek();
     }
 
@@ -1488,14 +1501,28 @@ export function usePlayback({
       ? position
       : (progressWatchRef.current.targetTime ?? a.currentTime ?? 0);
     const resumePos = Math.max(0, Number.isFinite(rawPos) ? rawPos : 0);
+    progressWatchRef.current.targetTime = resumePos;
     setStreamMessage(id, '音频流中断，正在重新连接…');
 
     let trialBanner = '';
     let seekApplied = false;
     try {
+      if (!manual) {
+        // Keep the same token and breakpoint during backoff, even if load() resets currentTime.
+        const elapsed = Date.now() - tracker.lastAt;
+        const delay = attempt > 1 ? timings.minGapMs * 2 ** (attempt - 2) : 0;
+        const gap = tracker.key === trackKey ? timings.minGapMs - elapsed : 0;
+        if (Math.max(delay, gap) > 0) {
+          if (!await waitForRetry(Math.max(delay, gap)) || !valid()) return true;
+        }
+        if (!canRecordAutoRecovery(tracker, trackKey, Date.now(), { ...timings, minGapMs: 0 })) {
+          throw Error('自动重连次数已用完');
+        }
+        recordAutoRecovery(tracker, trackKey, Date.now(), timings);
+      }
       const p = await getProvider(id);
       if (!valid()) return true;
-      const resolved = await resolveTrackStream(p, id, current);
+      const resolved = await withPlaybackTimeout(resolveTrackStream(p, id, current), valid);
       if (!valid()) return true;
       trialBanner = resolved.trialBanner;
       if (trialBanner) listening.current.disqualify();
@@ -1548,27 +1575,30 @@ export function usePlayback({
     } catch (e) {
       if (valid()) {
         deps.stopSmoothFade?.();
-        if (isPlayInterruptedError(e)) {
-          setBuffering(false);
-          setPlaying(false);
-        } else {
-          streamBrokenRef.current = true;
-          setBuffering(false);
-          setPlaying(false);
-          setStreamMessage(
-            id,
-            mixedQueueRef.current
-              ? '音频加载失败，请点击播放重试或切下一首'
-              : reason === 'stalled'
-                ? '音频流长时间无响应，请点击播放重试或切下一首'
-                : '音频加载失败，请重试'
-          );
-          if (id === 'qqmusic') void deps.refreshQqDiagnostic?.();
+        streamBrokenRef.current = true;
+        progressWatchRef.current.targetTime = resumePos;
+        if (!a.paused) a.pause();
+        if (!manual && autoplay && id !== 'local' && playWantedRef.current &&
+            attempt < timings.maxAttempts &&
+            canRecordAutoRecovery(tracker, trackKey, Date.now(), { ...timings, minGapMs: 0 })) {
+          recoveringRef.current = false;
+          return recoverCurrentStream({ position: resumePos, reason, attempt: attempt + 1 });
         }
+        setBuffering(false);
+        setPlaying(false);
+        setStreamMessage(
+          id,
+          mixedQueueRef.current
+            ? '音频加载失败，请点击播放重试或切下一首'
+            : reason === 'stalled'
+              ? '音频流长时间无响应，请点击播放重试或切下一首'
+              : '音频加载失败，请重试'
+        );
+        if (id === 'qqmusic') void deps.refreshQqDiagnostic?.();
       }
     } finally {
       if (playback.current.isCurrent(token)) {
-        recoveringRef.current = false;
+        cancelRecovery();
       }
     }
     return true;
@@ -1674,12 +1704,17 @@ export function usePlayback({
   const noteAudioProgress = time => {
     const t = Number.isFinite(time) ? time : 0;
     const watch = progressWatchRef.current;
+    // load() can queue a zero timeupdate that arrives even after pause cancels recovery.
+    if (t === 0 && watch.targetTime > 0 && (recoveringRef.current || streamBrokenRef.current)) return;
     if (Math.abs(t - watch.time) >= 0.05) {
       watch.time = t;
       watch.at = Date.now();
       watch.seekAt = 0;
-      watch.targetTime = null;
-      streamBrokenRef.current = false;
+      // The old source can still report progress while the replacement URL is pending.
+      if (!recoveringRef.current) {
+        watch.targetTime = null;
+        streamBrokenRef.current = false;
+      }
     } else if (!watch.at) {
       watch.at = Date.now();
     }
@@ -1687,9 +1722,15 @@ export function usePlayback({
 
   const noteAudioPlaying = time => {
     const t = Number.isFinite(time) ? time : 0;
-    streamBrokenRef.current = false;
     playWantedRef.current = true;
-    progressWatchRef.current = { time: t, at: Date.now(), seekAt: 0, targetTime: null };
+    const watch = progressWatchRef.current;
+    watch.time = t;
+    watch.at = Date.now();
+    watch.seekAt = 0;
+    if (!recoveringRef.current) {
+      watch.targetTime = null;
+      streamBrokenRef.current = false;
+    }
   };
 
   const noteAudioStallEvent = () => {
@@ -1704,8 +1745,10 @@ export function usePlayback({
     progressWatchRef.current.at = Date.now();
     if (readyAndPlaying) {
       progressWatchRef.current.seekAt = 0;
-      progressWatchRef.current.targetTime = null;
-      streamBrokenRef.current = false;
+      if (!recoveringRef.current) {
+        progressWatchRef.current.targetTime = null;
+        streamBrokenRef.current = false;
+      }
     }
   };
 
@@ -1714,19 +1757,12 @@ export function usePlayback({
     const current = songRef.current;
     if (!current || !a?.getAttribute?.('src')) return false;
     streamBrokenRef.current = true;
-    const wasActive = playingRef.current || bufferingRef.current || playWantedRef.current || !a.paused;
+    if (recoveringRef.current) return true;
+    const wasActive = playWantedRef.current || !a.paused;
     if (!wasActive) return false;
     const pos = progressWatchRef.current.targetTime ?? a.currentTime;
-    const trackKey = `${current.provider}:${current.id}`;
-    const timings = getRecoveryTimings();
-    if (
-      !recoveringRef.current &&
-      canRecordAutoRecovery(recoveryTrackerRef.current, trackKey, Date.now(), timings)
-    ) {
-      void recoverCurrentStream({ position: pos, autoplay: true, reason: 'error', manual: false });
-      return true;
-    }
-    return false;
+    void recoverCurrentStream({ position: pos, autoplay: true, reason: 'error', manual: false });
+    return true;
   };
 
   const insertTrack = async track => {
@@ -1917,7 +1953,7 @@ export function usePlayback({
       clearPlayTimeout();
       if (recoveringRef.current) {
         playback.current.next();
-        recoveringRef.current = false;
+        cancelRecovery();
         setBuffering(false);
         setPlaying(false);
       }
@@ -2148,6 +2184,8 @@ export function usePlayback({
     return () => {
       window.removeEventListener('pagehide', flush);
       cancelPlaylistFill();
+      playback.current.next();
+      cancelRecovery();
       clearPendingSeek();
       clearPlayTimeout();
     };
@@ -2162,6 +2200,11 @@ export function usePlayback({
       const curSong = songRef.current;
       if (!a || !curSong || a.paused || a.ended || pendingPlay.current || recoveringRef.current) return;
       const watch = progressWatchRef.current;
+      if (!playWantedRef.current) return;
+      if (Math.abs(a.currentTime - watch.time) >= 0.05) {
+        noteAudioProgress(a.currentTime);
+        return;
+      }
       const triggered = shouldTriggerStallRecovery({
         paused: a.paused,
         ended: a.ended,

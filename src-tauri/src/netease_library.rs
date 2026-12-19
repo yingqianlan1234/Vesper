@@ -176,7 +176,7 @@ mod tests {
     #[test]
     fn guest_and_anonymous_sessions_cannot_write() {
         let app = App {
-            client: reqwest::Client::new(),
+            netease: crate::NeteaseHttp::new(),
             session: Default::default(),
         };
         for cookie in [None, Some("MUSIC_A=fixture"), Some("MUSIC_U=")] {

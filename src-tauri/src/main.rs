@@ -16,6 +16,7 @@ mod local_library;
 #[cfg(any(windows, target_os = "macos"))]
 mod local_media;
 mod netease_recent;
+mod netease_route;
 mod window_state;
 
 // The windows implementation macro expects its windows-core re-export at this crate path.
@@ -96,8 +97,50 @@ struct Session {
     account_id: Option<u64>,
     listening: netease_listening::ListeningGate,
 }
+struct NeteaseHttp {
+    proxied: reqwest::Client,
+    direct: reqwest::Client,
+    router: netease_route::Router,
+}
+
+impl NeteaseHttp {
+    fn new() -> Self {
+        let builder = || {
+            reqwest::Client::builder()
+                .timeout(Duration::from_secs(15))
+                .redirect(reqwest::redirect::Policy::none())
+        };
+        Self {
+            proxied: builder().build().expect("HTTP client"),
+            direct: builder().no_proxy().build().expect("direct HTTP client"),
+            router: netease_route::Router::default(),
+        }
+    }
+
+    async fn send(
+        &self,
+        policy: netease_route::RetryPolicy,
+        build: impl Fn(&reqwest::Client) -> reqwest::RequestBuilder,
+    ) -> reqwest::Result<reqwest::Response> {
+        self.router
+            .send(
+                policy,
+                std::time::Instant::now,
+                |route| {
+                    let client = match route {
+                        netease_route::Route::Proxy => &self.proxied,
+                        netease_route::Route::Direct => &self.direct,
+                    };
+                    build(client).send()
+                },
+                |e| netease_route::Failure::classify(e.is_timeout(), e.is_connect(), e.is_request()),
+            )
+            .await
+    }
+}
+
 struct App {
-    client: reqwest::Client,
+    netease: NeteaseHttp,
     session: Mutex<Session>,
 }
 fn entry() -> Result<keyring::Entry> {
@@ -209,22 +252,30 @@ impl App {
             "{}; os=pc; appver=3.1.17.204416; channel=netease; __remember_me=true",
             cookie.unwrap_or("")
         );
-        let mut req = self.client.post(format!("https://music.163.com/weapi/{path}"))
-            .header("Referer", "https://music.163.com/")
-            .header("User-Agent", "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 Chrome/124.0 Safari/537.36")
-            .form(&weapi(data)?);
-        if path != "register/anonimous"
-            && !(path == "song/enhance/player/url/v1" && cookie.is_none())
-        {
-            req = req.header("Cookie", full_cookie);
-        }
-        let res = req.send().await.map_err(|e| {
-            if e.is_timeout() {
-                err("timeout", "音乐服务请求超时")
-            } else {
-                err("network", "无法连接音乐服务")
-            }
-        })?;
+        let form = weapi(data)?;
+        let url = format!("https://music.163.com/weapi/{path}");
+        let res = self
+            .netease
+            .send(netease_route::retry_policy(path), |client| {
+                let mut req = client.post(url.as_str())
+                    .header("Referer", "https://music.163.com/")
+                    .header("User-Agent", "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 Chrome/124.0 Safari/537.36")
+                    .form(&form);
+                if path != "register/anonimous"
+                    && !(path == "song/enhance/player/url/v1" && cookie.is_none())
+                {
+                    req = req.header("Cookie", full_cookie.as_str());
+                }
+                req
+            })
+            .await
+            .map_err(|e| {
+                if e.is_timeout() {
+                    err("timeout", "音乐服务请求超时")
+                } else {
+                    err("network", "无法连接音乐服务")
+                }
+            })?;
         if !res.status().is_success() {
             return Err(err("upstream", "音乐服务请求失败"));
         }
@@ -922,12 +973,6 @@ fn main() {
         Ok(cookie) => (cookie, false),
         Err(_) => (None, true),
     };
-    let client = reqwest::Client::builder()
-        .timeout(Duration::from_secs(15))
-        .redirect(reqwest::redirect::Policy::none())
-        .build()
-        .expect("HTTP client");
-
     let builder =
         tauri::Builder::default().plugin(tauri_plugin_single_instance::init(|app, _args, _cwd| {
             focus_main_window(app);
@@ -1000,7 +1045,7 @@ fn main() {
         })
         .register_asynchronous_uri_scheme_protocol("vesperlocal", local_library::protocol)
         .manage(App {
-            client,
+            netease: NeteaseHttp::new(),
             session: Mutex::new(Session {
                 cookie,
                 storage_error,
@@ -1364,11 +1409,7 @@ mod tests {
     }
     fn anonymous_app() -> App {
         App {
-            client: reqwest::Client::builder()
-                .timeout(Duration::from_secs(15))
-                .redirect(reqwest::redirect::Policy::none())
-                .build()
-                .unwrap(),
+            netease: NeteaseHttp::new(),
             session: Mutex::new(Session::default()),
         }
     }
@@ -1478,7 +1519,8 @@ mod tests {
                 .and_then(Value::as_str)
                 .expect("sample must have a playable URL");
             let response = app
-                .client
+                .netease
+                .proxied
                 .get(media)
                 .header("Range", "bytes=0-4095")
                 .send()

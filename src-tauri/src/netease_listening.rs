@@ -291,11 +291,12 @@ async fn transmit(
 ) -> Result<()> {
     let params = encode_event(&event_data(track_id, seconds, ended));
     let response = app
-        .client
+        .netease
+        .proxied
         .post(ENDPOINT)
         .header(reqwest::header::COOKIE, auth_cookie)
         .timeout(Duration::from_secs(12))
-        .form(&[("params", params)])
+        .form(&[("params", &params)])
         .send()
         .await
         .map_err(|error| {
@@ -436,7 +437,7 @@ mod tests {
     fn playback_response_requires_verified_native_identity_before_minting_a_permit() {
         let cookie = "MUSIC_U=synthetic-only";
         let app = App {
-            client: reqwest::Client::new(),
+            netease: crate::NeteaseHttp::new(),
             session: std::sync::Mutex::new(crate::Session {
                 cookie: Some(cookie.into()),
                 generation: 2,

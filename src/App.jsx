@@ -1005,6 +1005,11 @@ export function App({
       ? 'recommendation'
       : null);
   const hasSongHeader = !loadingCards && (songs.length > 0 || showListProgress);
+  const songHint = batch
+    ? '单击选择 · Shift + 单击选择连续歌曲'
+    : !capabilities[activeProvider].resolvePlayback
+      ? '搜索结果仅供浏览'
+      : activeProvider === 'netease' ? null : '单击歌曲播放';
   const libraryPlaylist = ws.trackOrigin === 'playlist' &&
     (ws.playlistMeta || (isListLoading ? ws.qqPlaylist : null));
   const playlistCreator = typeof libraryPlaylist?.creator === 'string'
@@ -1442,17 +1447,7 @@ export function App({
                 <div className={discoverHome ? "heading nr-discover-heading" : "heading nr-library-heading"}>
                   <div className="nr-library-heading-title">
                     <h1 title={title}>{title}</h1>
-                    {hasSongHeader && (
-                      <p>
-                        {batch
-                          ? '单击选择 · Shift + 单击选择连续歌曲'
-                          : capabilities[activeProvider].resolvePlayback
-                            ? activeProvider === 'netease'
-                              ? '双击歌曲播放'
-                              : '单击歌曲播放'
-                            : '搜索结果仅供浏览'}
-                      </p>
-                    )}
+                    {hasSongHeader && songHint && <p>{songHint}</p>}
                   </div>
 
                   {libraryPlaylist && (

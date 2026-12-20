@@ -978,6 +978,25 @@ export function App({
       ? ws.playlistMeta?.total
       : null;
   const discoverHome = activeProvider !== 'local' && ws.trackOrigin === 'unknown' && !songs.length;
+  const returnHome = () => {
+    const id = activeProvider;
+    browse.current[id].next();
+    recommendation.current.next();
+    recommendationPending.current = false;
+    exitBatchSelection();
+    setActiveCustomPlaylistId(null);
+    setRenamingCustomPlaylist(false);
+    setConfirmDeleteCustom(false);
+    closeSearchFocus();
+    // Reset only browsing state. Playback and account data share this workspace.
+    update(id, {
+      query: '', title: '发现音乐', message: '搜索歌曲，开始聆听',
+      trackOrigin: 'unknown', songs: [], recommendLists: null, recommendationKind: null,
+      searching: false, pendingSearchType: null, searchQuery: '', searchType: 1,
+      searchItems: [], searchTotal: null, page: 0,
+      qqPlaylist: null, qqTrackPage: 0, qqHasMore: null, playlistMeta: null,
+    });
+  };
   const libraryCount = songs.length
     ? `当前页 ${songs.length} 首${playlistTotal != null ? ` · 共 ${playlistTotal} 首` : ''}`
     : '搜索与收藏';
@@ -1191,6 +1210,8 @@ export function App({
         setView={setView}
         activeProvider={activeProvider}
         switchProvider={switchProvider}
+        onHome={activeProvider !== 'local' && (!discoverHome || activeCustomPlaylist || isListLoading)
+          ? returnHome : null}
         songs={songs}
         recommendLists={recommendLists}
         search={submitSearch}

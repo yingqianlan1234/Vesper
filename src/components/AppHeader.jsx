@@ -28,6 +28,7 @@ export const AppHeader = memo(function AppHeader({
   setView,
   activeProvider,
   switchProvider,
+  onHome,
   songs,
   recommendLists,
   search,
@@ -218,6 +219,12 @@ export const AppHeader = memo(function AppHeader({
           </div>
         </div>
 
+        {libraryVisible && onHome && (
+          <button type="button" className="nr-top-back" onClick={onHome}>
+            <Icon name="arrowLeft" className="nr-icon is-xs" />
+            <span>返回主页</span>
+          </button>
+        )}
         {!libraryVisible && (
           <button
             type="button"

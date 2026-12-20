@@ -9,13 +9,13 @@ use windows::Win32::Graphics::Dwm::{
 
 // 依次记录背景、边框和文字的 RGB 色值。
 static THEME: Mutex<[u32; 3]> = Mutex::new(OBSIDIAN);
-const OBSIDIAN: [u32; 3] = [0x080A0F, 0x232A38, 0xF2F4F8];
+const OBSIDIAN: [u32; 3] = [0x0D1120, 0x232A38, 0xF2F4F8];
 
 fn theme_colors(theme: &str) -> [u32; 3] {
     match theme {
         "warm" => [0x100F0E, 0x2E2924, 0xF4F0E8],
         "night-radio" => [0x0E1624, 0x22324B, 0xF0F4FA],
-        "crystal" => [0xEEF3FA, 0xCBD5E1, 0x0F172A],
+        "crystal" => [0xF6FAFB, 0xC5DADB, 0x0F172A],
         "starlight-blue" => [0x0B0E17, 0x252F4B, 0xEEF2FC],
         "sakura-mist" => [0xFAF3F5, 0xDFC7D0, 0x24171D],
         "plum-velvet" => [0x160F19, 0x3D2D40, 0xF7EFF6],
@@ -73,10 +73,10 @@ mod tests {
 
     #[test]
     fn theme_colors_match_palette_and_fall_back_to_obsidian() {
-        assert_eq!(theme_colors("obsidian"), [0x080A0F, 0x232A38, 0xF2F4F8]);
+        assert_eq!(theme_colors("obsidian"), [0x0D1120, 0x232A38, 0xF2F4F8]);
         assert_eq!(theme_colors("warm"), [0x100F0E, 0x2E2924, 0xF4F0E8]);
         assert_eq!(theme_colors("night-radio"), [0x0E1624, 0x22324B, 0xF0F4FA]);
-        assert_eq!(theme_colors("crystal"), [0xEEF3FA, 0xCBD5E1, 0x0F172A]);
+        assert_eq!(theme_colors("crystal"), [0xF6FAFB, 0xC5DADB, 0x0F172A]);
         assert_eq!(
             theme_colors("starlight-blue"),
             [0x0B0E17, 0x252F4B, 0xEEF2FC]

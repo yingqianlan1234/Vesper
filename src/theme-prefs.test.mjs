@@ -1,3 +1,4 @@
+import { readFileSync } from 'node:fs';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
@@ -97,4 +98,44 @@ test('applyThemePrefsToDocument 写入 dataset 与 --nr-ambient-mul', () => {
     theme: 'night-radio',
     ambient: 'soft',
   });
+});
+
+function contrast(a, b) {
+  const luminance = hex => {
+    const [r, g, blue] = hex.slice(1).match(/../g).map(pair => {
+      const c = parseInt(pair, 16) / 255;
+      return c <= 0.04045 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4;
+    });
+    return 0.2126 * r + 0.7152 * g + 0.0722 * blue;
+  };
+  const ratio = (luminance(a) + 0.05) / (luminance(b) + 0.05);
+  return Math.max(ratio, 1 / ratio);
+}
+
+test('旧存档逐套往返，预览与主题一致，圆角、阴影、节奏独立且文字可读', () => {
+  const css = readFileSync(new URL('./styles/tokens.css', import.meta.url), 'utf8');
+  const storage = createMemoryStorage();
+  const dimensions = ['r-cover-lg', 'r-row', 'shadow-card', 'dur-ui'];
+  const values = new Map(dimensions.map(key => [key, new Set()]));
+  for (const { id, swatches } of THEME_PRESETS) {
+    const prefs = { theme: id, ambient: 'soft' };
+    saveThemePrefs(prefs, storage);
+    assert.deepEqual(loadThemePrefs(storage), prefs);
+    const selector = id === 'obsidian' ? ':root' : `:root[data-theme='${id}']`;
+    const block = css.split(`${selector},\n[data-theme-option='${id}'] .nr-theme-preview {`)[1]?.split('}')[0];
+    assert.ok(block, id);
+    const tokens = Object.fromEntries([...block.matchAll(/--([\w-]+):\s*([^;]+);/g)].map(([, k, v]) => [k, v]));
+    assert.deepEqual(['nr-night-0', 'nr-surface-dialog', 'nr-accent', 'nr-horizon-lead'].map(k => tokens[k]), swatches);
+    for (const key of dimensions) {
+      assert.ok(tokens[key], id + key);
+      values.get(key).add(tokens[key]);
+    }
+    for (const bg of ['nr-night-0', 'nr-night-1', 'nr-night-2', 'nr-surface-dialog', 'nr-surface-input']) {
+      for (const fg of ['nr-ink', 'nr-muted', 'nr-faint', 'nr-accent-text', 'nr-accent']) {
+        assert.ok(contrast(tokens[fg], tokens[bg]) >= 4.5, [id, fg, bg].join(' '));
+      }
+    }
+    assert.ok(contrast(tokens['nr-accent-ink'], tokens['nr-accent']) >= 4.5, id);
+  }
+  for (const [key, set] of values) assert.equal(set.size, THEME_PRESETS.length, key);
 });

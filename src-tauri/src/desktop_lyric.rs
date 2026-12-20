@@ -139,6 +139,7 @@ fn accent(value: &str) -> Option<u32> {
 const ANIMATION_MS: f32 = 140.0;
 const TIMER: usize = 1;
 const LOCK_PROBE_TIMER: usize = 2;
+const Z_ORDER_TIMER: usize = 3;
 const UNLOCK_HIDE_DELAY: Duration = Duration::from_millis(260);
 const UNLOCK_CLASS: PCWSTR = w!("Vesper.DesktopLyric.Unlock");
 const MOUSE_LEFT_DOWN: usize = 0x0001;
@@ -468,6 +469,10 @@ fn create(main: HWND, locked: bool) -> Result<()> {
         if locked {
             start_unlock_probe(hwnd)?;
         }
+        // The animation timer stops when the lyrics are idle.
+        if unsafe { SetTimer(Some(hwnd), Z_ORDER_TIMER, 750, None) } == 0 {
+            return Err(err("unavailable", "无法启动桌面歌词置顶检查"));
+        }
         redraw(hwnd)
     })();
     if let Err(error) = result {
@@ -483,7 +488,55 @@ fn create(main: HWND, locked: bool) -> Result<()> {
     unsafe {
         let _ = ShowWindow(hwnd, SW_SHOWNOACTIVATE);
     }
+    raise_lyric(hwnd);
     Ok(())
+}
+
+fn raise_lyric(hwnd: HWND) {
+    unsafe {
+        let _ = SetWindowPos(
+            hwnd,
+            Some(HWND_TOPMOST),
+            0,
+            0,
+            0,
+            0,
+            SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE | SWP_NOOWNERZORDER,
+        );
+    }
+}
+
+fn maintain_z_order(hwnd: HWND) {
+    if !unsafe { IsWindowVisible(hwnd) }.as_bool() {
+        return;
+    }
+    if unsafe { GetWindowLongW(hwnd, GWL_EXSTYLE) } as u32 & WS_EX_TOPMOST.0 == 0 {
+        raise_lyric(hwnd);
+        return;
+    }
+    let Some(rect) = window_rect(hwnd) else {
+        return;
+    };
+    let unlock = state(|overlay| overlay.unlock.as_ref().and_then(|probe| probe.hwnd))
+        .ok()
+        .flatten();
+    // Bound the walk in case the desktop is being reordered concurrently.
+    let mut above = hwnd;
+    for _ in 0..64 {
+        let Ok(next) = (unsafe { GetWindow(above, GW_HWNDPREV) }) else {
+            break;
+        };
+        above = next;
+        if Some(next) == unlock || !unsafe { IsWindowVisible(next) }.as_bool() {
+            continue;
+        }
+        if window_rect(next).is_some_and(|r| {
+            r.left < rect.right && r.right > rect.left && r.top < rect.bottom && r.bottom > rect.top
+        }) {
+            raise_lyric(hwnd);
+            break;
+        }
+    }
 }
 
 fn create_native_window(
@@ -1442,6 +1495,10 @@ unsafe extern "system" fn window_proc(
             let _ = redraw(hwnd);
             return LRESULT(0);
         }
+        WM_TIMER if wparam.0 == Z_ORDER_TIMER => {
+            maintain_z_order(hwnd);
+            return LRESULT(0);
+        }
         WM_TIMER if wparam.0 == LOCK_PROBE_TIMER => {
             let _ = refresh_unlock(hwnd, true);
             return LRESULT(0);
@@ -1475,6 +1532,7 @@ unsafe extern "system" fn window_proc(
         }
         WM_DESTROY if state(|overlay| overlay.hwnd).ok().flatten() == Some(hwnd) => {
             let _ = unsafe { KillTimer(Some(hwnd), TIMER) };
+            let _ = unsafe { KillTimer(Some(hwnd), Z_ORDER_TIMER) };
             stop_unlock_probe(hwnd);
             let position = window_rect(hwnd).map(|rect| Position {
                 x: rect.left,

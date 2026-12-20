@@ -56,7 +56,8 @@ try{
  await wait(()=>button('网易账号A · 刷新')&&button('网易同ID歌单'),'网易初始化');
 
  await search('网易搜索');await wait(()=>request('netease_search','网易搜索'),'网易搜索请求');
- request('netease_search','网易搜索').resolve({result:{songs:[{id:1,name:'网易同ID歌曲',artists:[{name:'网易歌手'}]},{id:3,name:'网易队列A第二首',artists:[{name:'网易歌手'}]},{id:4,name:'网易队列A第三首',artists:[{name:'网易歌手'}]}],songCount:3}});
+ const searchResult = {result:{songs:[{id:1,name:'网易同ID歌曲',artists:[{name:'网易歌手'}]},{id:3,name:'网易队列A第二首',artists:[{name:'网易歌手'}]},{id:4,name:'网易队列A第三首',artists:[{name:'网易歌手'}]}],songCount:3}};
+ request('netease_search','网易搜索').resolve(searchResult);
  await wait(()=>rows().some(x=>x.includes('网易同ID歌曲')),'网易搜索展示');
  activateSong(document.querySelector('.song'));await wait(()=>request('netease_url',1),'网易播放请求');
  button('网易账号A · 刷新').click();await wait(()=>button('网易账号A · 刷新')&&!button('网易账号A · 刷新').disabled,'播放请求中同账号刷新');
@@ -76,10 +77,57 @@ try{
  audio.currentTime=31;audio.dispatchEvent(new Event('timeupdate'));
  const unchanged=()=>{assert.equal(document.querySelectorAll('audio').length,1);assert.equal(document.querySelector('audio'),audio);assert.equal(audio.src,src);assert.equal(pauses,pauseCount);assert.equal(plays,playCount);assert.equal(audio.currentTime,31);assert.match(document.querySelector('footer .current small').textContent,/^(来源：)?网易云 · 网易歌手$/);assert.equal(document.querySelector('.play-toggle').getAttribute('aria-label'),'暂停');};
 
+ const switchTheme = async id => {
+   const before = rows();
+   document.querySelector('.nr-top-settings-btn').click();
+   await wait(()=>button('外观与主题'),'打开设置');
+   button('外观与主题').click();
+   const option = '[data-theme-option="'+id+'"]';
+   await wait(()=>document.querySelector(option),'显示主题');
+   document.querySelector(option).click();
+   await wait(()=>document.documentElement.dataset.theme===id,'即时切换主题');
+   document.dispatchEvent(new window.KeyboardEvent('keydown',{key:'Escape',bubbles:true}));
+   await wait(()=>document.querySelector('.app').dataset.view==='library','回到曲库');
+   assert.deepEqual(rows(),before);
+   unchanged();
+ };
+ const readQueue = async () => {
+   document.querySelector('[aria-label="打开播放队列"]').click();
+   await wait(()=>document.querySelectorAll('.queue-song').length===3,'三首队列');
+   const titles = [...document.querySelectorAll('.queue-song')].map(el=>el.textContent);
+   document.querySelector('[aria-label="关闭播放队列"]').click();
+   await wait(()=>!document.querySelector('.queue-song'),'关闭队列');
+   return titles;
+ };
+ const initialQueue = await readQueue();
+ await switchTheme('warm');
+ assert.equal(document.querySelector('.topbar form input').value,'网易搜索');
+ document.querySelectorAll('.nr-search-tab')[1].click();
+ const albumRequest = () => pending.find(x=>x.command==='netease_search' && x.args.searchType===10);
+ await wait(albumRequest,'按专辑筛选');
+ albumRequest().resolve({result:{albums:[{id:501,name:'筛选专辑',artist:{name:'网易歌手'}}],albumCount:1}});
+ await wait(()=>document.querySelector('.nr-search-grid .lw-card'),'专辑结果');
+ await switchTheme('crystal');
+ assert.match(document.querySelector('.nr-search-grid .lw-card').textContent,/筛选专辑/);
+ assert.equal(document.querySelector('.nr-library-heading h1').textContent,'搜索专辑：网易搜索');
+ assert.equal(document.querySelector('.nr-search-tab.is-active').textContent,'专辑');
+ // 后面的推荐页搜索使用单曲结果，恢复该场景的搜索分类。
+ const previousRequests = pending.length;
+ document.querySelector('.nr-search-tab').click();
+ const songRequest = () => pending.slice(previousRequests).find(x=>x.command==='netease_search');
+ await wait(songRequest,'切回单曲');
+ assert.equal(songRequest().args.query,'网易搜索');
+ songRequest().resolve(searchResult);
+ await wait(()=>rows().length===3,'恢复单曲结果');
+ assert.deepEqual(await readQueue(),initialQueue);
+
  button('发现音乐').click();await wait(()=>pending.some(x=>x.command==='netease_daily_songs'),'发现页默认每日请求');
  pending.filter(x=>x.command==='netease_daily_songs').at(-1).resolve({items:[]});await wait(()=>button('推荐新歌'),'展开右侧发现标签');
  button('推荐新歌').click();await wait(()=>pending.some(x=>x.command==='netease_recommended_new_songs'),'推荐新歌请求');
  pending.find(x=>x.command==='netease_recommended_new_songs').resolve({items:[{id:80,name:'合成推荐新歌'}]});await wait(()=>rows().some(x=>x.includes('合成推荐新歌')),'推荐新歌展示');unchanged();
+ await switchTheme('night-radio');
+ assert.equal(document.querySelector('.nr-discover-tab.is-active').textContent,'推荐新歌');
+ assert.deepEqual(await readQueue(),initialQueue);
  button('推荐新歌').click();await wait(()=>pending.filter(x=>x.command==='netease_recommended_new_songs').length===2,'新歌空状态请求');pending.filter(x=>x.command==='netease_recommended_new_songs').at(-1).resolve({items:[]});await wait(()=>document.body.textContent.includes('暂无推荐歌曲'),'新歌空状态');unchanged();
  button('推荐新歌').click();await wait(()=>pending.filter(x=>x.command==='netease_recommended_new_songs').length===3,'新歌错误请求');pending.filter(x=>x.command==='netease_recommended_new_songs').at(-1).reject(Error('新歌模拟失败'));await wait(()=>document.body.textContent.includes('推荐加载失败：新歌模拟失败'),'新歌错误状态');unchanged();
  button('推荐新歌').click();await wait(()=>pending.filter(x=>x.command==='netease_recommended_new_songs').length===4,'跨平台新歌请求');await switchTo('QQ 模拟');pending.filter(x=>x.command==='netease_recommended_new_songs').at(-1).resolve({items:[{id:88,name:'跨平台过期新歌'}]});await settle();assert(!document.body.textContent.includes('跨平台过期新歌'));unchanged();await switchTo('网易云');assert(!document.body.textContent.includes('跨平台过期新歌'));unchanged();

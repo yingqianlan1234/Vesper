@@ -113,7 +113,7 @@ function contrast(a, b) {
 }
 
 test('旧存档逐套往返，预览与主题一致，圆角、阴影、节奏独立且文字可读', () => {
-  const css = readFileSync(new URL('./styles/tokens.css', import.meta.url), 'utf8');
+  const css = readFileSync(new URL('./styles/tokens.css', import.meta.url), 'utf8').replaceAll('\r\n', '\n');
   const storage = createMemoryStorage();
   const dimensions = ['r-cover-lg', 'r-row', 'shadow-card', 'dur-ui'];
   const values = new Map(dimensions.map(key => [key, new Set()]));

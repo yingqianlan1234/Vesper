@@ -1979,7 +1979,7 @@ pub async fn qq_web_lyric(
     }
     let (generation, session) = account_snapshot(&state)?;
     require_generation(&state, generation)?;
-    let request = json!({"comm":{"ct":24,"cv":0},"lyric":{"module":"music.musichallSong.PlayLyricInfo","method":"GetPlayLyricInfo","param":{"songMID":mid,"qrc":u8::from(word_timed.unwrap_or(false))}}});
+    let request = json!({"comm":{"ct":24,"cv":0},"lyric":{"module":"music.musichallSong.PlayLyricInfo","method":"GetPlayLyricInfo","param":{"songMID":mid,"qrc":u8::from(word_timed.unwrap_or(false)),"trans":1,"roma":1}}});
     let response = state
         .client
         .post(API_URL)
@@ -2006,17 +2006,45 @@ pub async fn qq_web_lyric(
         .pointer("/lyric/data/lyric")
         .and_then(Value::as_str)
         .unwrap_or("");
+    // 译文（trans）与罗马音（roma）和原文一样是 base64 LRC，字段名对齐 parseSongLyrics 消费的 tlyric/romalrc。
+    let decode_companion = |key: &str| -> Option<String> {
+        let raw = data
+            .pointer(&format!("/lyric/data/{key}"))
+            .and_then(Value::as_str)
+            .unwrap_or("");
+        if raw.is_empty() {
+            return None;
+        }
+        base64::engine::general_purpose::STANDARD
+            .decode(raw)
+            .ok()
+            .and_then(|b| String::from_utf8(b).ok())
+            .filter(|s| !s.trim().is_empty())
+    };
+    let mut companions = serde_json::Map::new();
+    if let Some(trans) = decode_companion("trans") {
+        companions.insert("tlyric".into(), json!({"lyric": trans}));
+    }
+    if let Some(roma) = decode_companion("roma") {
+        companions.insert("romalrc".into(), json!({"lyric": roma}));
+    }
     if word_timed == Some(true)
         && data.pointer("/lyric/data/qrc").and_then(Value::as_i64) == Some(1)
     {
-        return Ok(json!({"qrcHex":encoded}));
+        let mut out = serde_json::Map::new();
+        out.insert("qrcHex".into(), json!(encoded));
+        out.extend(companions);
+        return Ok(Value::Object(out));
     }
     let decoded = base64::engine::general_purpose::STANDARD
         .decode(encoded)
         .ok()
         .and_then(|b| String::from_utf8(b).ok())
         .unwrap_or_else(|| encoded.to_owned());
-    Ok(json!({"lrc":{"lyric":decoded}}))
+    let mut out = serde_json::Map::new();
+    out.insert("lrc".into(), json!({"lyric":decoded}));
+    out.extend(companions);
+    Ok(Value::Object(out))
 }
 #[cfg(test)]
 mod tests {

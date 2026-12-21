@@ -30,7 +30,6 @@ export function useLibraryBrowse({
   identity,
   account,
   recommendation,
-  recommendationPending,
   fm,
   saved,
   qqSaved,
@@ -159,7 +158,6 @@ export function useLibraryBrowse({
     if (!q) return;
     if (explicitTerm != null) update(id, { query: q });
     setSearchHistory(prev => ({ ...prev, [id]: saveSearchHistory(id, q) }));
-    recommendationPending.current = false;
     const nextType =
       id === 'netease' && capabilities[id].searchCategories
         ? (explicitType ?? (w.searching ? w.pendingSearchType : w.searchType) ?? 1)
@@ -367,7 +365,6 @@ export function useLibraryBrowse({
 
   const openList = async (list, page = 1) => {
     setActiveCustomPlaylistId(null);
-    recommendationPending.current = false;
     const id = activeRef.current;
     cancelPlaylistFill(id, list.id);
     const w = workRef.current[id];
@@ -430,70 +427,42 @@ export function useLibraryBrowse({
     }
   };
 
-  const recommend = async kind => {
-    setActiveCustomPlaylistId(null);
+  // 复用账号恢复的在途任务。主页切换只取消订阅，不打断播放器恢复。
+  const restores = useRef({});
+  const trackRestore = (id, restore) => (user, generation, ...args) => {
+    const task = restore(user, generation, ...args);
+    restores.current[id] = { task, generation };
+    return task;
+  };
+
+  // 主页只读取分区结果，绝不占用搜索或歌单详情的结果槽。
+  const createHomeLoader = () => {
     const id = activeRef.current;
-    const w = workRef.current[id];
-    if (!w || activeRef.current !== id || w.identityUnknown || !w.profile?.userId) return;
-    const token = browse.current[id].next();
+    const user = workRef.current[id].profile?.userId;
     const generation = identity.current[id].current();
-    const recToken = recommendation.current.next();
-    recommendationPending.current = true;
-    const names = {
-      daily: '每日推荐',
-      resources: '为你推荐的歌单',
-      playlists: '推荐歌单',
-      newsong: '推荐新歌',
+    const epoch = recommendation.current.current();
+    const current = () => activeRef.current === id &&
+      identity.current[id].isCurrent(generation) && recommendation.current.isCurrent(epoch) &&
+      workRef.current[id].profile?.userId === user && !workRef.current[id].identityUnknown;
+
+    return async kind => {
+      if (!user || !current()) return null;
+      if (kind === 'resumeSong') {
+        const pending = restores.current[id];
+        if (pending?.generation === generation) await pending.task;
+        if (!current()) return null;
+        const status = workRef.current[id].storageStatus;
+        if (status === '播放状态读取失败' || status === '播放状态无法恢复') throw Error(status);
+        const song = songRef.current;
+        return song?.provider === id && String(song.accountId) === String(user) ? [song] : [];
+      }
+      const provider = await getProvider(id);
+      if (!current()) return null;
+      const { items } = await provider.getRecommendations(kind);
+      if (!current()) return null;
+      if (!Array.isArray(items)) throw Error('推荐数据不完整');
+      return kind === 'daily' || kind === 'newsong' ? tagged(items, id, user) : items;
     };
-    update(id, {
-      title: names[kind],
-      songs: [],
-      searchItems: [],
-      searchTotal: null,
-      recommendLists: null,
-      qqPlaylist: null,
-      qqTrackPage: 0,
-      searching: false,
-      trackOrigin: 'recommendation',
-      recommendationKind: kind,
-      message: '正在加载…',
-    });
-    try {
-      const p = await getProvider(id);
-      if (!p.capabilities.getRecommendations || !p.recommendationCapabilities[kind])
-        throw Error('该推荐类型暂不支持');
-      const d = await p.getRecommendations(kind);
-      if (
-        !browse.current[id].isCurrent(token) ||
-        !identity.current[id].isCurrent(generation) ||
-        !recommendation.current.isCurrent(recToken) ||
-        activeRef.current !== id
-      )
-        return;
-      recommendationPending.current = false;
-      if (!Array.isArray(d.items)) throw Error('推荐数据不完整');
-      if (kind === 'daily' || kind === 'newsong') {
-        update(id, {
-          songs: tagged(d.items, id, w.profile.userId),
-          message: d.items.length ? '' : '暂无推荐歌曲',
-        });
-      } else {
-        update(id, {
-          recommendLists: d.items,
-          message: d.items.length ? '' : '暂无推荐歌单',
-        });
-      }
-    } catch (e) {
-      if (
-        browse.current[id].isCurrent(token) &&
-        identity.current[id].isCurrent(generation) &&
-        recommendation.current.isCurrent(recToken) &&
-        activeRef.current === id
-      ) {
-        recommendationPending.current = false;
-        update(id, { message: '推荐加载失败：' + errorText(e) });
-      }
-    }
   };
 
   const fmSaved = id => id === 'qqmusic' ? qqSaved.current : saved.current;
@@ -842,7 +811,8 @@ export function useLibraryBrowse({
     recordRecent,
     clearRecent,
     openList,
-    recommend,
+    trackRestore,
+    createHomeLoader,
     loadFm,
     retryFm,
     openFm,
@@ -853,4 +823,24 @@ export function useLibraryBrowse({
     addTrackToPlaylist,
     removeTrackFromCurrentPlaylist,
   };
+}
+
+// 每次挂载对应一个音源、账号和主页代次。不同分区各自持有令牌。
+export function useHomeSection(kind, enabled, load) {
+  const [state, setState] = useState({ data: [], loading: enabled, error: '' });
+  const [attempt, setAttempt] = useState(0);
+  useEffect(() => {
+    if (!enabled) return;
+    const token = { cancelled: false };
+    setState(prev => ({ ...prev, loading: true, error: '' }));
+    load(kind).then(data => {
+      if (!token.cancelled && data) setState({ data, loading: false, error: '' });
+    }).catch(err => {
+      if (!token.cancelled) setState(prev => ({
+        ...prev, loading: false, error: (kind === 'resumeSong' ? '' : '推荐加载失败：') + (err?.message || '请稍后重试'),
+      }));
+    });
+    return () => { token.cancelled = true; };
+  }, [kind, enabled, load, attempt]);
+  return { ...state, retry: () => setAttempt(n => n + 1) };
 }

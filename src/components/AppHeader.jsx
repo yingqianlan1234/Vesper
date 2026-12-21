@@ -1,3 +1,4 @@
+import { THEME_PRESETS } from '../theme-prefs.js';
 import { ActionMenu } from './ActionMenu.jsx';
 import React, { memo, useEffect, useRef, useState } from 'react';
 import { getCurrentWindow } from '@tauri-apps/api/window';
@@ -28,7 +29,8 @@ export const AppHeader = memo(function AppHeader({
   setView,
   activeProvider,
   switchProvider,
-  onHome,
+  homeTheme,
+  onChangeTheme,
   songs,
   recommendLists,
   search,
@@ -135,7 +137,7 @@ export const AppHeader = memo(function AppHeader({
 
   const handleDragStart = e => {
     if (!hasCustomTitlebar || e.button !== 0 || e.detail > 1) return;
-    if (e.target.closest('button,input,form,a,[role="button"],.nr-brand-tuner,.nr-top-search,.nr-account-cluster,.nr-win-controls')) {
+    if (e.target.closest('button,input,select,form,a,[role="button"],.nr-brand-tuner,.nr-top-search,.nr-account-cluster,.nr-win-controls')) {
       return;
     }
     try {
@@ -145,7 +147,7 @@ export const AppHeader = memo(function AppHeader({
 
   const handleHeaderDoubleClick = e => {
     if (!hasCustomTitlebar) return;
-    if (e.target.closest('button,input,form,a,[role="button"],.nr-brand-tuner,.nr-top-search,.nr-account-cluster,.nr-win-controls')) {
+    if (e.target.closest('button,input,select,form,a,[role="button"],.nr-brand-tuner,.nr-top-search,.nr-account-cluster,.nr-win-controls')) {
       return;
     }
     try {
@@ -219,12 +221,6 @@ export const AppHeader = memo(function AppHeader({
           </div>
         </div>
 
-        {libraryVisible && onHome && (
-          <button type="button" className="nr-top-back" onClick={onHome}>
-            <Icon name="arrowLeft" className="nr-icon is-xs" />
-            <span>返回主页</span>
-          </button>
-        )}
         {!libraryVisible && (
           <button
             type="button"
@@ -241,7 +237,7 @@ export const AppHeader = memo(function AppHeader({
 
       <div className="nr-top-center">
         {libraryVisible &&
-          (hasCustomPlaylist || songs.length > 0 || recommendLists !== null || isListLoading || (activeProvider === 'local' && query)) && (
+          (homeTheme || hasCustomPlaylist || songs.length > 0 || recommendLists !== null || isListLoading || (activeProvider === 'local' && query)) && (
           <SearchBox
             variant="top"
             activeProvider={activeProvider}
@@ -267,6 +263,12 @@ export const AppHeader = memo(function AppHeader({
       </div>
 
       <div className="nr-top-right">
+        {libraryVisible && homeTheme && (
+          <select className="home-theme" aria-label="切换主题" value={homeTheme}
+            onChange={event => onChangeTheme(event.target.value)}>
+            {THEME_PRESETS.map(theme => <option key={theme.id} value={theme.id}>{theme.name}</option>)}
+          </select>
+        )}
         {activeProvider !== 'local' && (
           <div className="nr-account-cluster">
             {(activeProvider === 'netease' || capabilities[activeProvider].login) &&

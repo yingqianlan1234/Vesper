@@ -138,8 +138,8 @@ try {
   assert.equal(qqRequests.length, 0);
   await loginQq();
   button('发现音乐').click();
-  await wait(() => document.querySelector('.song'), '打开每日推荐');
-  document.querySelector('.song').click();
+  await wait(() => document.querySelector('.home-daily button:enabled'), '打开每日推荐');
+  document.querySelector('.home-daily button:enabled').click();
   await wait(() => audio().src.endsWith('/DAILY'), '播放每日推荐');
   await wait(() => snapshots.qqmusic?.queue?.tracks[0]?.id === 'DAILY', '保存普通队列');
 
@@ -184,8 +184,8 @@ try {
   await openLibrary();
   await platform('QQ 音乐');
   button('发现音乐').click();
-  await wait(() => calls.filter(command => command === 'qq_daily_songs').length === 2 && document.querySelector('.song'), '返回 QQ 普通队列');
-  document.querySelector('.song').click();
+  await wait(() => calls.filter(command => command === 'qq_daily_songs').length === 2 && document.querySelector('.home-daily button:enabled'), '返回 QQ 普通队列');
+  document.querySelector('.home-daily button:enabled').click();
   await wait(() => snapshots.qqmusic?.currentKind !== 'fm' && audio().src.endsWith('/DAILY'), '保存普通播放游标');
   assert.deepEqual(snapshots.qqmusic.fmQueue.tracks.map(track => track.id), ['A','B','C','BAD','D','E','F','G']);
   await openFm();

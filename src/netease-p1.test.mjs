@@ -153,10 +153,10 @@ try {
   // 1. 登录后同步红心列表与自建歌单
   await wait(() => buttonIncludes('我的深夜电台'));
   assert(buttonIncludes('我的深夜电台').closest('.library-bar'));
-  const wall = document.querySelector('.nr-online-empty .lw-card-grid');
-  assert.equal(wall.querySelectorAll('button').length, 2);
+  const wall = document.querySelector('.library-bar .nr-side-playlists .lists');
+  assert.equal(wall.querySelectorAll('button.playlist').length, 2);
   assert.equal(document.querySelector('.nr-online-empty .empty-intro'), null);
-  wall.querySelector('[aria-label="打开歌单：我的深夜电台"]').click();
+  buttonIncludes('我的深夜电台').click();
   await wait(() => document.querySelector('[aria-label="取消喜欢 自建歌一"]'));
   const openActions = async name => {
     const trigger = document.querySelector(`[aria-label="更多操作 · ${name}"]`);

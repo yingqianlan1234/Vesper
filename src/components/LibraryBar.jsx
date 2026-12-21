@@ -2,26 +2,17 @@ import React, { memo, useState } from 'react';
 import { PlaylistCover } from './Artwork.jsx';
 import { Icon } from './Icons.jsx';
 
-const DISCOVER_TITLES = new Set(['每日推荐', '推荐新歌', '为你推荐的歌单', '推荐歌单', '发现音乐']);
-
 export const RecommendationNav = memo(function RecommendationNav({
   openFm,
   openRecent,
-  recommend,
+  returnHome,
   ws,
   isFmPlaying,
-  discoverKind,
   canFm,
   canRecent,
   hasCustomSelection = false,
 }) {
-  const isDiscoverActive =
-    !hasCustomSelection &&
-    (ws?.trackOrigin === 'recommendation' ||
-      (ws?.trackOrigin !== 'recent' &&
-        ws?.trackOrigin !== 'playlist' &&
-        DISCOVER_TITLES.has(ws?.title) &&
-        !isFmPlaying));
+  const isDiscoverActive = !hasCustomSelection && !isFmPlaying && ws?.trackOrigin === 'unknown';
   const isRecentActive = !hasCustomSelection && ws?.trackOrigin === 'recent';
   const hasOtherNavActive =
     hasCustomSelection || isDiscoverActive || isRecentActive || ws?.trackOrigin === 'playlist';
@@ -29,16 +20,16 @@ export const RecommendationNav = memo(function RecommendationNav({
 
   return (
     <nav className="nr-side-quick" aria-label="电台与发现">
-      {discoverKind && <button
+      <button
         type="button"
         className={'playlist nr-quick-btn' + (isDiscoverActive ? ' is-active' : '')}
-        onClick={() => recommend(discoverKind)}
+        onClick={returnHome}
       >
         <span className="nr-quick-ico" aria-hidden="true">
           <Icon name="compass" className="nr-icon is-sm" />
         </span>
         <span className="nr-pl-name">发现音乐</span>
-      </button>}
+      </button>
       {canFm && <button
         type="button"
         className={
@@ -79,7 +70,7 @@ export const LibraryBar = memo(function LibraryBar({
   identityUnknown,
   openFm,
   openRecent,
-  recommend,
+  returnHome,
   recommendationCapabilities = null,
   lists,
   openList,
@@ -119,10 +110,6 @@ export const LibraryBar = memo(function LibraryBar({
     setCreatingCustom(false);
   };
 
-  const discoverKind = !profile || identityUnknown ? null
-    : recommendationCapabilities?.daily ? 'daily'
-      : recommendationCapabilities?.newsong ? 'newsong'
-        : recommendationCapabilities?.playlists ? 'playlists' : null;
   const canFm = recommendationCapabilities?.fm && !identityUnknown;
   const canRecent = activeProvider === 'netease' && profile && !identityUnknown;
 
@@ -232,22 +219,19 @@ export const LibraryBar = memo(function LibraryBar({
           </>
         ) : (
           <>
-            {(discoverKind || canFm || canRecent) && (
               <div className="nr-side-section">
                 <span className="nr-side-kicker">电台与发现</span>
                 <RecommendationNav
                   openFm={openFm}
                   openRecent={openRecent}
-                  recommend={recommend}
+                  returnHome={returnHome}
                   ws={ws}
                   isFmPlaying={isFmPlaying}
-                  discoverKind={discoverKind}
                   canFm={canFm}
                   canRecent={canRecent}
                   hasCustomSelection={Boolean(activeCustomPlaylistId)}
                 />
               </div>
-            )}
 
             <div className="nr-side-section nr-side-playlists">
               <span className="library-label">

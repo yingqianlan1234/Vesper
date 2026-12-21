@@ -73,7 +73,13 @@ async function getLyrics(id) {
     if (response?.qrcHex) {
       const { decodeQqWords } = await import('./qq-lyrics.js');
       const timedLines = decodeQqWords(response.qrcHex);
-      if (timedLines.length) return { timedLines };
+      if (timedLines.length) {
+        return {
+          timedLines,
+          ...(response.tlyric ? { tlyric: response.tlyric } : {}),
+          ...(response.romalrc ? { romalrc: response.romalrc } : {}),
+        };
+      }
     } else if (response?.lrc?.lyric) {
       return response;
     }

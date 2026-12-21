@@ -25,7 +25,6 @@ export function useAccounts({
   fm,
   qqSaved,
   setFmStageProvider,
-  recommendationPending,
   listening,
   saved,
   playback,
@@ -88,7 +87,6 @@ export function useAccounts({
     clearProviderSavedState(id);
     resetFm(id);
     if (id === 'netease') {
-      recommendationPending.current = false;
       resetNeteaseBrowseState();
       clearPicker();
     }

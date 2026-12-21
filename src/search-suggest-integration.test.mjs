@@ -157,21 +157,21 @@ try {
   });
   await import(pathToFileURL(join(temp, built.output.find(x => x.type === 'chunk' && x.isEntry).fileName)));
 
-  await wait(() => document.querySelector('.empty-search input') && button('联想测试账号 · 刷新'), '首页大搜索框与账号加载');
+  await wait(() => document.querySelector('.nr-top-search input') && button('联想测试账号 · 刷新'), '首页顶栏搜索框与账号加载');
   const app = () => document.querySelector('.app');
   const scrim = () => document.querySelector('.nr-search-scrim');
   const sidebar = () => document.querySelector('.library-bar');
   const sidebarInert = () => sidebar().hasAttribute('inert');
   assert.equal(sidebarInert(), false, '未搜索时可使用侧栏');
-  let emptyInput = document.querySelector('.empty-search input');
+  let homeInput = document.querySelector('.nr-top-search input');
 
-  // 1. 聚焦首页大搜索框：聚光灯高亮 + 全屏模糊遮罩 + 历史联想
+  // 1. 聚焦首页顶栏搜索框：聚光灯高亮 + 全屏模糊遮罩 + 历史联想
   assert(!document.querySelector('.nr-history-row,.nr-suggest-clear-history'));
-  emptyInput.focus();
-  await wait(() => app().dataset.searchFocus === 'empty', '首页搜索框进入聚光灯态');
+  homeInput.focus();
+  await wait(() => app().dataset.searchFocus === 'top', '首页搜索框进入聚光灯态');
   assert.equal(scrim().dataset.open, 'true');
   assert.equal(sidebarInert(), true, '首页搜索期间禁止操作侧栏');
-  assert(document.querySelector('.nr-search-host.is-empty.is-spotlight'));
+  assert(document.querySelector('.nr-search-host.is-top.is-spotlight'));
   await wait(() => document.querySelector('.nr-suggest-item')?.textContent.includes('夜车'), '空词聚焦展示历史联想');
 
   assert.equal(document.querySelectorAll('.nr-suggest-item').length, 8);
@@ -180,19 +180,19 @@ try {
   assert(document.querySelector('.nr-suggest-clear-history'));
 
   // 2. IME 输入保护
-  emptyInput.dispatchEvent(new Event('compositionstart', { bubbles: true }));
-  typeText(emptyInput, 'ye');
+  homeInput.dispatchEvent(new Event('compositionstart', { bubbles: true }));
+  typeText(homeInput, 'ye');
   await new Promise(r => setTimeout(r, 35));
   assert.equal(neteaseSuggestCalls.length, 0, 'IME 合成期间不发联想请求');
-  typeText(emptyInput, '夜');
-  emptyInput.dispatchEvent(new Event('compositionend', { bubbles: true }));
+  typeText(homeInput, '夜');
+  homeInput.dispatchEvent(new Event('compositionend', { bubbles: true }));
   await wait(() => neteaseSuggestCalls.includes('夜'), 'IME 结束后发网易联想请求');
   await wait(() => document.querySelector('.nr-suggest-mark')?.textContent === '夜', '匹配关键词高亮');
 
   // 3. 键盘上下选词并回车提交搜索
-  emptyInput.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowDown', bubbles: true }));
+  homeInput.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowDown', bubbles: true }));
   await wait(() => document.querySelector('.nr-suggest-item.is-selected'), 'ArrowDown 高亮首项');
-  emptyInput.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true }));
+  homeInput.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true }));
   await wait(() => neteaseSearchCalls.includes('夜曲 周杰伦'), '回车选中联想词并执行搜索');
   await wait(() => app().dataset.searchFocus === 'off', '提交搜索后退出聚光灯模糊');
   assert.equal(scrim().dataset.open, 'false');
@@ -217,8 +217,8 @@ try {
 
   // 5. QQ 音乐联想与请求去乱序
   button('QQ 音乐').click();
-  await wait(() => document.querySelector('.empty-search input'), '切到 QQ 首页');
-  const qqInput = document.querySelector('.empty-search input');
+  await wait(() => document.querySelector('.nr-top-search input'), '切到 QQ 首页');
+  const qqInput = document.querySelector('.nr-top-search input');
   let releaseOldQq;
   holdSlowQqSuggest = {
     promise: new Promise(resolveWaiter => {

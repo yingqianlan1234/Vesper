@@ -13,6 +13,7 @@ import {
 import { PlaylistCover, InlineNotice } from './components/Artwork.jsx';
 import { PlaylistStorageNotice } from './components/PlaylistStorageNotice.jsx';
 import { Icon } from './components/Icons.jsx';
+import { DiscoverHome } from './components/DiscoverHome.jsx';
 import { AppHeader } from './components/AppHeader.jsx';
 import { MomentsDialog } from './components/MomentsDialog.jsx';
 import { belongsToWorkspace, momentFor, momentTarget } from './moments.js';
@@ -177,7 +178,6 @@ export function App({
   const searchInput = useRef(null);
 
   const recommendation = useRef(latestRequest());
-  const recommendationPending = useRef(false);
   const browse = useProviderRequests(latestRequest);
   const account = useProviderRequests(latestRequest);
   const identity = useProviderRequests(latestRequest);
@@ -534,7 +534,8 @@ export function App({
     recordRecent,
     clearRecent,
     openList,
-    recommend,
+    trackRestore,
+    createHomeLoader,
     loadFm,
     retryFm,
     openFm,
@@ -560,7 +561,6 @@ export function App({
     identity,
     account,
     recommendation,
-    recommendationPending,
     fm,
     saved,
     scheduleSave,
@@ -618,7 +618,6 @@ export function App({
     browse,
     qrRequest,
     fm,
-    recommendationPending,
     listening,
     saved,
     playback,
@@ -626,8 +625,8 @@ export function App({
     clearProviderSavedState,
     stopProviderPlayback,
     cancelPlaylistFill,
-    restoreSaved,
-    restoreQq,
+    restoreSaved: trackRestore('netease', restoreSaved),
+    restoreQq: trackRestore('qqmusic', restoreQq),
     loadLikedIds,
     resetNeteaseBrowseState,
     clearPicker: () => {
@@ -677,10 +676,6 @@ export function App({
       if (fm.current[prevId]) fm.current[prevId].autoStart = false;
       setFmStageProvider(null);
       recommendation.current.next();
-      if (recommendationPending.current) {
-        recommendationPending.current = false;
-        update(prevId, { message: '推荐加载已取消' });
-      }
     }
     activeRef.current = id;
     setActiveProvider(id);
@@ -977,12 +972,14 @@ export function App({
     (ws.playlistMeta?.hasMore || ws.qqTrackPage > 1)
       ? ws.playlistMeta?.total
       : null;
-  const discoverHome = activeProvider !== 'local' && ws.trackOrigin === 'unknown' && !songs.length;
+  const libraryRef = useRef(null);
+  const discoverHome = !activeCustomPlaylist && activeProvider !== 'local' && ws.trackOrigin === 'unknown' && !songs.length;
   const returnHome = () => {
+    if (libraryRef.current) libraryRef.current.scrollTop = 0;
+    if (discoverHome) return;
     const id = activeProvider;
     browse.current[id].next();
     recommendation.current.next();
-    recommendationPending.current = false;
     exitBatchSelection();
     setActiveCustomPlaylistId(null);
     setRenamingCustomPlaylist(false);
@@ -1173,6 +1170,7 @@ export function App({
       data-skin="night-radio"
       data-theme={themePrefs.theme}
       data-ambient={themePrefs.ambient}
+      data-home={discoverHome && view === 'library' ? 'true' : undefined}
       data-view={view}
       data-library-visible={libraryVisible}
       data-stage-visible={view === 'stage' || keepStage}
@@ -1210,8 +1208,8 @@ export function App({
         setView={setView}
         activeProvider={activeProvider}
         switchProvider={switchProvider}
-        onHome={activeProvider !== 'local' && (!discoverHome || activeCustomPlaylist || isListLoading)
-          ? returnHome : null}
+        homeTheme={discoverHome ? themePrefs.theme : null}
+        onChangeTheme={handleChangeTheme}
         songs={songs}
         recommendLists={recommendLists}
         search={submitSearch}
@@ -1256,7 +1254,7 @@ export function App({
         identityUnknown={identityUnknown}
         openFm={openFm}
         openRecent={openRecent}
-        recommend={recommend}
+        returnHome={returnHome}
         recommendationCapabilities={discover}
         lists={ws.qqIssue && identityUnknown ? [] : lists}
         openList={openList}
@@ -1293,7 +1291,7 @@ export function App({
         }}
       />
 
-      <main className="lw-library" inert={view !== 'library'}>
+      <main ref={libraryRef} className="lw-library" inert={view !== 'library'}>
         <div className="workspace">
           <NowPanel
             platformFlavor={platformFlavor}
@@ -1449,6 +1447,23 @@ export function App({
                   </div>
                 )}
               </>
+            ) : discoverHome ? (
+              <DiscoverHome
+                key={[activeProvider, profile?.userId, identityUnknown, identity.current[activeProvider].current(), recommendation.current.current()].join(':')}
+                createLoader={createHomeLoader}
+                discover={profile?.userId && !identityUnknown ? discover : null}
+                ws={ws}
+                provider={activeProvider}
+                mock={platformFlavor.qqmusic === 'mock'}
+                message={visibleMessage}
+                messageRole={messageRole}
+                resumeSong={restoredProgress && song?.provider === activeProvider &&
+                  String(song.accountId) === String(profile?.userId) ? song : null}
+                resumePosition={restoredProgress?.position}
+                onResume={togglePlayback}
+                openList={openList}
+                play={play}
+              />
             ) : (
               <>
                 {!discoverHome && <div className="section-label">
@@ -1506,28 +1521,6 @@ export function App({
                     )}
                   </div>
                 </div>
-
-                {discover && profile && !identityUnknown && ws.trackOrigin === 'recommendation' && (
-                    <div className="nr-discover-tabs" role="tablist" aria-label="发现音乐分类">
-                      {[
-                        { id: 'daily', label: '每日推荐' },
-                        { id: 'newsong', label: '推荐新歌' },
-                        { id: 'resources', label: '为你推荐的歌单' },
-                        { id: 'playlists', label: '推荐歌单' },
-                      ].filter(tab => discover[tab.id]).map(tab => (
-                        <button
-                          key={tab.id}
-                          type="button"
-                          role="tab"
-                          aria-selected={title === tab.label}
-                          className={'nr-discover-tab' + (title === tab.label ? ' is-active' : '')}
-                          onClick={() => recommend(tab.id)}
-                        >
-                          {tab.label}
-                        </button>
-                      ))}
-                    </div>
-                  )}
 
             {activeProvider === 'netease' && ws.trackOrigin === 'recent' && (
               <div className="recent-controls">

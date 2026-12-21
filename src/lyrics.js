@@ -113,7 +113,15 @@ export function mergeRomaji(lines, romaji) {
 }
 
 export function parseSongLyrics(data) {
-  if (data?.timedLines?.length) return data.timedLines;
+  if (data?.timedLines?.length) {
+    // 逐字歌词（如 QQ 的 QRC）也要和普通 LRC 一样合并译文/罗马音，字段与网易云共用。
+    const withTranslation = data?.tlyric?.lyric
+      ? mergeTranslation(data.timedLines, parseLrc(data.tlyric.lyric))
+      : data.timedLines;
+    return data?.romalrc?.lyric
+      ? mergeRomaji(withTranslation, parseLrc(data.romalrc.lyric))
+      : withTranslation;
+  }
   if (typeof data === 'string') return parseLrc(data);
   const timed = parseYrc(data?.yrc?.lyric);
   const base = timed.length ? timed : parseLrc(data?.lrc?.lyric);

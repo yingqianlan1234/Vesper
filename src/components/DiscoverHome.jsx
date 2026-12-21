@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { useHomeSection } from '../hooks/useLibraryBrowse.js';
 import { artist, time } from '../utils/format.js';
 import { InlineNotice, PlaylistCover, SongArtwork } from './Artwork.jsx';
@@ -18,6 +18,28 @@ export function DiscoverHome({
   const [load] = useState(createLoader);
   const resume = useHomeSection('resumeSong', !!ws.profile && !ws.identityUnknown, load);
   const resumeSong = restoredSong && resume.data[0]?.id === restoredSong.id ? restoredSong : null;
+  // 续播条退场：resumeSong 变 null 只发生在真正起播/切歌等状态清除时，此时保留最后一帧
+  // 快照走完 CSS 收拢动画再卸载，避免整卡瞬间消失、首页布局跳变。未起播时 resumeSong
+  // 一直在，快照机制不触发，条不会自行消失。切源/切账号靠 App 传入的 key 重挂载清掉快照；
+  // 系统减少动态效果时跳过快照、立即卸载（与基线行为一致）。
+  const lastResumeRef = useRef(null);
+  const [leavingResume, setLeavingResume] = useState(null);
+  useEffect(() => {
+    if (resumeSong) {
+      lastResumeRef.current = { song: resumeSong, position: resumePosition };
+      setLeavingResume(cur => (cur ? null : cur));
+      return undefined;
+    }
+    const last = lastResumeRef.current;
+    lastResumeRef.current = null;
+    if (!last || window.matchMedia?.('(prefers-reduced-motion: reduce)').matches) return undefined;
+    setLeavingResume(last);
+    const timer = setTimeout(() => setLeavingResume(null), 460);
+    return () => clearTimeout(timer);
+  }, [resumeSong, resumePosition]);
+  const shownResume = resumeSong
+    ? { song: resumeSong, position: resumePosition, leaving: false }
+    : leavingResume ? { ...leavingResume, leaving: true } : null;
   const daily = useHomeSection('daily', discover?.daily, load);
   // 「为你推荐」与「全部推荐」同属网易云个性化歌单池、实测内容重合，只保留一组：
   // 有 resources（为你推荐）时用它，否则退到 playlists。
@@ -45,7 +67,7 @@ export function DiscoverHome({
     {!ws.profile && !ws.accountBusy && <p>{provider === 'netease' ? '登录后同步网易云歌单。'
       : mock ? '进入模拟账号后浏览模拟歌单。' : '登录后可查看 QQ 歌单。'}</p>}
     {resume.error && <span role="alert">{resume.error}</span>}
-    {(discover?.daily || resumeSong) && <div className="home-features">
+    {(discover?.daily || shownResume) && <div className={`home-features${shownResume?.leaving ? ' is-resume-leaving' : ''}`}>
       {discover?.daily && <section className="home-daily">
         <span>{date}</span><h2>每日推荐</h2>
         <Status section={daily} empty="暂无推荐歌曲" />
@@ -55,12 +77,18 @@ export function DiscoverHome({
         </span>}
         {playAll(daily)}
       </section>}
-      {resumeSong && <button type="button" className="nr-resume" onClick={onResume}>
-        <SongArtwork song={resumeSong} size={200} className="home-record" />
-        <span><b>{resumeSong.name}</b><small>{artist(resumeSong)} · {time(resumePosition)}</small>
-          <progress aria-label="续播进度" value={resumePosition} max={resumeSong.duration / 1000 || 1} />
-          继续播放</span>
-      </button>}
+      {shownResume && <div className={`home-resume-wrap${shownResume.leaving ? ' is-leaving' : ''}`}>
+        <button type="button" className="nr-resume" onClick={shownResume.leaving ? undefined : onResume}
+          disabled={shownResume.leaving} aria-hidden={shownResume.leaving || undefined}
+          tabIndex={shownResume.leaving ? -1 : undefined}>
+          <SongArtwork song={shownResume.song} size={200} className="home-record" />
+          <span><b>{shownResume.song.name}</b>
+            <small>{artist(shownResume.song)} · {time(shownResume.position)}
+              {shownResume.song.duration > 0 && <> / {time(shownResume.song.duration / 1000)}</>}</small>
+            <progress aria-label="续播进度" value={shownResume.position} max={shownResume.song.duration / 1000 || 1} />
+            <span className="home-resume-cta"><Icon name="play" className="nr-icon is-sm" />继续播放</span></span>
+        </button>
+      </div>}
     </div>}
     {(discover?.resources || discover?.playlists) && <section>
       <div className="home-line"><h2>推荐歌单</h2></div>

@@ -65,6 +65,35 @@
 .home-record { order: 1; width: 100%; aspect-ratio: 1; object-fit: cover; border-radius: var(--r-pill); border: 12px solid var(--nr-night-2); }
 .home-features .nr-resume b { font-size: 20px; }
 .home-features progress { display: block; width: 100%; height: 8px; accent-color: var(--nr-accent); margin: 14px 0; }
+/* 续播条呈现与退场：封面作缓慢自转的唱片（transform only），「继续播放」是 accent 实心胶囊
+   作视觉锚点；入场淡入上浮。退场分两段——内容先快速淡出下沉，外层再收拢（单列时纵向
+   grid 行高 1fr→0fr、双列时列宽 minmax(318px,1fr)→minmax(0,0fr)），卸载时布局不再跳变。
+   引擎不支持网格轨道插值时会在内容已淡出后离散切换，不劣于基线。 */
+.home-features .nr-resume { animation: home-resume-in var(--dur-stage) ease-out; }
+@keyframes home-resume-in { from { opacity: 0; transform: translateY(10px); } }
+.home-record { animation: home-record-spin 26s linear infinite; }
+@keyframes home-record-spin { to { transform: rotate(360deg); } }
+.home-resume-cta {
+  display: inline-flex; align-items: center; gap: 6px; height: 34px; padding: 0 16px;
+  border-radius: var(--r-pill); background: var(--nr-accent); color: var(--nr-accent-ink);
+}
+.home-resume-wrap {
+  display: grid; grid-template-rows: 1fr; min-width: 0; min-height: 0;
+  transition: grid-template-rows 440ms ease;
+}
+.home-features:has(> :nth-child(2)) { transition: grid-template-columns 440ms ease; }
+.home-features.is-resume-leaving:has(> :nth-child(2)) { grid-template-columns: 1.85fr minmax(0, 0fr); }
+.home-resume-wrap.is-leaving { grid-template-rows: 0fr; }
+.home-features .home-resume-wrap.is-leaving .nr-resume {
+  animation: none; min-height: 0; overflow: hidden;
+  opacity: 0; transform: translateY(6px) scale(.98);
+  transition: opacity 180ms ease-out, transform 180ms ease-out;
+}
+@media (prefers-reduced-motion: reduce) {
+  .home-features .nr-resume, .home-record { animation: none; }
+  .home-resume-wrap, .home-features:has(> :nth-child(2)),
+  .home-resume-wrap.is-leaving .nr-resume { transition: none; }
+}
 .home-line { display: flex; align-items: center; gap: 8px; margin-bottom: 14px; }
 .home-line h2 { margin-right: auto; }
 .home-covers, .home-songs { display: grid; grid-template-columns: repeat(5,minmax(0,1fr)); gap: 1.55vw; }

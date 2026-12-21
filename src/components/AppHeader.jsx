@@ -1,4 +1,3 @@
-import { THEME_PRESETS } from '../theme-prefs.js';
 import { ActionMenu } from './ActionMenu.jsx';
 import React, { memo, useEffect, useRef, useState } from 'react';
 import { getCurrentWindow } from '@tauri-apps/api/window';
@@ -30,7 +29,6 @@ export const AppHeader = memo(function AppHeader({
   activeProvider,
   switchProvider,
   homeTheme,
-  onChangeTheme,
   songs,
   recommendLists,
   search,
@@ -263,12 +261,6 @@ export const AppHeader = memo(function AppHeader({
       </div>
 
       <div className="nr-top-right">
-        {libraryVisible && homeTheme && (
-          <select className="home-theme" aria-label="切换主题" value={homeTheme}
-            onChange={event => onChangeTheme(event.target.value)}>
-            {THEME_PRESETS.map(theme => <option key={theme.id} value={theme.id}>{theme.name}</option>)}
-          </select>
-        )}
         {activeProvider !== 'local' && (
           <div className="nr-account-cluster">
             {(activeProvider === 'netease' || capabilities[activeProvider].login) &&

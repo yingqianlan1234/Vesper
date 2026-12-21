@@ -16,15 +16,14 @@ export function DiscoverHome({
   resumeSong: restoredSong, resumePosition, onResume, openList, play,
 }) {
   const [load] = useState(createLoader);
-  const [group, setGroup] = useState(discover?.resources ? 'resources' : 'playlists');
-  const [publicRequested, setPublicRequested] = useState(group === 'playlists');
   const resume = useHomeSection('resumeSong', !!ws.profile && !ws.identityUnknown, load);
   const resumeSong = restoredSong && resume.data[0]?.id === restoredSong.id ? restoredSong : null;
   const daily = useHomeSection('daily', discover?.daily, load);
-  const resources = useHomeSection('resources', discover?.resources, load);
-  const playlists = useHomeSection('playlists', discover?.playlists && publicRequested, load);
+  // 「为你推荐」与「全部推荐」同属网易云个性化歌单池、实测内容重合，只保留一组：
+  // 有 resources（为你推荐）时用它，否则退到 playlists。
+  const lists = useHomeSection(discover?.resources ? 'resources' : 'playlists',
+    discover?.resources || discover?.playlists, load);
   const newsong = useHomeSection('newsong', discover?.newsong, load);
-  const lists = group === 'resources' ? resources : playlists;
   const now = new Date();
   const hour = now.getHours();
   const greeting = hour < 6 ? '夜深了' : hour < 12 ? '早上好' : hour < 18 ? '下午好' : '晚上好';
@@ -64,14 +63,7 @@ export function DiscoverHome({
       </button>}
     </div>}
     {(discover?.resources || discover?.playlists) && <section>
-      <div className="home-line"><h2>推荐歌单</h2>
-        {['resources', 'playlists'].filter(kind => discover[kind]).map(kind =>
-          <button key={kind} type="button" aria-pressed={group === kind} className="nr-soft-btn"
-            onClick={() => {
-              if (kind === 'playlists') setPublicRequested(true);
-              setGroup(kind);
-            }}>{kind === 'resources' ? '为你推荐' : '全部推荐'}</button>)}
-      </div>
+      <div className="home-line"><h2>推荐歌单</h2></div>
       <Status section={lists} empty="暂无推荐歌单" />
       <div className="home-covers">{lists.data.slice(0, 5).map(list =>
         <button key={list.id} type="button" onClick={() => openList(list)} title={list.name}>

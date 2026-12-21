@@ -1209,7 +1209,6 @@ export function App({
         activeProvider={activeProvider}
         switchProvider={switchProvider}
         homeTheme={discoverHome ? themePrefs.theme : null}
-        onChangeTheme={handleChangeTheme}
         songs={songs}
         recommendLists={recommendLists}
         search={submitSearch}

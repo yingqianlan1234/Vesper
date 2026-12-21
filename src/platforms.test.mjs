@@ -127,7 +127,7 @@ try{
  const home = async () => {
    const old = latest(fresh);
    button('发现音乐').click();
-   await wait(()=>latest(fresh)!==old && button('全部推荐'),'新一轮首页请求');
+   await wait(()=>latest(fresh)!==old && document.querySelector('.discover-home'),'新一轮首页请求');
  };
  const page = () => document.querySelector('.discover-home').textContent;
  const initial = [daily, fresh, personal].map(cmd=>pending.find(x=>x.command===cmd));
@@ -137,22 +137,19 @@ try{
  await wait(()=>page().includes('合成推荐新歌0'),'推荐新歌展示');
  assert.equal(document.querySelectorAll('.home-songs button').length,6);
  assert.match(document.querySelector('.home-daily').textContent,/正在加载/);
- button('全部推荐').click();
- await wait(()=>latest(general),'按需请求全部推荐');
- latest(general).resolve({items:[{id:40,name:'公共歌单'}]});
+ assert(!button('为你推荐') && !button('全部推荐'),'推荐歌单无切换开关');
+ assert(!latest(general),'不再请求全部推荐歌单');
  latest(personal).resolve({items:[{id:82,name:'合成推荐歌单'}]});
  latest(daily).reject(Error('合成接口错误'));
- await wait(()=>page().includes('推荐加载失败：合成接口错误') && button('公共歌单'),'独立失败');
+ await wait(()=>page().includes('推荐加载失败：合成接口错误') && button('合成推荐歌单'),'独立失败');
  assert(!page().includes('返回前过期数据'));
  const requests = () => pending.filter(x=>[daily,fresh,personal,general].includes(x.command));
  const count = requests().length;
  await switchTheme('night-radio');
- assert.equal(button('全部推荐').getAttribute('aria-pressed'),'true');
- assert(button('公共歌单') && page().includes('合成推荐新歌0'));
+ assert(button('合成推荐歌单') && page().includes('合成推荐新歌0'));
  assert.equal(requests().length,count);
  assert.deepEqual(await readQueue(),initialQueue);
- button('为你推荐').click();
- await wait(()=>button('合成推荐歌单'),'保留另一组迟到结果');
+ await wait(()=>button('合成推荐歌单'),'保留推荐歌单迟到结果');
  const previousDaily = latest(daily);
  button('重试').click();
  await wait(()=>latest(daily)!==previousDaily,'每日推荐重试');

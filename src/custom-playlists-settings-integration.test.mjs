@@ -512,7 +512,8 @@ try {
   buttonByText('桌面歌词').click();
   await wait(() => buttonIncludes('穿透锁定'), '进入桌面歌词分组');
   if (macos) {
-    assert.equal(document.querySelectorAll('.nr-settings-aside nav button').length, 6);
+    assert.equal(document.querySelectorAll('.nr-settings-aside nav button').length, 7);
+    assert.ok(buttonByText('插件'));
   } else {
 
     buttonByText('全局快捷键').click();

@@ -1,0 +1,59 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+import { registry, manifest, inspect, normalizeSources, sourceProvider, activate, enabledSources, supplement } from './source-plugins.js';
+
+const bytes = readFileSync('plugins/examples/itunes.js');
+const [entry] = registry(JSON.parse(readFileSync('plugins/index.json')));
+const sample = await inspect(bytes, entry);
+const wy = {type:'music',name:'网易',actions:['musicUrl'],qualitys:['128k','320k','fake']};
+
+test('市场与本地导入校验相同字节，拒绝摘要和身份错配', async () => {
+  assert.deepEqual(await inspect(bytes), sample);
+  await assert.rejects(inspect(Buffer.concat([bytes,Buffer.from(' ')]),entry), /SHA-256/);
+  await assert.rejects(inspect(bytes,{...entry,id:'other'}), /不符/);
+  assert.throws(() => registry([entry,entry]));
+  assert.throws(() => registry([{...entry,url:'file:///a'}]));
+  await assert.rejects(inspect(new Uint8Array(1048577)));
+});
+test('LX 严格头字段、社区夹具与来源白名单', async () => {
+  assert.throws(() => manifest('/** @name 只有名称 */', 'abc'));
+  for (const file of ['hyw','qingliang']) {
+    const plugin = await inspect(readFileSync('tests/fixtures/lx/' + file + '.js'));
+    assert.equal(plugin.metadata.type, 'lx');
+    const active = await activate(plugin, async () => ({wy,xm:wy,tx:{...wy,actions:['lyrics']}}));
+    assert.deepEqual(Object.keys(active.sources),['wy']);
+    assert.deepEqual(active.sources.wy.qualitys,['128k','320k']);
+    assert.deepEqual(enabledSources([active]),[]);
+  }
+  assert.throws(() => normalizeSources({kg:{...wy,qualitys:['bad']}}));
+});
+test('四件套映射并丢弃脚本提供的额外网络地址', async () => {
+  const item = {id:1,name:'曲目',artists:['歌手'],album:'专辑',duration:30000, picUrl:'http://localhost'};
+  const provider = sourceProvider(sample, async (_,method,input) => {
+    if (method === 'lyrics') return '[00:01]词';
+    if (method === 'playback-url') return 'https://example.org/audio';
+    return method === 'playlist' && !input.id ? [{id:2,name:'单'}] : [item];
+  }, url => url);
+  const tracks = (await provider.search('词')).result.songs;
+  assert.deepEqual(tracks,[{id:1,name:'曲目',artists:[{name:'歌手'}],album:{name:'专辑'},duration:30000}]);
+  assert.deepEqual(await provider.getPlaylists(),[{id:2,name:'单'}]);
+  assert.deepEqual((await provider.getPlaylistTracks(2)).songs,tracks);
+  assert.equal(await provider.getLyrics(1),'[00:01]词');
+  assert.equal(await provider.resolvePlayback(1),'https://example.org/audio');
+});
+test('LX 只路由已启用的对应平台，避免泄露账号和会话', async () => {
+  const plugin = {enabled:true,sources:normalizeSources({wy,tx:wy})};
+  for (const [provider,key] of [['netease','wy'],['qqmusic','tx']]) {
+    const result = await supplement(provider,{id:9,accountId:7},'lossless',Error(),[plugin],async (_,method,payload) => {
+      assert.equal(method,'musicUrl');
+      assert.equal(payload.source,key);
+      assert.equal(payload.info.type,'320k');
+      assert.equal(payload.info.musicInfo.songmid,9);
+      assert.ok(!('accountId' in payload.info.musicInfo));
+      return 'https://example.org';
+    },url => url);
+    assert.equal(result,'https://example.org');
+  }
+  await assert.rejects(supplement('netease',{},null,Error('原始错误'),[{...plugin,enabled:false}]),/原始错误/);
+});

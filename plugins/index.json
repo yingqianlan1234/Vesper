@@ -1,0 +1,11 @@
+[
+  {
+    "id": "itunes-preview",
+    "name": "iTunes 试听",
+    "version": "1.0.0",
+    "type": "source",
+    "description": "搜索 iTunes 公开试听片段，歌词来自 LRCLIB。",
+    "sha256": "c856dcef7874f011fb0a34a3318353769c0ff3becfec5a6f1b514e2b8945e465",
+    "url": "https://raw.githubusercontent.com/yingqianlan1234/Vesper/main/plugins/examples/itunes.js"
+  }
+]

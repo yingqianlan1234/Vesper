@@ -1,3 +1,4 @@
+import { installed, providerId } from '../source-plugins.js';
 import { songAlbum } from '../cover.js';
 
 export const time = n =>
@@ -197,6 +198,7 @@ export function providerLabel(id) {
   if (id === 'netease') return '网易云';
   if (id === 'qqmusic') return 'QQ 音乐';
   if (id === 'local') return '本地音乐';
+  if (typeof id === 'string' && id.startsWith('plugin:')) return installed().find(p => providerId(p) === id)?.metadata.name || '插件';
   return '';
 }
 

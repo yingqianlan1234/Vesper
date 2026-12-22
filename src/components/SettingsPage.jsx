@@ -1,3 +1,4 @@
+import { PluginSettings } from './PluginSettings.jsx';
 import React, { memo, useEffect, useRef, useState } from 'react';
 import { normalizeLyricColors } from '../utils/lyric-colors.js';
 import { PlaylistStorageNotice } from './PlaylistStorageNotice.jsx';
@@ -97,6 +98,7 @@ const LYRIC_FONT_SIZES = [
 ];
 
 export const SettingsPage = memo(function SettingsPage({
+  plugins, onPluginsChange,
   activeSection,
   onSelectSection,
   // 外观与主题
@@ -186,6 +188,7 @@ export const SettingsPage = memo(function SettingsPage({
     ...(canDesktopLyric ? [{ id: 'lyric', label: '桌面歌词', icon: 'desktopLyric' }] : []),
     ...(canGlobalShortcuts ? [{ id: 'shortcuts', label: '全局快捷键', icon: 'keyboard' }] : []),
     ...(canAppUpdater ? [{ id: 'updater', label: '更新与关于', icon: 'update' }] : []),
+    { id: 'plugins', label: '插件', icon: 'song' },
     { id: 'feedback', label: '问题反馈', icon: 'feedback' },
   ];
   const currentSection = sections.some(s => s.id === activeSection) ? activeSection : 'general';
@@ -436,6 +439,7 @@ export const SettingsPage = memo(function SettingsPage({
         </aside>
 
         <section className="nr-settings-body">
+          {currentSection === 'plugins' && <PluginSettings items={plugins} onChange={onPluginsChange} />}
           {currentSection === 'general' && (
             <div className="nr-settings-panel" role="region" aria-label="常规与数据设置">
               <header className="nr-settings-head">

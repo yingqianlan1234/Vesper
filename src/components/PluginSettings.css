@@ -1,0 +1,31 @@
+.plugin-settings {
+  color: var(--nr-ink);
+  font-size: 14px;
+  line-height: 1.55;
+  overflow-wrap: anywhere;
+}
+.plugin-settings p { margin: 0; }
+.plugin-line { display: flex; gap: 10px; align-items: center; flex-wrap: wrap; justify-content: space-between; }
+.plugin-line > div, .plugin-line > input[type=url] { flex: 1 1 180px; min-width: 0; }
+.plugin-line > input[type=url] {
+  font: inherit;
+  color: inherit;
+  background: transparent;
+  border: 1px solid currentColor;
+  border-radius: 9px;
+  padding: 8px 12px;
+}
+.plugin-settings .nr-soft-btn { color: var(--nr-ink); border: 1px solid currentColor; }
+.plugin-settings dialog {
+  width: min(440px, 85vw);
+  padding: 24px;
+  color: var(--nr-ink);
+  background: var(--nr-surface-dialog);
+  border: 1px solid var(--nr-border-hi);
+  border-radius: 16px;
+}
+.plugin-settings dialog::backdrop { background: rgb(0 0 0 / 48%); }
+.plugin-settings dialog > * { margin: 0 0 12px; }
+.plugin-settings dialog .plugin-line { margin: 22px 0 0; justify-content: flex-end; }
+.nr-tuner-drawer-inner:has(.plugin-opt) { max-height: 60vh; overflow-y: auto; }
+.nr-tuner-opt.plugin-opt { overflow-wrap: anywhere; white-space: normal; }

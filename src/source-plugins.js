@@ -1,0 +1,144 @@
+import { invoke } from '@tauri-apps/api/core';
+
+export const registryUrl = 'https://raw.githubusercontent.com/yingqianlan1234/Vesper/main/plugins/index.json';
+const storageKey = 'vesper.sourcePlugins.v1';
+const idPattern = /^[a-z0-9][a-z0-9.-]{0,63}$/;
+const qualities = ['128k', '320k', 'flac', 'flac24bit'];
+const decoder = new TextDecoder('utf-8', { fatal: true, ignoreBOM: true });
+const nonempty = value => typeof value === 'string' && value.trim() && value.length <= 512;
+const fields = ['name', 'description', 'author', 'homepage', 'version'];
+
+export function manifest(script, hash) {
+  const header = /^\s*\/\*\*([\s\S]*?)\*\//.exec(script)?.[1];
+  const tags = {};
+  for (const [, key, value] of header?.matchAll(/^\s*\*?\s*@(\w+)[ \t]+([^\r\n]+)/gm) || []) {
+    if ([...fields, 'type', 'id'].includes(key)) tags[key] = value.trim();
+  }
+  if (!fields.every(k => nonempty(tags[k])) || (tags.type && !['source','lx'].includes(tags.type)))
+    throw Error('脚本头无效，请检查名称、简介、作者、主页和版本');
+  tags.type ||= 'lx';
+  if (tags.type === 'lx') tags.id = 'lx-' + hash.slice(0, 16);
+  if (!tags.id || !idPattern.test(tags.id) || (tags.type === 'source' && tags.id.startsWith('lx-')))
+    throw Error('无效的插件 ID');
+  return tags;
+}
+
+export function normalizeSources(sources) {
+  const valid = {};
+  for (const key of ['kw','kg','tx','wy','mg','local']) {
+    const item = sources?.[key];
+    if (item?.type !== 'music' || !nonempty(item.name) || !Array.isArray(item.actions) ||
+        item.actions.length !== 1 || item.actions[0] !== 'musicUrl' || !Array.isArray(item.qualitys)) continue;
+    const qualitys = qualities.filter(q => item.qualitys.includes(q));
+    if (qualitys.length) valid[key] = { name: item.name, type: 'music', actions: ['musicUrl'], qualitys };
+  }
+  if (!Object.keys(valid).length) throw Error('LX 未声明可用音源');
+  return valid;
+}
+
+export function registry(data) {
+  if (!Array.isArray(data) || new Set(data.map(p => p?.id)).size !== data.length ||
+    data.some(p => !['name','description','version','id','url','sha256'].every(k => nonempty(p?.[k])) ||
+      !idPattern.test(p.id) || !['lx','source'].includes(p.type) || !/^[a-f0-9]{64}$/.test(p.sha256) ||
+      !/^https?:\/\//i.test(p.url))) throw Error('市场清单格式错误');
+  return data;
+}
+
+export const download = (url, audio = false) => invoke('source_plugin_download', { url, audio });
+export const fetchRegistry = async url => registry(JSON.parse(decoder.decode(await download(url))));
+const digest = async bytes => Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256', bytes)),
+  b => b.toString(16).padStart(2, '0')).join('');
+
+export async function inspect(bytes, entry) {
+  if (!bytes.byteLength || bytes.byteLength > 1048576) throw Error('脚本须在 1 MiB 以内');
+  const sha256 = await digest(bytes);
+  if (entry && entry.sha256 !== sha256) throw Error('SHA-256 不匹配');
+  const script = decoder.decode(bytes);
+  const metadata = manifest(script, sha256);
+  if (entry && ['id','type','name','version'].some(k => entry[k] !== metadata[k]))
+    throw Error('脚本与市场清单不符');
+  return { metadata, script, sha256 };
+}
+
+export function installed() {
+  try {
+    const items = JSON.parse(globalThis.localStorage?.getItem(storageKey) || '[]');
+    return items.filter(p => p.metadata?.id && typeof p.script === 'string');
+  } catch { return []; }
+}
+export function storePlugins(items) {
+  localStorage.setItem(storageKey, JSON.stringify(items));
+}
+export const providerId = p => 'plugin:' + p.metadata.id;
+export const enabledSources = items => items.filter(p => p.enabled && p.metadata.type === 'source');
+export const pluginCaps = { search:true, getPlaylists:true, getPlaylistTracks:true, getLyrics:true, resolvePlayback:true };
+
+export async function execute(plugin, method, input = null) {
+  const { metadata, script, sha256 } = plugin;
+  if (await digest(new TextEncoder().encode(script)) !== sha256) throw Error('插件校验失败');
+  return invoke('source_plugin_run', { metadata, script, method, input });
+}
+export async function activate(plugin, run = execute) {
+  const result = await run(plugin, plugin.metadata.type);
+  const sources = plugin.metadata.type === 'lx' ? normalizeSources(result) : null;
+  return { ...plugin, sources, enabled: true };
+}
+
+function rows(data, tracks = false) {
+  if (!Array.isArray(data) || data.length > 1000) throw Error('列表格式错误');
+  return data.map(item => {
+    const {id, name, artists, album, duration} = item;
+    if (!(nonempty(id) || Number.isSafeInteger(id)) || !nonempty(name)) throw Error('列表项格式错误');
+    if (!tracks) return {id, name};
+    if (!Array.isArray(artists) || !artists.every(nonempty) || !Number.isFinite(duration) || duration < 0)
+      throw Error('歌曲信息无效');
+    return {id, name, artists:artists.map(name => ({name})), album:{name:nonempty(album) ? album : ''}, duration};
+  });
+}
+
+async function media(url) {
+  const bytes = await download(url, true);
+  const prefix = String.fromCharCode(...new Uint8Array(bytes).subarray(0, 12));
+  const type = prefix.slice(4, 8) === 'ftyp' ? 'audio/mp4'
+    : prefix.startsWith('fLaC') ? 'audio/flac'
+    : prefix.startsWith('OggS') ? 'audio/ogg' : 'audio/mpeg';
+  return { data: [{ url: new Blob([bytes], {type}) }] };
+}
+
+export function sourceProvider(plugin, run = execute, audio = media) {
+  return {
+    search: async query => ({ result: { songs: rows(await run(plugin, 'search', {query}), true) } }),
+    getPlaylists: async () => rows(await run(plugin, 'playlist', {})),
+    getPlaylistTracks: async id => {
+      const songs = rows(await run(plugin, 'playlist', {id}), true);
+      return {songs, total:songs.length, hasMore:false};
+    },
+    getLyrics: async id => {
+      const lrc = await run(plugin, 'lyrics', {id});
+      if (typeof lrc !== 'string') throw Error('歌词格式错误');
+      return lrc;
+    },
+    resolvePlayback: async id => audio(await run(plugin, 'playback-url', {id})),
+  };
+}
+
+export function lxPayload(source, song, level, supported) {
+  const rank = {standard:0,exhigh:1,lossless:2,hires:3}[level] || 0;
+  const type = qualities.slice(0, rank + 1).reverse().find(q => supported.includes(q)) || supported[0];
+  const musicInfo = {id:song.id, songmid:song.id, name:song.name, mediaMid:song.mediaMid,
+    singer:(song.artists || song.ar || []).map(a => a.name).join('、'), albumName:(song.album || song.al)?.name};
+  return {source, action:'musicUrl', info:{type,musicInfo}};
+}
+
+export async function supplement(id, song, level, original, items = installed(), run = execute, audio = media) {
+  const source = {netease:'wy',qqmusic:'tx'}[id];
+  let error = original;
+  for (const p of items) {
+    if (!source || !p.enabled || !p.sources?.[source]) continue;
+    try {
+      const input = lxPayload(source, song, level, p.sources[source].qualitys);
+      return await audio(await run(p, 'musicUrl', input));
+    } catch (e) { error = e; }
+  }
+  throw error;
+}

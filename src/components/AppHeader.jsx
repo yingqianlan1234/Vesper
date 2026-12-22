@@ -1,3 +1,4 @@
+import './PluginSettings.css';
 import { ActionMenu } from './ActionMenu.jsx';
 import React, { memo, useEffect, useRef, useState } from 'react';
 import { getCurrentWindow } from '@tauri-apps/api/window';
@@ -71,11 +72,12 @@ export const AppHeader = memo(function AppHeader({
   const currentProviderLabel =
     activeProvider === 'qqmusic' && platformFlavor.qqmusic === 'mock'
       ? 'QQ 模拟'
-      : PROVIDER_LABELS[activeProvider] || '网易云';
+      : PROVIDER_LABELS[activeProvider] || capabilities[activeProvider]?.label || '网易云';
 
   const providerOptions = [
     { id: 'netease', label: '网易云' },
     ...(canUseQq ? [{ id: 'qqmusic', label: platformFlavor.qqmusic === 'mock' ? 'QQ 模拟' : 'QQ 音乐' }] : []),
+    ...Object.entries(capabilities).filter(([id]) => id.startsWith('plugin:')).map(([id, p]) => ({ id, label:p.label })),
     ...(canLocalLibrary ? [{ id: 'local', label: '本地' }] : []),
   ];
 
@@ -206,7 +208,7 @@ export const AppHeader = memo(function AppHeader({
                 <button
                   key={opt.id}
                   type="button"
-                  className="nr-tuner-opt"
+                  className={opt.id.startsWith('plugin:') ? 'nr-tuner-opt plugin-opt' : 'nr-tuner-opt'}
                   aria-pressed={activeProvider === opt.id}
                   onClick={() => handleSelectProvider(opt.id)}
                 >
@@ -261,7 +263,7 @@ export const AppHeader = memo(function AppHeader({
       </div>
 
       <div className="nr-top-right">
-        {activeProvider !== 'local' && (
+        {activeProvider !== 'local' && !activeProvider.startsWith('plugin:') && (
           <div className="nr-account-cluster">
             {(activeProvider === 'netease' || capabilities[activeProvider].login) &&
               (signedIn ? (

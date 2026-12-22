@@ -901,6 +901,32 @@ async fn netease_logout(app: State<'_, App>) -> Result<Value> {
     Ok(json!({"localCleared":true,"remoteRevoked":false}))
 }
 #[tauri::command]
+async fn source_plugin_run(
+    window: tauri::WebviewWindow,
+    script: String,
+    metadata: Value,
+    method: String,
+    input: Value,
+) -> std::result::Result<Value, String> {
+    if window.label() != "main" || !metadata.is_object() {
+        return Err("无效插件调用".into());
+    }
+    source_plugins::run(script, metadata, method, input).await
+}
+
+#[tauri::command]
+async fn source_plugin_download(
+    window: tauri::WebviewWindow,
+    url: String,
+    audio: bool,
+) -> std::result::Result<tauri::ipc::Response, String> {
+    if window.label() != "main" {
+        return Err("无效插件调用".into());
+    }
+    source_plugins::download(&url, audio).await.map(tauri::ipc::Response::new)
+}
+
+#[tauri::command]
 fn host_capabilities() -> Value {
     json!({
         "qqMusic": cfg!(any(windows, target_os = "macos")),
@@ -1068,6 +1094,8 @@ fn main() {
             reveal_main_window,
             window_theme_sync,
             host_capabilities,
+            source_plugin_run,
+            source_plugin_download,
             feedback::feedback_submit,
             local_library::local_library_folders_get,
             local_library::local_library_folder_pick,

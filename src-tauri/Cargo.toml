@@ -1,6 +1,6 @@
 [package]
 name = "vesper"
-version = "1.7.1"
+version = "1.8.0-pre.1"
 edition = "2021"
 license = "MIT"
 [build-dependencies]
@@ -8,6 +8,7 @@ tauri-build = { version = "2", features = [] }
 [target.'cfg(target_os = "macos")'.build-dependencies]
 cc = "1"
 [dependencies]
+source-plugins = { path = "source-plugins" }
 tauri = { version = "2", features = ["image-png"] }
 tauri-plugin-single-instance = "2"
 serde = { version = "1", features = ["derive"] }

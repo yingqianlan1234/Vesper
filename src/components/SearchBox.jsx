@@ -43,7 +43,7 @@ export const SearchBox = memo(function SearchBox({
   const listId = useId();
   const isLocal = activeProvider === 'local';
   const placeholder = isLocal ? '筛选本地歌曲、歌手、专辑' : '搜索歌曲、歌手';
-  const scope = variant === 'top' && !isLocal ? (activeProvider === 'netease' ? '搜网易云' : '搜 QQ 音乐') : '';
+  const scope = variant === 'top' && !isLocal ? (activeProvider.startsWith('plugin:') ? '搜索当前音源' : activeProvider === 'netease' ? '搜网易云' : '搜 QQ 音乐') : '';
   const submitLabel = isLocal ? '筛选' : '搜索';
   const formClass = variant === 'empty' ? 'empty-search' : 'nr-top-search';
   const trimmed = String(query || '').trim();

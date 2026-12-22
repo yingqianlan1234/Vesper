@@ -1,3 +1,4 @@
+import { installed, enabledSources, storePlugins, providerId, sourceProvider, pluginCaps } from './source-plugins.js';
 import { useDelayedProgress } from './hooks/useUiTiming.js';
 import { ActionMenu } from './components/ActionMenu.jsx';
 import { WeeklyReport } from './components/WeeklyReport.jsx';
@@ -101,7 +102,19 @@ export function App({
   providers = defaultProviders,
   ListeningTracker = DefaultListeningTracker,
 } = {}) {
-  const { getProvider, capabilities, recommendationCapabilities, platformFlavor, latestRequest, desktop, local } = providers;
+  const { recommendationCapabilities, platformFlavor, latestRequest, desktop, local } = providers;
+  const [plugins, setPlugins] = useState(installed);
+  const sources = useMemo(() => enabledSources(plugins), [plugins]);
+  const capabilities = useMemo(() => ({
+    ...providers.capabilities,
+    ...Object.fromEntries(sources.map(p => [providerId(p), { ...pluginCaps, label: p.metadata.name }])),
+  }), [providers.capabilities, sources]);
+  const getProvider = useMemo(() => async id => {
+    if (!id?.startsWith('plugin:')) return providers.getProvider(id);
+    const plugin = enabledSources(installed()).find(p => providerId(p) === id);
+    if (!plugin) throw Error('该音源已停用');
+    return sourceProvider(plugin);
+  }, [providers]);
   const canGlobalShortcuts = Boolean(capabilities?.desktop?.globalShortcuts && desktop?.globalShortcutsGet);
   const canDesktopLyric = Boolean(capabilities?.desktop?.desktopLyric && desktop?.desktopLyricGet);
   const canAppUpdater = Boolean(capabilities?.desktop?.appUpdater && desktop?.updaterConfigGet);
@@ -677,6 +690,19 @@ export function App({
       setFmStageProvider(null);
       recommendation.current.next();
     }
+    if (id.startsWith('plugin:')) {
+      for (const requests of [browse, identity, account]) requests.current[id] ??= latestRequest();
+      if (!workRef.current[id]) update(id, {
+        ...makeWorkspace(), identityUnknown: false, profile: {userId:id, nickname:capabilities[id].label},
+      });
+      const token = account.current[id].next();
+      update(id, {listStatus:'正在加载歌单…'});
+      getProvider(id).then(p => p.getPlaylists()).then(lists => {
+        if (account.current[id].isCurrent(token)) update(id, {lists, listStatus:lists.length ? '' : '暂无歌单'});
+      }).catch(e => {
+        if (account.current[id].isCurrent(token)) update(id, {listStatus:String(e.message || e)});
+      });
+    }
     activeRef.current = id;
     setActiveProvider(id);
     if (id === 'local') {
@@ -1026,7 +1052,7 @@ export function App({
     : !capabilities[activeProvider].resolvePlayback
       ? '搜索结果仅供浏览'
       : activeProvider === 'netease' ? null : '单击歌曲播放';
-  const libraryPlaylist = ws.trackOrigin === 'playlist' &&
+  const libraryPlaylist = !activeProvider.startsWith('plugin:') && ws.trackOrigin === 'playlist' &&
     (ws.playlistMeta || (isListLoading ? ws.qqPlaylist : null));
   const playlistCreator = typeof libraryPlaylist?.creator === 'string'
     ? libraryPlaylist.creator
@@ -1090,7 +1116,8 @@ export function App({
     setBatchSelection({ ...batch, keys, anchor: anchor === -1 ? key : batch.anchor });
   };
   const allBatchSongsSelected = batchSongs.length > 0 && selectedBatchSongs.length === batchSongs.length;
-  const batchToolbar = batchSongs.length > 0 && (
+  const pluginLibrary = activeProvider.startsWith('plugin:') && !activeCustomPlaylist;
+  const batchToolbar = !pluginLibrary && batchSongs.length > 0 && (
     batch ? (
       <div className="nr-batch-toolbar" role="group" aria-label="批量选择歌曲">
         <button
@@ -1619,12 +1646,12 @@ export function App({
                 playing={playing}
                 buffering={buffering}
                 play={s => play(s, undefined, { autoOpenStage: true })}
-                onInsert={onInsert}
+                onInsert={pluginLibrary ? null : onInsert}
                 setSelectedTrack={setSelectedTrack}
                 neteaseSignedIn={neteaseSignedIn}
                 canLike={!!capabilities.netease.likeTrack}
                 canCollect={!!capabilities.netease.editPlaylistTracks && ownedPlaylists.length > 0}
-                canCollectCustom={true}
+                canCollectCustom={!pluginLibrary}
                 canRemoveFromPlaylist={canRemoveFromPlaylist}
                 likedIds={likedIds}
                 likedBusyIds={likedBusyIds}
@@ -1708,7 +1735,7 @@ export function App({
                 </button>
               )}
 
-            {ws.trackOrigin === 'playlist' && ws.qqPlaylist && ws.qqTrackPage > 0 && (
+            {!pluginLibrary && ws.trackOrigin === 'playlist' && ws.qqPlaylist && ws.qqTrackPage > 0 && (
               <div className="pagination" aria-label="歌单歌曲分页">
                 <button
                   type="button"
@@ -1791,6 +1818,25 @@ export function App({
       {view === 'settings' && (
         <Suspense fallback={null}>
           <SettingsPage
+          plugins={plugins}
+          onPluginsChange={items => {
+            storePlugins(items);
+            for (const p of sources) {
+              if (items.includes(p)) continue;
+              const id = providerId(p);
+              for (const requests of [browse, identity, account]) requests.current[id]?.next();
+              if (activeRef.current === id) {
+                activeRef.current = 'netease';
+                setActiveProvider('netease');
+              }
+              clearProviderSavedState(id);
+              stopProviderPlayback(id);
+              if (workRef.current[id]) {
+                update(id, { ...makeWorkspace(), identityUnknown:false, profile:{userId:id} });
+              }
+            }
+            setPlugins(items);
+          }}
           activeSection={settingsSection}
           onSelectSection={setSettingsSection}
           themePrefs={themePrefs}

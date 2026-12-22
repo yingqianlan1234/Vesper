@@ -1,3 +1,4 @@
+import { supplement } from '../source-plugins.js';
 import { useEffect, useRef, useState } from 'react';
 import { invoke } from '@tauri-apps/api/core';
 import { lyricIndexAt, parseSongLyrics } from '../lyrics.js';
@@ -250,11 +251,25 @@ export function usePlayback({
     });
   };
 
+  const pluginAudio = useRef(null);
+  useEffect(() => () => {
+    if (pluginAudio.current) URL.revokeObjectURL(pluginAudio.current);
+  }, []);
+  const attachStream = (element, stream) => {
+    if (stream instanceof Blob) {
+      if (pluginAudio.current) URL.revokeObjectURL(pluginAudio.current);
+      pluginAudio.current = URL.createObjectURL(stream);
+      element.src = pluginAudio.current;
+    } else {
+      element.src = stream;
+    }
+  };
+
   const resolveTrackStream = async (providerClient, id, targetSong) => {
     const deps = playbackDepsRef.current;
     const qualityLevel = deps.qualityRef?.current;
     const qqQualityLevel = deps.qqQualityRef?.current;
-    const url =
+    const resolve = async () =>
       id === 'netease'
         ? await providerClient.resolvePlayback(
             targetSong.id,
@@ -271,6 +286,18 @@ export function usePlayback({
                 ? { level: qqQualityLevel }
                 : undefined
             );
+    let url;
+    try {
+      url = await resolve();
+      if (id === 'netease' || id === 'qqmusic') {
+        const item = url?.data?.[0];
+        if (!item?.url || (item.code != null && item.code !== 200) || (url.code != null && url.code !== 200))
+          throw Error('未获取到播放资源，请稍后重试');
+      }
+    } catch (e) {
+      if (id !== 'netease' && id !== 'qqmusic') throw e;
+      url = await supplement(id, targetSong, id === 'netease' ? qualityLevel : qqQualityLevel, e);
+    }
     let streamUrl = '';
     let info = null;
     if (id === 'local') {
@@ -902,6 +929,10 @@ export function usePlayback({
 
   const stopProviderPlayback = id => {
     cancelPlaylistFill(id);
+    if (id.startsWith('plugin:') && songRef.current?.provider === id && pluginAudio.current) {
+      URL.revokeObjectURL(pluginAudio.current);
+      pluginAudio.current = null;
+    }
     if (pendingPlay.current?.provider === id) {
       playback.current.next();
       pendingPlay.current = null;
@@ -966,7 +997,7 @@ export function usePlayback({
       update(id, { message: '账号已变化，请重新浏览歌曲' });
       return;
     }
-    if (!capabilities[id].resolvePlayback) {
+    if (!capabilities[id]?.resolvePlayback) {
       const msg =
         id === 'qqmusic' && platformFlavor.qqmusic === 'mock'
           ? 'QQ 音乐模拟模式不支持播放'
@@ -1255,7 +1286,7 @@ export function usePlayback({
           { once: true }
         );
       }
-      audio.current.src = streamUrl;
+      attachStream(audio.current, streamUrl);
       // For a paused return the first save can precede loadedmetadata. Seed the
       // media element's default start position as well as the guarded seek above.
       if (Number.isFinite(startAt) && resume > 0 && audio.current.readyState === 0) {
@@ -1543,7 +1574,7 @@ export function usePlayback({
         },
         { once: true }
       );
-      a.src = resolved.streamUrl;
+      attachStream(a, resolved.streamUrl);
       a.load();
       if (playbackRate !== 1) a.playbackRate = playbackRate;
       syncLyric(resumePos);

@@ -40,6 +40,8 @@
 
 ## 下载与安装
 
+国内下载推荐走 [vesper.yingqianlan.top](https://vesper.yingqianlan.top)，会自动测速选最快的线路；也可以在下方 GitHub Releases 直接下载。
+
 前往 [GitHub Releases 最新版本](https://github.com/yingqianlan1234/Vesper/releases/latest) 下载对应文件：
 
 | 安装形态 | 说明 |

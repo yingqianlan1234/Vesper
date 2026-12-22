@@ -1,19 +1,6 @@
-#root:has(.app[data-home]) { overflow-x: auto; }
 .app[data-home] {
-  min-width: 1120px;
-  grid-template-columns: clamp(212px, 15vw, 256px) minmax(0, 1fr);
-  grid-template-areas: 'top top' 'side main';
   --nr-dock-height: 76px;
   --nr-dock-width: 100%;
-}
-.app[data-home] .lw-library { padding: 18px 3vw 120px; }
-.app[data-home] .workspace { max-width: none; }
-.app[data-home] .library-bar { position: relative; inset: auto; padding: 8px 12px 108px 18px; overflow: hidden; z-index: 2; }
-.app[data-home] .lw-side-toggle { display: none; }
-.app[data-home] .library-bar .lw-side-menu {
-  position: static; width: auto; visibility: visible; interactivity: auto;
-  pointer-events: auto; opacity: 1; transform: none; padding: 0;
-  background: none; border: none; box-shadow: none;
 }
 .discover-home { display: grid; gap: 24px; grid-template-columns: minmax(0,1fr); color: var(--nr-ink); }
 .discover-home :is(h1,h2) { margin: 0; font-family: var(--font-heading); }

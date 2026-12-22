@@ -2,7 +2,7 @@ use super::Result;
 use reqwest::{redirect::Policy, Client, Url};
 use serde_json::{json, Value};
 use std::{
-    net::IpAddr,
+    net::{IpAddr, SocketAddr},
     sync::Mutex,
     time::{Duration, Instant},
 };
@@ -75,6 +75,74 @@ fn append(data: &mut Vec<u8>, chunk: &[u8], limit: usize) -> Result<()> {
     Ok(())
 }
 
+// Only system DNS may return synthetic addresses. Reject mixed private answers.
+fn needs_doh(addresses: &[SocketAddr]) -> Result<bool> {
+    if addresses.is_empty() {
+        return Err("DNS 无地址".into());
+    }
+    let mut synthetic = false;
+    for addr in addresses {
+        match addr.ip() {
+            IpAddr::V4(ip) if matches!(ip.octets(), [198, 18..=19, _, _]) => synthetic = true,
+            ip if public(ip) => (),
+            _ => return Err("拒绝非公网地址".into()),
+        }
+    }
+    Ok(synthetic)
+}
+
+fn doh_addresses(reply: &Value, port: u16) -> Result<Vec<SocketAddr>> {
+    if reply["Status"] != 0 {
+        return Err("DoH 解析失败".into());
+    }
+    let mut addresses = Vec::new();
+    for record in reply["Answer"].as_array().ok_or("DoH 无应答")? {
+        if record["type"] != 1 {
+            continue;
+        } // skip CNAME
+        let ip = record["data"]
+            .as_str()
+            .ok_or("DoH 地址缺失")?
+            .parse()
+            .map_err(|_| "DoH 地址无效")?;
+        if !public(IpAddr::V4(ip)) {
+            return Err("拒绝非公网地址".into());
+        }
+        addresses.push(SocketAddr::new(ip.into(), port));
+    }
+    if addresses.is_empty() {
+        return Err("DoH 无 A 记录".into());
+    }
+    Ok(addresses)
+}
+
+async fn doh(host: &str, port: u16) -> Result<Vec<SocketAddr>> {
+    // Bootstrap without system DNS, retaining TLS hostname verification.
+    let mut response = Client::builder()
+        .no_proxy()
+        .redirect(Policy::none())
+        .resolve("cloudflare-dns.com", SocketAddr::from(([1, 1, 1, 1], 443)))
+        .build()
+        .map_err(|e| e.to_string())?
+        .get("https://cloudflare-dns.com/dns-query")
+        .header("accept", "application/dns-json")
+        .query(&[("name", host), ("type", "A")])
+        .send()
+        .await
+        .map_err(|e| format!("DoH: {}", e.without_url()))?;
+    if !response.status().is_success() {
+        return Err(format!("DoH: {}", response.status()));
+    }
+    let mut data = Vec::new();
+    while let Some(chunk) = response.chunk().await.map_err(|_| "DoH 读取失败")? {
+        append(&mut data, &chunk, 65536)?;
+    }
+    doh_addresses(
+        &serde_json::from_slice(&data).map_err(|_| "DoH 响应无效")?,
+        port,
+    )
+}
+
 async fn download(mut u: Url, options: &Value, limit: usize) -> Result<(Value, Vec<u8>)> {
     let mut method = options["method"].as_str().unwrap_or("GET").to_uppercase();
     if !matches!(method.as_str(), "GET" | "POST" | "HEAD") {
@@ -86,13 +154,13 @@ async fn download(mut u: Url, options: &Value, limit: usize) -> Result<(Value, V
             charge(&mut calls, Instant::now())?;
         }
         let host = u.host_str().ok_or("缺少主机")?.trim_matches(['[', ']']);
-        let addresses: Vec<_> =
-            tokio::net::lookup_host((host, u.port_or_known_default().ok_or("缺少端口")?))
-                .await
-                .map_err(|e| format!("DNS: {e}"))?
-                .collect();
-        if addresses.is_empty() || addresses.iter().any(|a| !public(a.ip())) {
-            return Err("拒绝非公网地址".into());
+        let port = u.port_or_known_default().ok_or("缺少端口")?;
+        let mut addresses: Vec<_> = tokio::net::lookup_host((host, port))
+            .await
+            .map_err(|e| format!("DNS: {e}"))?
+            .collect();
+        if needs_doh(&addresses)? {
+            addresses = doh(host, port).await?;
         }
         let client = Client::builder()
             .no_proxy()
@@ -202,6 +270,33 @@ mod tests {
         append(&mut data, &[1, 2, 3], 8).unwrap();
         assert!(append(&mut data, &[4], 8).is_err());
         assert_eq!(data.len(), 8);
+    }
+    #[test]
+    fn fake_ip_policy() {
+        let addr = |ip: &str| SocketAddr::new(ip.parse().unwrap(), 8443);
+        let reply = |ip: &str| json!({"Status":0,"Answer":[{"type":5,"data":"alias.example"},{"type":1,"data":"1.1.1.1"},{"type":1,"data":ip}]});
+        let fake = addr("198.18.54.240");
+        assert!(needs_doh(&[fake, addr("198.19.255.255")]).unwrap());
+        assert!(!needs_doh(&[addr("8.8.8.8")]).unwrap());
+        assert_eq!(
+            doh_addresses(&reply("8.8.8.8"), 8443).unwrap(),
+            [addr("1.1.1.1"), addr("8.8.8.8")]
+        );
+        for ip in [
+            "198.18.0.0",
+            "198.19.255.255",
+            "10.0.0.1",
+            "127.0.0.1",
+            "169.254.169.254",
+            "168.63.129.16",
+        ] {
+            assert!(parse(&format!("https://{ip}/")).is_err());
+            assert!(doh_addresses(&reply(ip), 443).is_err());
+            if !ip.starts_with("198.") {
+                assert!(needs_doh(&[fake, addr(ip)]).is_err());
+            }
+        }
+        assert!(doh_addresses(&json!({"Status":0,"Answer":[]}), 443).is_err());
     }
     #[test]
     fn address_policy() {

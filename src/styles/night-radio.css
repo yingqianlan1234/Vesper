@@ -6285,3 +6285,65 @@ html[data-hidden='true'] *::after {
   }
   @keyframes nr-list-in { from { opacity: .82; } }
 }
+
+:root:is([data-theme='obsidian'], [data-theme='warm']) .nr-ambient-layer {
+  display: none;
+}
+
+:root:is([data-theme='obsidian'], [data-theme='night-radio']) :is(.home-daily, .home-features .nr-resume, .nr-dock-island) {
+  background: var(--nr-surface-card);
+  border: 1px solid var(--nr-border);
+  box-shadow: var(--shadow-card);
+  backdrop-filter: blur(22px) saturate(125%);
+}
+
+:root:is([data-theme='obsidian'], [data-theme='warm'], [data-theme='plum-velvet']) .nr-dock-island {
+  border-radius: var(--r-cover-md);
+}
+
+:root[data-theme='warm'] :is(.home-line, .heading, .home-songs button) {
+  border-bottom: 1px solid var(--nr-border);
+  padding-bottom: 8px;
+}
+
+:root[data-theme='warm'] :is(.home-daily, .home-features .nr-resume, .nr-dock-island) {
+  background: var(--nr-surface-card);
+  border: 1px solid var(--nr-border);
+  backdrop-filter: none;
+}
+
+:root[data-theme='warm'] .home-daily::before,
+:root[data-theme='warm'] .home-daily::after {
+  content: none;
+}
+
+:root[data-theme='crystal'] :is(.discover-home, .lw-card-grid) {
+  gap: 28px;
+}
+
+:root:is([data-theme='crystal'], [data-theme='sakura-mist'], [data-theme='plum-velvet']) :is(.lw-card, .nr-rec-card, .home-art) {
+  box-shadow: var(--shadow-card);
+}
+
+:root[data-theme='sakura-mist'] :is(.lw-card, .nr-rec-card) {
+  background: var(--nr-surface-card);
+  padding: 14px;
+}
+
+:root[data-theme='plum-velvet'] :is(.home-line, .heading) {
+  border-bottom: 1px solid var(--nr-border-hi);
+  padding-bottom: 6px;
+  letter-spacing: .08em;
+}
+
+:root[data-theme='starlight-blue'] .progress input[type='range'] {
+  background:
+    radial-gradient(circle, white 1px, transparent 1.7px) left center / 31px 5px repeat-x,
+    linear-gradient(90deg, #826afc, #a3dcff) left center / var(--nr-p, 0%) 5px no-repeat,
+    linear-gradient(#53689a, #53689a) center / 100% 3px no-repeat;
+}
+
+:root[data-theme='starlight-blue'] .progress input[type='range']::-webkit-slider-thumb {
+  background: white;
+  box-shadow: 0 0 5px #abedff, 0 0 12px #a082ff;
+}

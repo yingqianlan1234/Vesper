@@ -10,11 +10,11 @@
   color-scheme: dark;
 
   /* 默认：深空黑曜（Obsidian）光学主题 */
-  --nr-night-0: #0D1120;
+  --nr-night-0: #000000;
   --nr-night-1: #0D1017;
   --nr-night-2: #141822;
-  --nr-bg-canvas: linear-gradient(145deg, #0D1120, #10172A 55%, #0D1120);
-  --nr-bg-top-wash: radial-gradient(ellipse 65% 65% at 5% -10%, #78e7fb22, transparent 78%), radial-gradient(ellipse 48% 80% at 100% 55%, #6582ec22, transparent);
+  --nr-bg-canvas: linear-gradient(#000, #000);
+  --nr-bg-top-wash: none;
 
   --nr-surface: rgba(18, 22, 31, 0.78);
   --nr-surface-hi: rgba(20, 24, 34, 0.90);
@@ -30,7 +30,7 @@
   --nr-veil-2: rgba(255, 255, 255, 0.085);
   --nr-veil-3: rgba(255, 255, 255, 0.15);
   --nr-track-bg: rgba(255, 255, 255, 0.16);
-  --nr-border: rgba(218, 228, 255, 0.08);
+  --nr-border: #78e7fb47;
   --nr-border-hi: rgba(218, 228, 255, 0.15);
   --nr-specular: inset 0 1px 0 rgba(255, 255, 255, 0.085);
   --nr-scrim: rgba(4, 6, 11, 0.68);
@@ -83,7 +83,7 @@
   /* 阴影层次 */
   --shadow-island: 0 20px 44px -12px rgba(4, 6, 12, 0.78), inset 0 1px 0 rgba(255, 255, 255, 0.10);
   --shadow-cover: 0 28px 56px -14px rgba(4, 6, 12, 0.82), 0 0 0 1px rgba(255, 255, 255, 0.10);
-  --shadow-card: 0 16px 38px -12px #020718a8;
+  --shadow-card: inset 0 0 0 1px #78e7fb35, 0 0 18px #28cfff16;
 
   /* 动效节奏（事件驱动，无常驻重循环） */
   --ease-out: cubic-bezier(0.22, 0.82, 0.32, 1);
@@ -100,13 +100,13 @@
     0 0 28px 2px rgba(120, 231, 251, 0.24),
     0 18px 42px -12px rgba(4, 6, 12, 0.68);
 
-  --font-heading: var(--font-sans);
-  --r-dialog: 26px;
-  --r-cover-lg: 32px;
-  --r-cover-md: 22px;
-  --r-row: 18px;
-  --r-thumb: 12px;
-  --r-sm: 10px;
+  --font-heading: 'Vesper Plex', var(--font-sans);
+  --r-dialog: 8px;
+  --r-cover-lg: 8px;
+  --r-cover-md: 6px;
+  --r-row: 4px;
+  --r-thumb: 3px;
+  --r-sm: 2px;
   --dur-press: 105ms;
   --dur-ui: 190ms;
   --dur-stage: 290ms;
@@ -121,7 +121,7 @@
   --nr-night-1: #161412;
   --nr-night-2: #1E1B18;
   --nr-bg-canvas: linear-gradient(#100F0E, #100F0E);
-  --nr-bg-top-wash: none;
+  --nr-bg-top-wash: repeating-linear-gradient(0deg, #fff1da04 0 1px, transparent 1px 4px);
 
   --nr-surface: rgba(28, 25, 22, 0.80);
   --nr-surface-hi: rgba(31, 28, 24, 0.92);
@@ -130,7 +130,7 @@
   --nr-surface-panel: rgba(25, 22, 20, 0.95);
   --nr-surface-dialog: #1B1816;
   --nr-surface-input: #141210;
-  --nr-border: rgba(245, 236, 222, 0.085);
+  --nr-border: #65584b;
   --nr-border-hi: rgba(245, 236, 222, 0.155);
   --nr-specular: inset 0 0 0 transparent;
   --nr-scrim: rgba(10, 8, 6, 0.72);
@@ -160,18 +160,20 @@
     0 0 28px 2px rgba(242, 186, 201, 0.24),
     0 18px 42px -12px rgba(8, 6, 4, 0.72);
 
-  --shadow-card: 0 2px 5px #0003;
+  --shadow-card: 0 1px #65584b;
 
-  --font-heading: var(--font-serif);
-  --r-dialog: 12px;
-  --r-cover-lg: 10px;
-  --r-cover-md: 7px;
-  --r-row: 8px;
-  --r-thumb: 4px;
-  --r-sm: 4px;
+  --font-heading: 'Songti SC', 'SimSun', var(--font-serif);
+  --r-dialog: 0px;
+  --r-cover-lg: 0px;
+  --r-cover-md: 0px;
+  --r-row: 0px;
+  --r-thumb: 0px;
+  --r-sm: 0px;
   --dur-press: 127ms;
   --dur-ui: 230ms;
   --dur-stage: 330ms;
+  --shadow-island: none;
+  --shadow-cover: none;
 }
 
 /* 主题三：深夜雨窗（原版 Night Radio 深蓝夜空） */
@@ -183,12 +185,12 @@
   --nr-night-1: #132033;
   --nr-night-2: #18263C;
   --nr-bg-canvas: linear-gradient(180deg, #0E1624, #192B42);
-  --nr-bg-top-wash: repeating-linear-gradient(108deg, transparent 0 19px, #aedaff08 19px 20px);
+  --nr-bg-top-wash: radial-gradient(ellipse 22% 34% at 78% 16%, #69baff38, transparent), radial-gradient(ellipse 18% 28% at 27% 70%, #86dbef20, transparent), repeating-linear-gradient(108deg, transparent 0 19px, #aedaff08 19px 20px);
 
   --nr-surface: rgba(22, 34, 54, 0.78);
   --nr-surface-hi: rgba(30, 46, 72, 0.90);
   --nr-surface-aside: rgba(19, 32, 51, 0.68);
-  --nr-surface-card: rgba(20, 32, 51, 0.74);
+  --nr-surface-card: #142033a8;
   --nr-surface-panel: rgba(18, 29, 46, 0.95);
   --nr-surface-dialog: #142033;
   --nr-surface-input: #101A2B;
@@ -222,15 +224,15 @@
     0 0 28px 2px rgba(163, 217, 255, 0.24),
     0 18px 42px -12px rgba(5, 9, 18, 0.72);
 
-  --shadow-card: 0 10px 26px -8px #020b1eba;
+  --shadow-card: inset 0 1px 1px #d5f6ff40, 0 14px 36px #020c1e66;
 
   --font-heading: var(--font-serif);
-  --r-dialog: 21px;
-  --r-cover-lg: 24px;
-  --r-cover-md: 17px;
-  --r-row: 14px;
-  --r-thumb: 9px;
-  --r-sm: 9px;
+  --r-dialog: 36px;
+  --r-cover-lg: 40px;
+  --r-cover-md: 30px;
+  --r-row: 21px;
+  --r-thumb: 16px;
+  --r-sm: 13px;
   --dur-press: 118ms;
   --dur-ui: 215ms;
   --dur-stage: 315ms;
@@ -245,7 +247,7 @@
   --nr-night-1: #F5F8FD;
   --nr-night-2: #FFFFFF;
   --nr-bg-canvas: linear-gradient(90deg, #F6FAFB, #FFFFFF);
-  --nr-bg-top-wash: linear-gradient(115deg, #b3e7df33, transparent 42%);
+  --nr-bg-top-wash: linear-gradient(115deg, #b9e4ff54, transparent 46%);
 
   --nr-surface: rgba(255, 255, 255, 0.78);
   --nr-surface-hi: rgba(255, 255, 255, 0.92);
@@ -261,7 +263,7 @@
   --nr-veil-2: rgba(15, 23, 42, 0.075);
   --nr-veil-3: rgba(15, 23, 42, 0.13);
   --nr-track-bg: rgba(15, 23, 42, 0.15);
-  --nr-border: #C5DADB;
+  --nr-border: #bfd9ed;
   --nr-border-hi: rgba(15, 23, 42, 0.17);
   --nr-specular: inset 0 1px 0 rgba(255, 255, 255, 0.94);
   --nr-scrim: rgba(15, 23, 42, 0.34);
@@ -270,8 +272,8 @@
   --nr-thumb-bg: rgba(15, 23, 42, 0.18);
   --nr-thumb-hover: rgba(15, 23, 42, 0.34);
 
-  --nr-horizon-lead: #539FAD;
-  --nr-horizon-cool: rgba(0, 115, 109, 0.14);
+  --nr-horizon-lead: #539FDF;
+  --nr-horizon-cool: rgba(7, 95, 158, 0.14);
   --nr-horizon-cool-soft: rgba(83, 159, 173, 0.09);
   --nr-dot-color: transparent;
 
@@ -279,10 +281,10 @@
   --nr-muted: #334155;
   --nr-faint: #435364;
 
-  --nr-accent: #00736D;
-  --nr-accent-text: #005C58;
-  --nr-accent-soft: rgba(0, 115, 109, 0.08);
-  --nr-accent-border: rgba(0, 115, 109, 0.36);
+  --nr-accent: #075F9E;
+  --nr-accent-text: #084e85;
+  --nr-accent-soft: rgba(7, 95, 158, 0.08);
+  --nr-accent-border: rgba(7, 95, 158, 0.36);
   --nr-accent-ink: #FFFFFF;
   --nr-notes-bg: var(--nr-veil-1);
   --nr-placeholder-grad: linear-gradient(145deg, #C7D8F2 0%, #DCE8FA 52%, #B4DFDA 100%);
@@ -301,21 +303,21 @@
 
   --shadow-island: 0 16px 36px -12px rgba(15, 23, 42, 0.16), inset 0 1px 0 rgba(255, 255, 255, 0.96);
   --shadow-cover: 0 22px 44px -14px rgba(15, 23, 42, 0.22), 0 0 0 1px rgba(15, 23, 42, 0.08);
-  --shadow-card: 0 2px 6px #163b4210;
+  --shadow-card: 0 6px 22px #27699a14, inset 0 1px white;
 
   --nr-search-scrim: rgba(235, 241, 250, 0.66);
   --nr-search-halo:
     0 0 0 3px var(--nr-accent-soft),
-    0 0 24px 0 rgba(0, 115, 109, 0.16),
+    0 0 24px 0 rgba(7, 95, 158, 0.16),
     0 16px 36px -12px rgba(15, 23, 42, 0.16);
 
   --font-heading: var(--font-sans);
-  --r-dialog: 14px;
-  --r-cover-lg: 14px;
-  --r-cover-md: 9px;
-  --r-row: 10px;
-  --r-thumb: 5px;
-  --r-sm: 5px;
+  --r-dialog: 16px;
+  --r-cover-lg: 16px;
+  --r-cover-md: 10px;
+  --r-row: 9px;
+  --r-thumb: 6px;
+  --r-sm: 4px;
   --dur-press: 80ms;
   --dur-ui: 145ms;
   --dur-stage: 245ms;
@@ -326,11 +328,11 @@
 [data-theme-option='starlight-blue'] .nr-theme-preview {
   color-scheme: dark;
 
-  --nr-night-0: #0B0E17;
+  --nr-night-0: #080E22;
   --nr-night-1: #101422;
   --nr-night-2: #171D30;
-  --nr-bg-canvas: linear-gradient(215deg, #151B31, #0B0E17 65%);
-  --nr-bg-top-wash: radial-gradient(ellipse 54% 48% at 75% 0%, #8675ff28, transparent);
+  --nr-bg-canvas: linear-gradient(215deg, #111d40, #080e22 65%);
+  --nr-bg-top-wash: radial-gradient(circle at 12px 24px, #dad7ff88 0.7px, transparent 1.3px) 0 0 / 103px 89px, radial-gradient(circle at 42px 13px, #97caff66 1px, transparent 1.6px) 0 0 / 163px 127px, radial-gradient(ellipse 60% 56% at 80% 0%, #8962ff40, transparent);
 
   --nr-surface: rgba(18, 22, 36, 0.80);
   --nr-surface-hi: rgba(24, 30, 48, 0.92);
@@ -391,12 +393,12 @@
     0 18px 42px -12px rgba(4, 6, 14, 0.72);
 
   --font-heading: var(--font-sans);
-  --r-dialog: 8px;
-  --r-cover-lg: 6px;
-  --r-cover-md: 4px;
-  --r-row: 5px;
-  --r-thumb: 3px;
-  --r-sm: 3px;
+  --r-dialog: 14px;
+  --r-cover-lg: 12px;
+  --r-cover-md: 9px;
+  --r-row: 6px;
+  --r-thumb: 5px;
+  --r-sm: 4px;
   --dur-press: 69ms;
   --dur-ui: 125ms;
   --dur-stage: 225ms;
@@ -416,7 +418,7 @@
   --nr-surface: rgba(255, 252, 253, 0.82);
   --nr-surface-hi: rgba(255, 252, 253, 0.94);
   --nr-surface-aside: rgba(254, 249, 251, 0.80);
-  --nr-surface-card: rgba(255, 252, 253, 0.92);
+  --nr-surface-card: #fff9fb;
   --nr-surface-panel: #FFFCFD;
   --nr-surface-dialog: #FFFCFD;
   --nr-surface-input: #F7EDF0;
@@ -468,7 +470,7 @@
 
   --shadow-island: 0 16px 36px -12px rgba(62, 26, 40, 0.14), inset 0 1px 0 rgba(255, 255, 255, 0.96);
   --shadow-cover: 0 22px 44px -14px rgba(62, 26, 40, 0.20), 0 0 0 1px rgba(62, 26, 40, 0.08);
-  --shadow-card: 0 12px 32px -8px #90325524;
+  --shadow-card: 0 14px 34px #b0356024, inset 0 2px 0 #ffffffbd;
 
   --nr-search-scrim: rgba(248, 238, 242, 0.70);
   --nr-search-halo:
@@ -476,13 +478,13 @@
     0 0 24px 0 rgba(174, 56, 88, 0.16),
     0 16px 36px -12px rgba(62, 26, 40, 0.15);
 
-  --font-heading: var(--font-sans);
-  --r-dialog: 32px;
-  --r-cover-lg: 44px;
-  --r-cover-md: 28px;
-  --r-row: 24px;
-  --r-thumb: 16px;
-  --r-sm: 10px;
+  --font-heading: 'Yuanti SC', 'MiSans', var(--font-sans);
+  --r-dialog: 42px;
+  --r-cover-lg: 48px;
+  --r-cover-md: 36px;
+  --r-row: 28px;
+  --r-thumb: 23px;
+  --r-sm: 18px;
   --dur-press: 96ms;
   --dur-ui: 175ms;
   --dur-stage: 275ms;
@@ -493,18 +495,18 @@
 [data-theme-option='plum-velvet'] .nr-theme-preview {
   color-scheme: dark;
 
-  --nr-night-0: #160F19;
+  --nr-night-0: #210912;
   --nr-night-1: #201624;
   --nr-night-2: #2B1F30;
-  --nr-bg-canvas: linear-gradient(0deg, #160F19, #241627);
-  --nr-bg-top-wash: linear-gradient(90deg, #84416630, transparent 24% 76%, #84416630);
+  --nr-bg-canvas: linear-gradient(0deg, #210912, #430f20);
+  --nr-bg-top-wash: repeating-linear-gradient(90deg, #12030a36, transparent 6%, #ffb19909 10%, #12030a36 16%);
 
-  --nr-surface: rgba(39, 28, 43, 0.80);
+  --nr-surface: rgba(57, 19, 33, 0.80);
   --nr-surface-hi: rgba(47, 34, 51, 0.92);
   --nr-surface-aside: rgba(28, 19, 31, 0.74);
-  --nr-surface-card: rgba(39, 28, 43, 0.78);
+  --nr-surface-card: rgba(57, 19, 33, 0.78);
   --nr-surface-panel: rgba(33, 23, 36, 0.95);
-  --nr-surface-dialog: #271C2B;
+  --nr-surface-dialog: #391321;
   --nr-surface-input: #1B121E;
   --nr-surface-pill: rgba(250, 231, 245, 0.055);
   --nr-surface-hover: rgba(250, 231, 245, 0.10);
@@ -513,8 +515,8 @@
   --nr-veil-2: rgba(250, 231, 245, 0.085);
   --nr-veil-3: rgba(250, 231, 245, 0.15);
   --nr-track-bg: rgba(250, 231, 245, 0.16);
-  --nr-border: #3D2D40;
-  --nr-border-hi: rgba(239, 209, 241, 0.17);
+  --nr-border: #896738;
+  --nr-border-hi: #b48d54;
   --nr-specular: inset 0 1px 0 rgba(250, 231, 245, 0.085);
   --nr-scrim: rgba(13, 7, 15, 0.70);
   --nr-cover-overlay: rgba(19, 11, 21, 0.68);
@@ -531,12 +533,12 @@
   --nr-muted: #CCBDCF;
   --nr-faint: #C6AEC9;
 
-  --nr-accent: #ECA4BA;
-  --nr-accent-text: #ECA4BA;
-  --nr-accent-soft: rgba(236, 164, 186, 0.15);
-  --nr-accent-border: rgba(236, 164, 186, 0.42);
+  --nr-accent: #F1CA87;
+  --nr-accent-text: #F1CA87;
+  --nr-accent-soft: rgba(241, 202, 135, 0.15);
+  --nr-accent-border: rgba(241, 202, 135, 0.42);
   --nr-accent-ink: #2A111D;
-  --nr-glow: #ECA4BA;
+  --nr-glow: #F1CA87;
   --nr-notes-bg: rgba(19, 12, 22, 0.60);
   --nr-placeholder-grad: linear-gradient(145deg, #37253D 0%, #65415D 54%, #AD798C 100%);
   --nr-radio-border: var(--nr-faint);
@@ -554,21 +556,21 @@
 
   --shadow-island: 0 20px 44px -12px rgba(10, 5, 13, 0.80), inset 0 1px 0 rgba(250, 231, 245, 0.10);
   --shadow-cover: 0 28px 56px -14px rgba(10, 5, 13, 0.84), 0 0 0 1px rgba(250, 231, 245, 0.10);
-  --shadow-card: 0 22px 40px -8px #08010dcc;
+  --shadow-card: inset 0 0 0 1px #bd935588, 0 12px 28px #13000699;
 
   --nr-search-scrim: rgba(16, 9, 19, 0.60);
   --nr-search-halo:
     0 0 0 3px var(--nr-accent-soft),
-    0 0 28px 2px rgba(236, 164, 186, 0.24),
+    0 0 28px 2px rgba(241, 202, 135, 0.24),
     0 18px 42px -12px rgba(10, 5, 13, 0.72);
 
   --font-heading: var(--font-serif);
-  --r-dialog: 18px;
-  --r-cover-lg: 18px;
+  --r-dialog: 12px;
+  --r-cover-lg: 20px;
   --r-cover-md: 12px;
-  --r-row: 12px;
+  --r-row: 8px;
   --r-thumb: 6px;
-  --r-sm: 6px;
+  --r-sm: 3px;
   --dur-press: 140ms;
   --dur-ui: 255ms;
   --dur-stage: 355ms;

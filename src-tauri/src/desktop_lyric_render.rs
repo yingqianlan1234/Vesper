@@ -1,6 +1,6 @@
 use super::{
-    button_left, logical, Button, Content, LyricAlign, LyricLayout, LyricStyle, LyricTheme,
-    BUTTONS, BUTTON_WIDTH, TOOLBAR_HEIGHT,
+    button_left, logical, Button, Content, LyricAlign, LyricColors, LyricLayout, LyricStyle,
+    LyricTheme, BUTTONS, BUTTON_WIDTH, TOOLBAR_HEIGHT,
 };
 use std::{
     cell::{Cell, RefCell},
@@ -1068,7 +1068,7 @@ mod tests {
                     DWRITE_FONT_WEIGHT_SEMI_BOLD,
                 )?;
                 assert!(canvas.lyric_path(&layout, origin).is_err());
-                let palette = palette(&Content::default(), LyricTheme::Contrast);
+                let palette = palette(&Content::default(), LyricTheme::Contrast, None);
                 canvas.lyric(&layout, area, &palette, ICE, 1.0, 0.5, 2.8, None)
             })
             .unwrap();

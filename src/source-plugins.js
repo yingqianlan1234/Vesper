@@ -9,15 +9,18 @@ const nonempty = value => typeof value === 'string' && value.trim() && value.len
 const fields = ['name', 'description', 'author', 'homepage', 'version'];
 
 export function manifest(script, hash) {
-  const header = /^\s*\/\*\*([\s\S]*?)\*\//.exec(script)?.[1];
+  const [, opener, header] = /^\s*\/\*([*!])([\s\S]*?)\*\//.exec(script) || [];
   const tags = {};
   for (const [, key, value] of header?.matchAll(/^\s*\*?\s*@(\w+)[ \t]+([^\r\n]+)/gm) || []) {
     if ([...fields, 'type', 'id'].includes(key)) tags[key] = value.trim();
   }
-  if (!fields.every(k => nonempty(tags[k])) || (tags.type && !['source','lx'].includes(tags.type)))
-    throw Error('脚本头无效，请检查名称、简介、作者、主页和版本');
   tags.type ||= 'lx';
-  if (tags.type === 'lx') tags.id = 'lx-' + hash.slice(0, 16);
+  const lx = tags.type === 'lx';
+  if (lx) tags.homepage ??= '';
+  if ((!lx && (tags.type !== 'source' || opener !== '*')) ||
+      !fields.every(k => (lx && k === 'homepage' && tags[k] === '') || nonempty(tags[k])))
+    throw Error(lx ? 'LX 脚本头无效，请检查名称、简介、作者和版本' : '脚本头无效，请检查名称、简介、作者、主页和版本');
+  if (lx) tags.id = 'lx-' + hash.slice(0, 16);
   if (!tags.id || !idPattern.test(tags.id) || (tags.type === 'source' && tags.id.startsWith('lx-')))
     throw Error('无效的插件 ID');
   return tags;
@@ -28,7 +31,7 @@ export function normalizeSources(sources) {
   for (const key of ['kw','kg','tx','wy','mg','local']) {
     const item = sources?.[key];
     if (item?.type !== 'music' || !nonempty(item.name) || !Array.isArray(item.actions) ||
-        item.actions.length !== 1 || item.actions[0] !== 'musicUrl' || !Array.isArray(item.qualitys)) continue;
+        !item.actions.includes('musicUrl') || !Array.isArray(item.qualitys)) continue;
     const qualitys = qualities.filter(q => item.qualitys.includes(q));
     if (qualitys.length) valid[key] = { name: item.name, type: 'music', actions: ['musicUrl'], qualitys };
   }

@@ -1,3 +1,5 @@
 # Files whose bytes are hash-pinned in plugins/index.json must check out
 # with LF on every platform; CRLF conversion breaks SHA-256 verification.
 plugins/examples/*.js text eol=lf
+plugins/sources/*.js text eol=lf
+plugins/lx/*.js text eol=lf

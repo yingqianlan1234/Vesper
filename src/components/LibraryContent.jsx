@@ -413,6 +413,7 @@ export const EmptyState = memo(function EmptyState({
   messageRole,
   activeProvider,
   search,
+  aggregate, toggleAggregate,
   searchInput,
   query,
   setQuery,
@@ -457,6 +458,7 @@ export const EmptyState = memo(function EmptyState({
     <div className="empty nr-online-empty">
       <div className="nr-discover-search">
         <SearchBox
+          aggregate={aggregate} toggleAggregate={toggleAggregate}
           variant="empty"
           activeProvider={activeProvider}
           query={query}

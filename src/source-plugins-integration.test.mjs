@@ -11,8 +11,18 @@ window.HTMLDialogElement.prototype.close = function () { this.open = false; };
 window.HTMLMediaElement.prototype.play = async function () { this.dispatchEvent(new Event('playing')); };
 window.HTMLMediaElement.prototype.pause = function () {};
 window.HTMLMediaElement.prototype.load = function () {};
+localStorage.setItem('vesper.audioPrefs.v1', JSON.stringify({autoOpenStageOnPlay:false}));
 const calls = [];
+let finishQQ;
+let neteaseAttempts = 0;
 window.__TAURI_INTERNALS__ = {async invoke(cmd,args) {
+  if (cmd === 'netease_account' || cmd === 'qq_web_account') return {profile:{userId:1,nickname:'测试账号'}};
+  if (cmd === 'netease_playlists' || cmd === 'qq_web_playlists') return {playlist:[],more:false};
+  if (cmd === 'qq_search') return new Promise(resolve => { finishQQ = resolve; });
+  if (cmd === 'netease_search') {
+    if (++neteaseAttempts === 1) throw Error('暂时断开');
+    return {result:{songs:[{id:1,name:'网易云结果'}]}};
+  }
   if (cmd === 'source_plugin_download') {
     if (args.audio) return new Uint8Array([1,2]).buffer;
     return readFile(args.url.endsWith('.json') ? 'plugins/index.json' : 'plugins/examples/itunes.js');
@@ -58,6 +68,31 @@ try {
   await wait(() => find('.plugin-opt'));
   find('.nr-top-back').click();
   await delay(350);
+  // 未访问过插件平台时也能从聚合结果直接取链。
+  find('.aggregate-toggle').click();
+  await wait(() => find('.aggregate-toggle[aria-pressed=true]'));
+  const allInput = find('.nr-top-search input');
+  Object.getOwnPropertyDescriptor(window.HTMLInputElement.prototype,'value').set.call(allInput,'All Blues');
+  allInput.dispatchEvent(new Event('input',{bubbles:true}));
+  await delay(30);
+  allInput.closest('form').dispatchEvent(new Event('submit',{bubbles:true,cancelable:true}));
+  const pluginRow = await wait(() => find('.aggregate-group .song'));
+  assert.match(pluginRow.textContent,/All Blues/);
+  assert.match(document.body.textContent,/剩余 1 个音源/);
+  assert.match(document.body.textContent,/暂时断开/);
+  find('.aggregate-group .nr-soft-btn').click();
+  await wait(() => document.body.textContent.includes('网易云结果'));
+  assert.equal(calls.filter(method => method === 'search').length,1);
+  finishQQ({result:{songs:[]}});
+  await wait(() => document.body.textContent.includes('已完成 · 3 个音源'));
+  assert.deepEqual(JSON.parse(localStorage.getItem('vesper.searchHistory.all')),['All Blues']);
+  assert.equal(localStorage.getItem('vesper.searchHistory.netease'),null);
+  pluginRow.click();
+  await wait(() => calls.includes('playback-url') && find('audio')?.src.startsWith('blob:'));
+  find('.aggregate-toggle').click();
+  await wait(() => !find('.aggregate-group'));
+  assert.equal(find('.nr-top-search input').value,'');
+  console.log('通过：全部搜索分批返回、单源重试、独立历史和首次访问插件直接播放');
   find('.nr-tuner-trigger').click();
   await delay(20);
   find('.plugin-opt').click();

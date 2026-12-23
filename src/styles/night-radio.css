@@ -6383,3 +6383,20 @@ html[data-hidden='true'] *::after {
   .home-features .nr-resume:is(:hover, :focus-visible) {
   border-color: var(--nr-accent);
 }
+
+.aggregate-toggle {
+  flex: none;
+  padding: 3px 7px;
+  border-radius: var(--r-pill);
+  color: var(--nr-ink);
+  font-size: 12px;
+  transition: background var(--dur-press);
+}
+.aggregate-toggle:hover { background: var(--nr-veil-2); }
+.aggregate-toggle[aria-pressed='true'] {
+  background: var(--nr-accent);
+  color: var(--nr-accent-ink);
+}
+.aggregate-group { min-width: 0; overflow-wrap: anywhere; color: var(--nr-ink); }
+.aggregate-group h2 { font-size: 15px; margin: 8px 0; }
+.aggregate-group p { font-size: 13px; margin: 8px 0; }

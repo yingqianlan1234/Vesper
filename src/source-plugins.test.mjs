@@ -16,6 +16,23 @@ test('市场与本地导入校验相同字节，拒绝摘要和身份错配', as
   assert.throws(() => registry([{...entry,url:'file:///a'}]));
   await assert.rejects(inspect(new Uint8Array(1048577)));
 });
+test('LX 接受 /*! 头部', async () => {
+  const {metadata} = await inspect(readFileSync('plugins/lx/xinghai.js'));
+  assert.equal(metadata.type, 'lx');
+  assert.equal(metadata.homepage, 'https://zddyr.top/');
+});
+test('LX 可省略主页，提供时仍限制长度', () => {
+  const header = sample.script.replace('@type source', '@type lx');
+  assert.equal(manifest(header.replace(/^.*@homepage.*$/m, ''), sample.sha256).homepage, '');
+  assert.throws(() => manifest(header.replace('@homepage ', '@homepage ' + 'a'.repeat(513)), sample.sha256));
+});
+test('全功能插件仍要求 /** 头部和全部必填字段', () => {
+  assert.throws(() => manifest(sample.script.replace('/**', '/*!'), sample.sha256));
+  for (const key of ['name', 'description', 'author', 'homepage', 'version', 'id']) {
+    const script = sample.script.replace(new RegExp('^.*@' + key + ' .*$', 'm'), '');
+    assert.throws(() => manifest(script, sample.sha256), key);
+  }
+});
 test('LX 严格头字段、社区夹具与来源白名单', async () => {
   assert.throws(() => manifest('/** @name 只有名称 */', 'abc'));
   for (const file of ['hyw','qingliang']) {
@@ -27,6 +44,17 @@ test('LX 严格头字段、社区夹具与来源白名单', async () => {
     assert.deepEqual(enabledSources([active]),[]);
   }
   assert.throws(() => normalizeSources({kg:{...wy,qualitys:['bad']}}));
+});
+test('LX 多动作音源只保留 musicUrl', () => {
+  for (const actions of [['musicUrl','lyric','pic'], ['lyric','musicUrl','pic']]) {
+    assert.deepEqual(normalizeSources({wy:{...wy,actions}}).wy.actions, ['musicUrl']);
+  }
+});
+test('LX 唯一音源缺少 musicUrl 时拒绝激活', () => {
+  assert.throws(() => normalizeSources({wy:{...wy,actions:['lyric','pic']}}), /LX 未声明可用音源/);
+});
+test('LX 白名单外的 qs 即使声明 musicUrl 也被过滤', () => {
+  assert.throws(() => normalizeSources({qs:wy}), /LX 未声明可用音源/);
 });
 test('四件套映射并丢弃脚本提供的额外网络地址', async () => {
   const item = {id:1,name:'曲目',artists:['歌手'],album:'专辑',duration:30000, picUrl:'http://localhost'};

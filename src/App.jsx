@@ -1,3 +1,4 @@
+import { useAggregateSearch } from './hooks/useAggregateSearch.js';
 import { installed, enabledSources, storePlugins, providerId, sourceProvider, pluginCaps } from './source-plugins.js';
 import { useDelayedProgress } from './hooks/useUiTiming.js';
 import { ActionMenu } from './components/ActionMenu.jsx';
@@ -677,7 +678,26 @@ export function App({
     }
   };
 
+  function ensurePlugin(id) {
+    for (const requests of [browse, identity, account]) requests.current[id] ??= latestRequest();
+    if (!workRef.current[id]) update(id, {
+      ...makeWorkspace(), identityUnknown: false, profile: {userId:id, nickname:capabilities[id].label},
+    });
+  }
+  const aggregate = useAggregateSearch({ plugins, capabilities, getProvider, workRef, ensurePlugin });
+  const searchScope = aggregate.enabled ? 'all' : activeProvider;
+  const searchQuery = aggregate.enabled ? aggregate.query : query;
+  const changeQuery = aggregate.enabled ? aggregate.setQuery : setQuery;
+  const history = aggregate.enabled ? aggregate.history : searchHistory[activeProvider];
+  const clearHistory = aggregate.enabled ? aggregate.clearHistory : () => clearProviderSearchHistory(activeProvider);
+  const toggleAggregate = () => {
+    if (aggregate.enabled) aggregate.close();
+    else aggregate.open(query);
+    setTimeout(() => searchInput.current?.focus(), 0);
+  };
+
   const switchProvider = id => {
+    aggregate.close();
     setActiveCustomPlaylistId(null);
     setRenamingCustomPlaylist(false);
     setConfirmDeleteCustom(false);
@@ -691,10 +711,7 @@ export function App({
       recommendation.current.next();
     }
     if (id.startsWith('plugin:')) {
-      for (const requests of [browse, identity, account]) requests.current[id] ??= latestRequest();
-      if (!workRef.current[id]) update(id, {
-        ...makeWorkspace(), identityUnknown: false, profile: {userId:id, nickname:capabilities[id].label},
-      });
+      ensurePlugin(id);
       const token = account.current[id].next();
       update(id, {listStatus:'正在加载歌单…'});
       getProvider(id).then(p => p.getPlaylists()).then(lists => {
@@ -756,12 +773,15 @@ export function App({
     onCompositionStart: onSearchCompositionStart,
     onCompositionEnd: onSearchCompositionEnd,
   } = useSearchSuggest({
-    activeProvider,
+    activeProvider: searchScope,
     view,
-    query,
-    setQuery,
-    search,
-    searchHistory: searchHistory[activeProvider],
+    query: searchQuery,
+    setQuery: changeQuery,
+    search: aggregate.enabled ? (...args) => {
+      if (libraryRef.current) libraryRef.current.scrollTop = 0;
+      aggregate.search(...args);
+    } : search,
+    searchHistory: history,
     localTracks: localTracksRef.current,
     getProvider,
     latestRequest,
@@ -999,8 +1019,9 @@ export function App({
       ? ws.playlistMeta?.total
       : null;
   const libraryRef = useRef(null);
-  const discoverHome = !activeCustomPlaylist && activeProvider !== 'local' && ws.trackOrigin === 'unknown' && !songs.length;
+  const discoverHome = !aggregate.results && !activeCustomPlaylist && activeProvider !== 'local' && ws.trackOrigin === 'unknown' && !songs.length;
   const returnHome = () => {
+    aggregate.close();
     if (libraryRef.current) libraryRef.current.scrollTop = 0;
     if (discoverHome) return;
     const id = activeProvider;
@@ -1240,8 +1261,11 @@ export function App({
         recommendLists={recommendLists}
         search={submitSearch}
         searchInput={searchInput}
-        query={query}
-        setQuery={setQuery}
+        query={searchQuery}
+        setQuery={changeQuery}
+        aggregate={aggregate.enabled}
+        resultsVisible={!!aggregate.results}
+        toggleAggregate={toggleAggregate}
         isSearchFocused={searchFocus === 'top'}
         onFocusSearch={openSearchFocus}
         onCloseSearch={closeSearchFocus}
@@ -1252,8 +1276,8 @@ export function App({
         onSelectSuggestion={selectSuggestion}
         onSearchCompositionStart={onSearchCompositionStart}
         onSearchCompositionEnd={onSearchCompositionEnd}
-        searchHistory={searchHistory[activeProvider]}
-        onClearHistory={() => clearProviderSearchHistory(activeProvider)}
+        searchHistory={history}
+        onClearHistory={clearHistory}
         profile={profile}
         identityUnknown={identityUnknown}
         qqIssue={ws.qqIssue}
@@ -1278,12 +1302,12 @@ export function App({
         activeProvider={activeProvider}
         profile={profile}
         identityUnknown={identityUnknown}
-        openFm={openFm}
-        openRecent={openRecent}
+        openFm={(...args) => { aggregate.close(); return openFm(...args); }}
+        openRecent={(...args) => { aggregate.close(); return openRecent(...args); }}
         returnHome={returnHome}
         recommendationCapabilities={discover}
         lists={ws.qqIssue && identityUnknown ? [] : lists}
-        openList={openList}
+        openList={(...args) => { aggregate.close(); return openList(...args); }}
         listStatus={listStatus === '正在加载歌单…' && !showSidebarProgress ? '' : listStatus}
         ws={ws}
         isFmPlaying={Boolean(
@@ -1307,12 +1331,13 @@ export function App({
         customPlaylists={customPlaylists}
         activeCustomPlaylistId={activeCustomPlaylistId}
         onOpenCustomPlaylist={id => {
+          aggregate.close();
           cancelPlaylistFill();
           handleOpenCustomPlaylist(id);
         }}
         onCreateCustomPlaylist={name => {
           const result = handleCreateCustomPlaylist(name);
-          if (!result.error) cancelPlaylistFill();
+          if (!result.error) { aggregate.close(); cancelPlaylistFill(); }
           return result;
         }}
       />
@@ -1350,7 +1375,11 @@ export function App({
                 )}
               </>
             )}
-            {activeCustomPlaylist ? (
+            {aggregate.results ? (
+              <AggregateResults results={aggregate.results} retry={aggregate.retry}
+                song={song} selectedTrack={selectedTrack} setSelectedTrack={setSelectedTrack}
+                playing={playing} buffering={buffering} play={play} />
+            ) : activeCustomPlaylist ? (
               <>
                 <div className="section-label">
                   <span>本机跨源歌单</span>
@@ -1684,16 +1713,18 @@ export function App({
                 activeProvider={activeProvider}
                 search={submitSearch}
                 searchInput={searchInput}
-                query={query}
-                setQuery={setQuery}
+                query={searchQuery}
+                setQuery={changeQuery}
+                aggregate={aggregate.enabled}
+                toggleAggregate={toggleAggregate}
                 profile={profile}
                 lists={ws.qqIssue && identityUnknown ? [] : lists}
                 resumeSong={discoverHome && restoredProgress && song?.provider === activeProvider ? song : null}
                 resumePosition={restoredProgress?.position}
                 onResume={togglePlayback}
                 openList={openList}
-                searchHistory={searchHistory[activeProvider]}
-                onClearHistory={() => clearProviderSearchHistory(activeProvider)}
+                searchHistory={history}
+                onClearHistory={clearHistory}
                 isSearchFocused={searchFocus === 'empty'}
                 onFocusSearch={openSearchFocus}
                 onCloseSearch={closeSearchFocus}
@@ -1820,6 +1851,7 @@ export function App({
           <SettingsPage
           plugins={plugins}
           onPluginsChange={items => {
+            aggregate.close();
             storePlugins(items);
             for (const p of sources) {
               if (items.includes(p)) continue;
@@ -2350,5 +2382,32 @@ export function App({
 
       <QrDialog qr={qr} onClose={closeQr} />
     </div>
+  );
+}
+
+function AggregateResults({ results, retry, play, ...rowProps }) {
+  const { groups, term } = results;
+  const pending = groups.filter(g => g.request).length;
+  return (
+    <>
+      <div className="heading">
+        <h1>全部 · {term}</h1>
+        <span role="status">{pending ? `正在搜索 · 剩余 ${pending} 个音源` : `已完成 · ${groups.length} 个音源`}</span>
+      </div>
+      {groups.map(({ id, name, request, error, tracks }) => (
+        <section key={id} className="aggregate-group" aria-label={name}>
+          <h2>{name}{tracks && ` · ${tracks.length} 首`}</h2>
+          {request ? <p>搜索中…</p> : error ? (
+            <p>{error} <button type="button" className="nr-soft-btn" onClick={() => retry(id)}>重试</button></p>
+          ) : tracks.length ? (
+            <SongList {...rowProps} activeProvider={id} songs={tracks}
+              play={track => play(track, {
+                source: 'search', provider: id, accountId: track.accountId,
+                tracks, index: tracks.indexOf(track),
+              }, { autoOpenStage: true })} />
+          ) : <p>没有找到歌曲</p>}
+        </section>
+      ))}
+    </>
   );
 }

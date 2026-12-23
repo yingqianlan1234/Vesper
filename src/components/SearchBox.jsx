@@ -21,6 +21,7 @@ const KIND_LABEL = {
 
 export const SearchBox = memo(function SearchBox({
   variant = 'top',
+  aggregate, toggleAggregate,
   activeProvider,
   query,
   setQuery,
@@ -92,7 +93,13 @@ export const SearchBox = memo(function SearchBox({
         inert={inert}
       >
         <Icon name="search" className="nr-icon nr-search-ico" />
-        {scope && <span className="nr-search-scope">{scope}</span>}
+        {!isLocal && (
+          <button type="button" className="aggregate-toggle" aria-pressed={aggregate}
+            title={aggregate ? '切回当前音源' : '搜索全部在线音源'} onClick={toggleAggregate}>
+            全部
+          </button>
+        )}
+        {!aggregate && scope && <span className="nr-search-scope">{scope}</span>}
         <input
           ref={inputRef}
           value={query}
@@ -115,7 +122,7 @@ export const SearchBox = memo(function SearchBox({
           onKeyDown={handleKeyDown}
           placeholder={placeholder}
           aria-label={placeholder}
-          aria-description={scope || undefined}
+          aria-description={aggregate ? '搜索全部在线音源' : scope || undefined}
         />
         {isFocused && query && (
           <button

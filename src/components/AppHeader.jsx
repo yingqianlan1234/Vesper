@@ -33,6 +33,7 @@ export const AppHeader = memo(function AppHeader({
   songs,
   recommendLists,
   search,
+  aggregate, toggleAggregate, resultsVisible,
   searchInput,
   query,
   setQuery,
@@ -237,8 +238,9 @@ export const AppHeader = memo(function AppHeader({
 
       <div className="nr-top-center">
         {libraryVisible &&
-          (homeTheme || hasCustomPlaylist || songs.length > 0 || recommendLists !== null || isListLoading || (activeProvider === 'local' && query)) && (
+          (resultsVisible || homeTheme || hasCustomPlaylist || songs.length > 0 || recommendLists !== null || isListLoading || (activeProvider === 'local' && query)) && (
           <SearchBox
+          aggregate={aggregate} toggleAggregate={toggleAggregate}
             variant="top"
             activeProvider={activeProvider}
             query={query}

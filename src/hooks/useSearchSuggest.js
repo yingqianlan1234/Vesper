@@ -93,6 +93,14 @@ export function useSearchSuggest({
       return undefined;
     }
 
+    if (providerId === 'all') {
+      clearTimer();
+      setLoading(false);
+      setItems([]);
+      setActiveIndex(-1);
+      return undefined;
+    }
+
     if (providerId === 'local') {
       clearTimer();
       setLoading(false);

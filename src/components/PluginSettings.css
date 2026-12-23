@@ -1,4 +1,7 @@
 .plugin-settings {
+  max-width: 1260px;
+  margin-inline: auto;
+  min-width: 0;
   color: var(--nr-ink);
   font-size: 14px;
   line-height: 1.55;
@@ -10,12 +13,11 @@
 .plugin-line > input[type=url] {
   font: inherit;
   color: inherit;
-  background: transparent;
-  border: 1px solid currentColor;
+  background: var(--nr-surface-input);
+  border: 1px solid var(--nr-muted);
   border-radius: 9px;
   padding: 8px 12px;
 }
-.plugin-settings .nr-soft-btn { color: var(--nr-ink); border: 1px solid currentColor; }
 .plugin-settings dialog {
   width: min(440px, 85vw);
   padding: 24px;
@@ -29,3 +31,34 @@
 .plugin-settings dialog .plugin-line { margin: 22px 0 0; justify-content: flex-end; }
 .nr-tuner-drawer-inner:has(.plugin-opt) { max-height: 60vh; overflow-y: auto; }
 .nr-tuner-opt.plugin-opt { overflow-wrap: anywhere; white-space: normal; }
+
+.plugin-entry {
+  border-top: 1px solid var(--nr-border);
+  padding-top: 14px;
+}
+.plugin-entry strong { font-size: 15px; }
+.plugin-entry p { margin-top: 4px; }
+.plugin-entry aside {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 10px;
+  max-width: 100%;
+}
+.plugin-version, .plugin-meta {
+  font-size: 13px;
+  color: var(--nr-muted);
+}
+.plugin-version { margin-left: 4px; }
+.plugin-settings .plugin-feedback, .plugin-settings code {
+  display: block;
+  padding: 10px 12px;
+  border-radius: var(--r-row);
+  background: var(--nr-surface-input);
+  font-size: 13px;
+}
+.plugin-entry .plugin-feedback { margin-top: 10px; }
+.plugin-settings [role=alert] { border-inline-start: 3px solid currentColor; }
+.plugin-settings code { overflow-wrap: anywhere; }
+.plugin-settings dialog { max-height: 85vh; overflow-y: auto; }
+.plugin-settings :focus-visible { outline: 2px solid var(--nr-ink); outline-offset: 2px; }

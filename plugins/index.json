@@ -7,5 +7,83 @@
     "description": "搜索 iTunes 公开试听片段，歌词来自 LRCLIB。",
     "sha256": "c856dcef7874f011fb0a34a3318353769c0ff3becfec5a6f1b514e2b8945e465",
     "url": "https://raw.githubusercontent.com/yingqianlan1234/Vesper/main/plugins/examples/itunes.js"
+  },
+  {
+    "id": "lx-6a942987c1e111a1",
+    "name": "长青SVIP音源",
+    "version": "1.3.0",
+    "type": "lx",
+    "description": "音源更新，关注微信公众号: 元力菌",
+    "sha256": "6a942987c1e111a113376fbf8ff9fb677c487058f16ce792779c72f69c4ed6de",
+    "url": "https://raw.githubusercontent.com/yingqianlan1234/Vesper/main/plugins/lx/changqing.js"
+  },
+  {
+    "type": "source",
+    "id": "kugou",
+    "name": "酷狗音乐",
+    "description": "搜索、精选歌单、歌词和免登录取链，仅限公开可播歌曲。",
+    "version": "1.0.0",
+    "sha256": "158feffeb09371baf50696458155da701c5dc28732f61b398330b94a5d4725d9",
+    "url": "https://raw.githubusercontent.com/yingqianlan1234/Vesper/main/plugins/sources/kugou.js"
+  },
+  {
+    "type": "source",
+    "id": "kuwo",
+    "name": "酷我音乐",
+    "description": "搜索、推荐歌单、歌词和播放。匿名接口可能受访问限制。",
+    "version": "1.0.0",
+    "sha256": "c4af277df75b31d7d32f6056f9d6c7f5a634a7196e3ccdde665023233218f915",
+    "url": "https://raw.githubusercontent.com/yingqianlan1234/Vesper/main/plugins/sources/kuwo.js"
+  },
+  {
+    "type": "source",
+    "id": "jamendo",
+    "name": "Jamendo",
+    "description": "搜索、歌单和播放，无歌词。需填写 CONFIG.client_id 后本地导入。",
+    "version": "1.0.0",
+    "sha256": "1f3717a1650e232a8bdad7cb390c259b6f223b2b8b866b06e55452dbade0db2e",
+    "url": "https://raw.githubusercontent.com/yingqianlan1234/Vesper/main/plugins/sources/jamendo.js"
+  },
+  {
+    "type": "source",
+    "id": "migu",
+    "name": "咪咕音乐",
+    "description": "搜索和公开 JSON 取链，无歌词。歌单仅提供关键词合集及按已知 ID 读取首页。",
+    "version": "1.0.0",
+    "sha256": "bb635521a345d16eed789298f6e4e86832c78d64d2806c4aaa70feeb8a6dc7c5",
+    "url": "https://raw.githubusercontent.com/yingqianlan1234/Vesper/main/plugins/sources/migu.js"
+  },
+  {
+    "id": "lx-a9adeb456690b523",
+    "name": "Huibq_lxmusic源",
+    "version": "v1.2.0",
+    "type": "lx",
+    "author": "Huibq",
+    "homepage": "",
+    "description": "Github搜索“洛雪音乐音源”，禁止批量下载！",
+    "sha256": "a9adeb456690b523008038224091cee31977606302d79082eb06adb3c75c9146",
+    "url": "https://raw.githubusercontent.com/yingqianlan1234/Vesper/main/plugins/lx/huibq.js"
+  },
+  {
+    "id": "lx-32354bd9c539e15c",
+    "name": "星海音乐源",
+    "version": "v3.2.23",
+    "type": "lx",
+    "author": "万去了了 / 科学大魔王",
+    "homepage": "https://zddyr.top/",
+    "description": "GDAPI | 聚合 | ChKSz API | 全平台支持 24bit FLAC；QQ 音源部分时段不可用（会尽量维持）｜建议与反馈：https://yy.kxwa.top/survey.php?k=192ee708d4721bc9077f8f1738296c1b。qs 仅为兜底通道，会被宿主过滤，不作为独立音源。",
+    "sha256": "32354bd9c539e15c96cf3c3bbeff862ea446b17097eb40730ed0a14b3f400cee",
+    "url": "https://raw.githubusercontent.com/yingqianlan1234/Vesper/main/plugins/lx/xinghai.js"
+  },
+  {
+    "id": "lx-1898df1d8158da48",
+    "name": "Dialen音源",
+    "version": "v1.0.14",
+    "type": "lx",
+    "author": "Dialen",
+    "homepage": "",
+    "description": "按平台实测优选的多线回退音源：每条播放链接交付前先验真（状态/类型/大小对时长），拒绝占位与试听片段",
+    "sha256": "1898df1d8158da486392ee1954936a88e1d669521d437f0a4467e3f293255e62",
+    "url": "https://raw.githubusercontent.com/yingqianlan1234/Vesper/main/plugins/lx/dialen.js"
   }
 ]

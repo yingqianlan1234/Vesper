@@ -35,7 +35,8 @@ window.__TAURI_INTERNALS__ = {
       case 'netease_recent_add': return { saved: true };
       case 'netease_url':
         attempts.push(args.id);
-        return outcomes.get(args.id)?.() ?? { data: [{ code: 200, url: source(args.id) }] };
+        // 模拟每次重新检查可播性，避免缓存遮蔽后续失败。
+        return outcomes.get(args.id)?.() ?? { data: [{ code: 200, expi: 0, url: source(args.id) }] };
       default: throw Error('unexpected IPC ' + command);
     }
   },

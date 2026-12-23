@@ -149,7 +149,8 @@ function failureCategory(cause) {
   return cause instanceof TypeError ? 'TypeError' : '未知错误';
 }
 
-export async function supplement(id, song, level, original, items = installed(), run = execute, audio = media) {
+export async function supplement(id, song, level, original, items = installed(), run = execute, audio = media,
+  { background = false, active = () => true } = {}) {
   const source = {netease:'wy',qqmusic:'tx'}[id];
   const candidates = items.filter(p => source && p.enabled && p.sources?.[source]);
   if (!candidates.length) throw original;
@@ -159,7 +160,7 @@ export async function supplement(id, song, level, original, items = installed(),
   const deadline = new Promise((_, reject) => {
     timer = setTimeout(() => reject(Error('补链超时')), 60_000);
   });
-  const attempts = candidates.map(async p => {
+  const attempt = async p => {
     let stage = 'run';
     let quality = 'unknown';
     try {
@@ -167,21 +168,31 @@ export async function supplement(id, song, level, original, items = installed(),
       if (qualities.includes(input.info.type)) quality = input.info.type;
       const url = await Promise.race([run(p, 'musicUrl', input), deadline]);
       // Tauri invoke 无取消接口，竞速结束后不再启动下载。
-      if (closed) return;
+      if (closed || !active()) return;
       stage = 'audio';
       return await Promise.race([audio(url), deadline]);
     } catch (cause) {
       const name = p.metadata?.name;
       const plugin = typeof name === 'string' && /^[\p{L}\p{N} _().·【】+-]{1,64}$/u.test(name) ? name : '未知插件';
       const failure = { plugin, stage, category: failureCategory(cause), quality };
-      void invoke('log_supplement_failure', failure).catch(() => {});
+      if (!background) void invoke('log_supplement_failure', failure).catch(() => {});
       throw { failure, cause };
     }
-  });
+  };
 
   try {
-    return await Promise.any(attempts);
+    // 后台一次只占用一个插件运行槽，前台仍并行竞速。
+    if (background) {
+      for (const plugin of candidates) {
+        if (!active()) break;
+        try { return await attempt(plugin); }
+        catch (error) { if (error.failure.category === '超时' && error.cause?.message === '补链超时') break; }
+      }
+      throw Error('预取失败');
+    }
+    return await Promise.any(candidates.map(attempt));
   } catch (aggregate) {
+    if (background) throw aggregate;
     // Promise.any 按输入顺序收集失败，保持汇总和 cause 的顺序。
     const failures = aggregate.errors.map(item => item.failure);
     const lastCause = aggregate.errors.at(-1).cause;

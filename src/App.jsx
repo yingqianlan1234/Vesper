@@ -1901,12 +1901,12 @@ export function App({
           trackQuality={trackQuality}
           onReloadWithQuality={() => {
             if (song?.provider === 'netease' && playingQueue) {
-              play(song, playingQueue);
+              play(song, playingQueue, { refresh: true });
             }
           }}
           onReloadQqWithQuality={() => {
             if (song?.provider === 'qqmusic' && playingQueue) {
-              play(song, playingQueue);
+              play(song, playingQueue, { refresh: true });
             }
           }}
           audioPrefs={audioPrefs}
@@ -2081,7 +2081,7 @@ export function App({
         onChangeQqQuality={changeQqQuality}
         onReloadWithQuality={() => {
           if ((song?.provider === 'netease' || song?.provider === 'qqmusic') && playingQueue) {
-            play(song, playingQueue);
+            play(song, playingQueue, { refresh: true });
           }
         }}
         playingQueue={playingQueue}

@@ -62,7 +62,8 @@ try{
  activateSong(document.querySelector('.song'));await wait(()=>request('netease_url',1),'网易播放请求');
  button('网易账号A · 刷新').click();await wait(()=>button('网易账号A · 刷新')&&!button('网易账号A · 刷新').disabled,'播放请求中同账号刷新');
  request('netease_lyric',1).resolve({lrc:{lyric:'[00:00]网易播放歌词'}});
- request('netease_url',1).resolve({data:[{code:200,url:'https://example.com/netease.mp3'}]});
+ // 本用例需要第二次请求在途，首个链接立即过期。
+ request('netease_url',1).resolve({data:[{code:200,expi:0,url:'https://example.com/netease.mp3'}]});
  await wait(()=>document.querySelector('audio').src.includes('netease.mp3'),'网易播放');
  await wait(()=>document.body.textContent.includes('网易播放歌词'),'同账号刷新后歌词仍生效');
  activateSong(document.querySelector('.song'));await wait(()=>pending.filter(x=>x.command==='netease_url'&&x.args.id===1).length===2,'刷新失败前的播放请求');
@@ -214,12 +215,16 @@ try{
  qqOld.resolve({result:{songs:[{id:1,name:'QQ跨账号旧结果'}],songCount:1}});await settle();
  assert(!document.body.textContent.includes('QQ跨账号旧结果'));unchanged();delete globalThis.__qqTestOverrides.search;
 
+ await wait(()=>request('netease_url',3),'后台仅预取原队列下一首');
+ assert(!request('netease_url',4),'预取不得越过下一首');
+ assert(!request('netease_lyric',3),'预取不得加载歌词');
+ request('netease_url',3).resolve({data:[{code:200,url:'https://example.com/netease-next.mp3'}]});
+ await settle();
  const urlsBeforeEnd=pending.filter(x=>x.command==='netease_url').length;
- audio.dispatchEvent(new Event('ended'));await wait(()=>request('netease_url',3),'QQ 浏览时按网易原队列自动下一首');
- assert.equal(pending.filter(x=>x.command==='netease_url').length,urlsBeforeEnd+1);
+ audio.dispatchEvent(new Event('ended'));await wait(()=>request('netease_lyric',3),'QQ 浏览时按网易原队列自动下一首');
+ assert.equal(pending.filter(x=>x.command==='netease_url').length,urlsBeforeEnd,'下一首命中预取，不重复取链');
  assert(!request('netease_url',2),'不能误播浏览列表B歌曲');
  request('netease_lyric',3).resolve({lrc:{lyric:'[00:00]网易原队列第二首'}});
- request('netease_url',3).resolve({data:[{code:200,url:'https://example.com/netease-next.mp3'}]});
  await wait(()=>audio.src.includes('netease-next.mp3'),'网易队列下一首播放');
  assert.equal(button('QQ 模拟').getAttribute('aria-pressed'),'true');
  assert.equal(document.querySelector('footer .current b').textContent,'网易队列A第二首');

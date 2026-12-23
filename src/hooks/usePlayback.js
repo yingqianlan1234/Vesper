@@ -1,4 +1,4 @@
-import { supplement } from '../source-plugins.js';
+import { playbackSession, resolveOnline } from '../playback-session.js';
 import { useEffect, useRef, useState } from 'react';
 import { invoke } from '@tauri-apps/api/core';
 import { lyricIndexAt, parseSongLyrics } from '../lyrics.js';
@@ -265,7 +265,8 @@ export function usePlayback({
     }
   };
 
-  const resolveTrackStream = async (providerClient, id, targetSong) => {
+  const [session] = useState(playbackSession);
+  const resolveTrackStream = async (providerClient, id, targetSong, valid, background = false, refresh = false) => {
     const deps = playbackDepsRef.current;
     const qualityLevel = deps.qualityRef?.current;
     const qqQualityLevel = deps.qqQualityRef?.current;
@@ -286,18 +287,14 @@ export function usePlayback({
                 ? { level: qqQualityLevel }
                 : undefined
             );
-    let url;
-    try {
-      url = await resolve();
-      if (id === 'netease' || id === 'qqmusic') {
-        const item = url?.data?.[0];
-        if (!item?.url || (item.code != null && item.code !== 200) || (url.code != null && url.code !== 200))
-          throw Error('未获取到播放资源，请稍后重试');
-      }
-    } catch (e) {
-      if (id !== 'netease' && id !== 'qqmusic') throw e;
-      url = await supplement(id, targetSong, id === 'netease' ? qualityLevel : qqQualityLevel, e);
-    }
+    const level = id === 'netease' ? qualityLevel : qqQualityLevel;
+    const online = id === 'netease' || id === 'qqmusic';
+    const cacheKey = online && JSON.stringify([id, identity.current[id].current(), targetSong.accountId,
+      targetSong.id, targetSong.mediaMid, level]);
+    const url = online
+      ? await session.get(cacheKey,
+        () => resolveOnline(id, targetSong, level, resolve, { valid, background }), valid, { refresh, provider: id, background })
+      : await resolve();
     let streamUrl = '';
     let info = null;
     if (id === 'local') {
@@ -325,10 +322,40 @@ export function usePlayback({
           }
         : null;
     return {
-      streamUrl, trialBanner, nextTrackQuality,
+      streamUrl, trialBanner, nextTrackQuality, cacheKey,
       permit: id === 'netease' && !trialBanner ? info?.listeningPermit : null,
     };
   };
+
+  const prefetchNext = useRef(null);
+  useEffect(() => {
+    prefetchNext.current = async (current, live) => {
+      const queue = () => mixedQueueRef.current || workRef.current[current.provider]?.queue;
+      const ready = () => live() && playingRef.current && songRef.current === current &&
+        !pendingPlay.current && !recoveringRef.current && !bufferingRef.current;
+      if (!ready()) return;
+      const snapshot = queue();
+      if (!sameTrack(snapshot?.tracks[snapshot.index], current)) return;
+      await session.prefetch(snapshot, async track => {
+        const id = track.provider;
+        const w = workRef.current[id];
+        const accountId = w.profile?.userId || null;
+        if (w.identityUnknown || w.accountBusy || !capabilities[id]?.resolvePlayback ||
+            (id === 'qqmusic' && !accountId) ||
+            (snapshot.type !== 'custom' && track.accountId !== accountId)) return;
+        const generation = identity.current[id].current();
+        const valid = () => ready() && queue() === snapshot && identity.current[id].isCurrent(generation);
+        const provider = await getProvider(id);
+        if (valid()) await resolveTrackStream(provider, id, { ...track, accountId }, valid, true);
+      });
+    };
+  });
+  useEffect(() => {
+    if (!playing || buffering || !song) return;
+    let live = true;
+    const timer = setTimeout(() => void prefetchNext.current(song, () => live), 2500);
+    return () => { live = false; clearTimeout(timer); };
+  }, [playing, buffering, song]);
 
   const cancelPlaylistFill = (provider, playlistId) => {
     const fill = fillingPlaylist.current;
@@ -963,7 +990,7 @@ export function usePlayback({
   };
 
   const play = async (s, queueSnapshot, {
-    autoOpenStage = false, shuffleState, advance, startAt, autoplay = true, returning = false,
+    autoOpenStage = false, shuffleState, advance, refresh = false, startAt, autoplay = true, returning = false,
   } = {}) => {
     if (!advance) cancelQueueAdvance();
     const deps = playbackDepsRef.current;
@@ -1079,6 +1106,7 @@ export function usePlayback({
     let prior = rollbackRef.current;
     let trialBanner = '';
     let resolving = true;
+    let resolvedKey;
     if (isMixed) deps.setCustomPlaylistNotice?.(`正在准备播放「${targetSong.name}」…`);
     else update(id, { message: '正在获取歌曲…' });
     try {
@@ -1106,10 +1134,11 @@ export function usePlayback({
           if (!valid()) return;
         }
       }
-      const { streamUrl, trialBanner: resolvedBanner, nextTrackQuality, permit } = await resolveTrackStream(
+      const { streamUrl, trialBanner: resolvedBanner, nextTrackQuality, permit, cacheKey } = await resolveTrackStream(
         p,
         id,
-        targetSong
+        targetSong,
+        valid, false, refresh
       );
       if (!valid()) return;
       if (request.interludeProviders?.some(key => workRef.current[key].accountBusy)) {
@@ -1118,6 +1147,7 @@ export function usePlayback({
       if (Number.isFinite(startAt) && resolvedBanner) {
         throw Error('当前歌曲仅支持试听，无法从指定位置播放');
       }
+      resolvedKey = cacheKey;
       resolving = false;
       trialBanner = resolvedBanner;
       const previousSong = songRef.current;
@@ -1349,6 +1379,7 @@ export function usePlayback({
           }
           return intentionallyPaused || undefined;
         }
+        if (resolvedKey) session.forget(resolvedKey);
         // Resource denial arrives before staging a new audio source. An inherited rollback still owns the audio.
         const skip = advance && resolving && isUnavailableResource(e);
         if (skip && !rollbackRef.current) {
@@ -1555,7 +1586,7 @@ export function usePlayback({
       }
       const p = await getProvider(id);
       if (!valid()) return true;
-      const resolved = await withPlaybackTimeout(resolveTrackStream(p, id, current), valid);
+      const resolved = await withPlaybackTimeout(resolveTrackStream(p, id, current, valid, false, true), valid);
       if (!valid()) return true;
       trialBanner = resolved.trialBanner;
       if (trialBanner) listening.current.disqualify();

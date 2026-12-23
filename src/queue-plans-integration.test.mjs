@@ -65,7 +65,8 @@ const playing = id => current(id) && !paused;
 const attempts = [];
 const writes = [];
 const outcomes = new Map();
-const stream = id => ({ data: [{ code: 200, url: 'https://example.invalid/' + id }] });
+// 每轮模拟的版权状态可能不同，链接立即过期以覆盖重新取链。
+const stream = id => ({ data: [{ code: 200, expi: 0, url: 'https://example.invalid/' + id }] });
 const missing = () => ({ data: [{ code: 403, url: null }] });
 const resolve = id => {
   attempts.push(id);

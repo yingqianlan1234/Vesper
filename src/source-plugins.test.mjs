@@ -3,6 +3,8 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { registry, manifest, inspect, normalizeSources, sourceProvider, activate, enabledSources, supplement } from './source-plugins.js';
 
+import { playbackSession, resolveOnline } from './playback-session.js';
+
 const bytes = readFileSync('plugins/examples/itunes.js');
 const [entry] = registry(JSON.parse(readFileSync('plugins/index.json')));
 const sample = await inspect(bytes, entry);
@@ -174,4 +176,100 @@ test('60 秒总上限从取链开始，按当前阶段汇总且不重复记录',
   stalled.reject(Error('HTTP 522'));
   await new Promise(resolve => setImmediate(resolve));
   assert.equal(logs.length,2);
+});
+
+
+const resource = url => ({data:[{url}]});
+
+test('QQ VIP、网易云会员及付费单曲并行起跑，官方和 LX 均可先胜', async () => {
+  for (const [id, song, winner] of [['qqmusic',{vip:true},1],['netease',{fee:1},0],['netease',{fee:4},1]]) {
+    const requests = [Promise.withResolvers(), Promise.withResolvers()];
+    const started = [];
+    const run = i => () => { started.push(i); return requests[i].promise; };
+    const result = resolveOnline(id,song,null,run(0),{},run(1));
+    assert.deepEqual(started,[0,1]);
+    requests[winner].resolve(resource('first'));
+    assert.deepEqual(await result,resource('first'));
+    requests[1-winner].reject(Error('late'));
+  }
+});
+
+test('普通歌只在官方失败后补链，全失败保留官方和各源原因', async t => {
+  const old = globalThis.window;
+  t.after(() => { globalThis.window = old; });
+  globalThis.window = {__TAURI_INTERNALS__:{invoke:async () => {}}};
+  let calls = 0;
+  const lx = (id,song,level,original) => {
+    calls++;
+    return supplement(id,song,level,original,racers,async () => { throw Error('HTTP 503'); });
+  };
+  assert.deepEqual(await resolveOnline('netease',{fee:8},null,async () => resource('ok'),{},lx),resource('ok'));
+  assert.equal(calls,0);
+  for (const vip of [true,false]) {
+    await assert.rejects(resolveOnline('qqmusic',{vip},null,async () => resource(null),{},lx),
+      /未获取到播放资源.*甲.*503.*乙.*503.*丙.*503/);
+  }
+  assert.equal(calls,2);
+});
+
+test('下一首预取和重播共用缓存，五分钟过期，恢复强制重新解析', async t => {
+  t.mock.timers.enable({apis:['Date'],now:100});
+  const session = playbackSession();
+  const queue = {index:0,tracks:[1,2,3].map(id => ({id,provider:'netease'}))};
+  const calls = [];
+  const play = ({id},refresh=false) => session.get(id,async () => {
+    calls.push(id);
+    return resource('track'+id);
+  },() => true,{refresh});
+  await session.prefetch(queue,play);
+  assert.deepEqual(calls,[2]);
+  const next = queue.tracks[1];
+  assert.deepEqual(await play(next),resource('track2'));
+  await play(next);
+  assert.deepEqual(calls,[2]);
+  t.mock.timers.tick(300000);
+  await play(next);
+  await play(next,true);
+  assert.deepEqual(calls,[2,2,2]);
+});
+
+test('后台 LX 失败静默且串行，暂停后不再下载或启动下一家', async t => {
+  const old = globalThis.window;
+  t.after(() => { globalThis.window = old; });
+  const logs = [];
+  globalThis.window = {__TAURI_INTERNALS__:{invoke:async cmd => logs.push(cmd)}};
+  const queue = {index:0,tracks:[{}, {provider:'qqmusic'}]};
+  const session = playbackSession();
+  let runs = 0, downloads = 0, live = true;
+  const start = run => session.prefetch(queue,() => supplement('qqmusic',{},null,null,racers,run,
+    () => downloads++,{background:true,active:() => live}));
+  await start(async () => { runs++; throw Error('HTTP 500'); });
+  assert.equal(runs,3);
+  await start(async () => { runs++; live = false; return 'late'; });
+  assert.equal(runs,4);
+  assert.equal(downloads,0);
+  assert.deepEqual(logs,[]);
+});
+
+test('QQ 新候选替换旧句柄，独立 Blob 仍可复用', async () => {
+  const session = playbackSession();
+  const calls = [];
+  const play = key => session.get(key,async () => {
+    calls.push(key);
+    return resource(key === 'blob' ? new Blob(['audio']) : key);
+  },() => true,{provider:'qqmusic'});
+  for (const key of ['blob','a','a','b','a','blob']) await play(key);
+  assert.deepEqual(calls,['blob','a','b','a']);
+});
+
+test('预取的同步许可仅交付一次，试听和作废请求不入缓存', async () => {
+  const session = playbackSession();
+  let count = 0;
+  const load = async () => ({data:[{url:'ok',listeningPermit:++count}]});
+  const get = background => session.get('song',load,() => true,{background});
+  await get(true);
+  for (const token of [1,2,3]) assert.equal((await get(false)).data[0].listeningPermit,token);
+  await session.get('song',async () => resource('stale'),() => false);
+  await session.get('song',async () => ({data:[{url:'trial',freeTrialInfo:{end:30}}]}),() => true);
+  assert.equal((await get(false)).data[0].listeningPermit,4);
 });

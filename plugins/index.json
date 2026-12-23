@@ -88,7 +88,7 @@
   },
   {
     "id": "mf-3e49093f80d553d9",
-    "name": "bilibili",
+    "name": "Bilibili",
     "version": "0.3.0",
     "type": "musicfree",
     "homepage": "https://github.com/maotoumao/MusicFreePlugins",
@@ -99,7 +99,7 @@
   {
     "id": "mf-1b1f49fc1e0aa593",
     "name": "Audiomack",
-    "version": "0.0.2",
+    "version": "1.0",
     "type": "musicfree",
     "homepage": "https://github.com/maotoumao/MusicFreePlugins",
     "description": "MusicFree 样本插件，来自 maotoumao/MusicFreePlugins 仓库，采用 GPL-3.0 许可。",

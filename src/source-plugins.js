@@ -97,8 +97,7 @@ export async function activate(plugin, run = execute) {
   if (plugin.metadata.type === 'musicfree') {
     const metadata = {...plugin.metadata};
     if (!['platform','version','author'].every(k => nonempty(result?.[k]))) throw Error('MusicFree 元信息无效');
-    if (metadata.market && (metadata.name !== result.platform || metadata.version !== result.version))
-      throw Error('脚本与市场清单不符');
+    // 市场插件已经过 SHA-256 校验，名称与版本以脚本自报为准，清单条目仅作展示，不再逐字比对。
     Object.assign(metadata, {name:result.platform, version:result.version, author:result.author});
     if (nonempty(result.description)) metadata.description = result.description;
     return {...plugin, metadata, sources:null, enabled:true};

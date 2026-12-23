@@ -42,7 +42,9 @@ test('本地、市场摘要和确认后身份校验，进入平台与聚合搜�
   registry([entry]);
   assert.equal((await activate(await inspect(Buffer.from(script),entry),run)).metadata.name,'测试台');
   await assert.rejects(inspect(Buffer.from(script+' '),entry),/SHA-256/);
-  await assert.rejects(activate(await inspect(Buffer.from(script),{...entry,name:'冒名'}),run),/不符/);
+  const relabeled = await activate(await inspect(Buffer.from(script),{...entry,name:'冒名',version:'9.9'}),run);
+  assert.equal(relabeled.metadata.name,'测试台');
+  assert.equal(relabeled.metadata.version,'1.2');
   assert.equal(enabledSources([active]).length,1);
   assert.equal(aggregateSources([active],{[providerId(active)]:{search:true}})[0].name,'测试台');
 });

@@ -43,11 +43,14 @@ test('仅发有许可的本次实际秒数，重复结束不补发，重听用�
   tracker.setReportingAllowed(true);
   play({permit:'trial', reportable:false});
   play({permit:'short'}, 29);
-  play({permit:'first'});
+  play({permit:'first',sourceId:'123'});
   play({permit:'replay'});
   assert.deepEqual(submitted, [
-    {accountId:'a',permit:'first',seconds:35,ended:true},
-    {accountId:'a',permit:'replay',seconds:35,ended:true},
+    {accountId:'a',permit:'short',action:'startplay',sourceId:null},
+    {accountId:'a',permit:'first',action:'startplay',sourceId:123},
+    {accountId:'a',permit:'first',action:'play',seconds:35,ended:true},
+    {accountId:'a',permit:'replay',action:'startplay',sourceId:null},
+    {accountId:'a',permit:'replay',action:'play',seconds:35,ended:true},
   ]);
 });
 

@@ -65,12 +65,9 @@ export function useNeteaseListeningReport({ supported, workspace, workRef, ident
           if (!canDispatch()) return;
           dispatched = true;
           await provider.reportListening({
-            accountId: permission.accountId,
-            permit: report.permit,
-            seconds: report.seconds,
-            ended: report.ended,
+            ...report, accountId: permission.accountId,
           });
-          if (sameConsent()) setDisplay({
+          if (report.action === 'play' && sameConsent()) setDisplay({
             accountId: permission.accountId, generation: permission.generation, enabled: true,
             message: '请求已送达；是否计入官方时长，请在网易云查看。',
           });

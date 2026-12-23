@@ -28,7 +28,8 @@ const ipcCount = name => calls.filter(call => call.cmd === name).length;
 let accountId = 1;
 let reportAllowed = false;
 let rejectReport = false;
-const reports = () => calls.filter(call => call.cmd === 'netease_listening_report');
+const events = () => calls.filter(call => call.cmd === 'netease_listening_report');
+const reports = () => events().filter(call => call.args.action === 'play');
 const enables = () => calls.filter(call => call.cmd === 'netease_listening_set' && call.args.enabled);
 const permit = id => String(id).padStart(32, 'a');
 window.__TAURI_INTERNALS__ = {
@@ -61,6 +62,7 @@ window.__TAURI_INTERNALS__ = {
       case 'netease_listening_report':
         assert.equal(reportAllowed, true);
         assert.equal(args.accountId, String(accountId));
+        if (args.action === 'startplay') return null;
         await reportHold?.promise;
         if (rejectReport) {
           // The native rejection closes only the original account's gate.
@@ -216,7 +218,8 @@ try {
   playSeconds(20);
   dispatch('ended');
   await wait(() => reports().length === 1, '上报真实秒数');
-  assert.deepEqual(reports()[0].args, { accountId: '1', permit: permit(4), seconds: 35, ended: true });
+  assert.deepEqual(events()[0].args, { action: 'startplay', sourceId: null, accountId: '1', permit: permit(4) });
+  assert.deepEqual(reports()[0].args, { action: 'play', accountId: '1', permit: permit(4), seconds: 35, ended: true });
 
   await wait(() => tracker.session?.trackId === 5 && tracker.session.running, '试听曲目');
   playSeconds(35);
@@ -337,7 +340,7 @@ try {
   playSeconds(34);
   dispatch('ended');
   await wait(() => reports().length === 4, '歌单仍未完成时首首歌正常上报');
-  assert.deepEqual(reports().at(-1).args, {accountId: '1', permit: permit(21), seconds: 34, ended: true});
+  assert.deepEqual(reports().at(-1).args, {action: 'play', accountId: '1', permit: permit(21), seconds: 34, ended: true});
   playlistsHold.resolve();
 
   // A hung gate must not hold music, nor retroactively enable a stream without a permit.

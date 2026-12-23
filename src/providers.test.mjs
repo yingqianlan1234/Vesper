@@ -104,7 +104,7 @@ test('网易能力仍映射原受控 IPC，二维码扩展保留',async()=>{
  const before=calls.length;for(const kind of ['unknown','constructor',undefined])await assert.rejects(provider.getRecommendations(kind),e=>e.code==='unsupported');assert.equal(calls.length,before);
  await provider.setListeningReportEnabled({accountId:'1',enabled:true});
  assert.deepEqual(calls.at(-1),{command:'netease_listening_set',args:{accountId:'1',enabled:true}});
- const report={accountId:'1',permit:'a'.repeat(32),seconds:35,ended:true};
+ const report={action:'play',accountId:'1',permit:'a'.repeat(32),seconds:35,ended:true};
  await provider.reportListening({...report,cookie:'not forwarded',url:'not forwarded'});
  assert.deepEqual(calls.at(-1),{command:'netease_listening_report',args:report});
 });

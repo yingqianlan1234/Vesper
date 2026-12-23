@@ -172,24 +172,19 @@ html[data-ambient='off'] .nr-ambient-layer *,
 /* A moving band above the dock gives the quieter horizon wash a visible
    direction, without animating hue, repainting gradients, or pulsing. */
 .nr-orb.is-tide {
-  --nr-sweep-strength: 56%;
   inset-inline: 0;
   margin-inline: auto;
   width: min(58vw, 750px);
   bottom: calc(var(--nr-dock-bottom) + 1px);
   height: clamp(128px, 24vh, 225px);
   background: radial-gradient(
-    ellipse 49% 48% at 50% 54%,
-    color-mix(in srgb, var(--nr-horizon-lead) var(--nr-sweep-strength), transparent) 0%,
-    color-mix(in srgb, var(--nr-horizon-lead) 23%, transparent) 43%,
+    ellipse var(--nr-tide-radius) at 50% 54%,
+    color-mix(in srgb, var(--nr-tide-core) var(--nr-tide-strength), transparent) 0%,
+    color-mix(in srgb, var(--nr-horizon-lead) calc(var(--nr-tide-strength) * 0.48), transparent) 43%,
     transparent 94%
   );
   opacity: min(1, calc(0.8 * var(--nr-ambient-mul, 1)));
-  animation: nr-tide-flow 6.8s ease-in-out -2.3s infinite alternate;
-}
-
-:root[data-tone='light'] .nr-orb.is-tide {
-  --nr-sweep-strength: 37%;
+  animation: nr-tide-flow var(--nr-tide-duration) ease-in-out -2.3s infinite alternate;
 }
 
 .nr-orb.is-warm {
@@ -6286,7 +6281,7 @@ html[data-hidden='true'] *::after {
   @keyframes nr-list-in { from { opacity: .82; } }
 }
 
-:root:is([data-theme='obsidian'], [data-theme='warm']) .nr-ambient-layer {
+:root:is([data-theme='obsidian'], [data-theme='warm']) :is(.nr-ambient-grid, .nr-orb.is-warm, .nr-orb.is-cool) {
   display: none;
 }
 
@@ -6346,4 +6341,45 @@ html[data-hidden='true'] *::after {
 :root[data-theme='starlight-blue'] .progress input[type='range']::-webkit-slider-thumb {
   background: white;
   box-shadow: 0 0 5px #abedff, 0 0 12px #a082ff;
+}
+
+/* 首页与收起的播放岛共用材质，展开后的舞台保留原有背景。 */
+:root[data-theme='crystal'] :is(.home-daily, .home-features .nr-resume, .app:not([data-view='stage']) .nr-dock-transition-surface) {
+  border-color: var(--nr-border);
+  background:
+    linear-gradient(122deg, transparent 63%, #e2f3ff 63%, #fff 79%, #edf7ff 79%),
+    var(--nr-surface-dialog);
+  box-shadow: inset 0 -2px #d9edfa, inset 0 1px white, 0 4px 10px #27699a12;
+}
+
+:root[data-theme='sakura-mist'] :is(.home-daily, .home-features .nr-resume, .app:not([data-view='stage']) .nr-dock-transition-surface) {
+  border-color: white;
+  background:
+    radial-gradient(ellipse 48% 110% at 100% 0%, #efa6c32b 45%, transparent 46%),
+    radial-gradient(ellipse 38% 115% at 92% 100%, #dbbbef30 55%, transparent 56%),
+    var(--nr-surface-card);
+  box-shadow: inset 0 3px 8px white, 0 8px 20px #b035601a, 0 2px 4px #b0356012;
+}
+
+:root[data-theme='plum-velvet'] :is(.home-daily, .home-features .nr-resume, .app:not([data-view='stage']) .nr-dock-transition-surface) {
+  border-color: var(--nr-border-hi);
+  background:
+    repeating-linear-gradient(110deg, #ffb19906 0 1px, transparent 1px 4px),
+    linear-gradient(var(--nr-surface-card), var(--nr-surface-card)), var(--nr-night-2);
+  box-shadow: inset 0 0 0 4px var(--nr-night-0), inset 0 0 0 5px var(--nr-border),
+    inset 0 0 24px #13000688, 0 6px 16px #13000666;
+}
+
+/* 播放岛过渡以高度的一半为起点，异形圆角仅用于首页卡片。 */
+:root[data-theme='crystal'] :is(.home-daily, .home-features .nr-resume) {
+  border-radius: var(--r-sm);
+}
+
+:root[data-theme='sakura-mist'] :is(.home-daily, .home-features .nr-resume) {
+  border-radius: var(--r-cover-md) var(--r-sm);
+}
+
+:root:is([data-theme='crystal'], [data-theme='sakura-mist'], [data-theme='plum-velvet'])
+  .home-features .nr-resume:is(:hover, :focus-visible) {
+  border-color: var(--nr-accent);
 }

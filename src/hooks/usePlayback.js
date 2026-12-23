@@ -1026,6 +1026,7 @@ export function usePlayback({
     let snapshot =
       queueSnapshot || (browseIndex >= 0 ? { ...activeQueue, index: browseIndex } : {
         source: w.trackOrigin || 'unknown',
+        ...(id === 'netease' && playlistId != null ? { sourceId: playlistId } : {}),
         tracks: [...w.songs],
         index: w.songs.findIndex(
           item =>
@@ -1174,6 +1175,7 @@ export function usePlayback({
         accountId: targetSong.accountId,
         trackId: targetSong.id,
         source: snapshot.source || 'unknown',
+        sourceId: snapshot.source === 'playlist' ? snapshot.sourceId : null,
         permit,
         reportable: isNeteaseCatalogListen(targetSong, snapshot.source, Boolean(trialBanner)),
       });

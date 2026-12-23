@@ -38,7 +38,7 @@ export class ListeningTracker {
     if (this.session) this.session.reportEligible = false;
   }
 
-  start({ provider, accountId, trackId, source = 'unknown', permit = null, reportable = true }) {
+  start({ provider, accountId, trackId, source = 'unknown', sourceId, permit = null, reportable = true }) {
     this.session = {
       sessionId: ++this.nextSessionId, provider, accountId, trackId, source, permit,
       seconds: 0, anchor: null, running: false, settled: false,
@@ -46,6 +46,11 @@ export class ListeningTracker {
       diagnostic: this.diagnosticsEnabled
         ? { baseSeconds: 0, mediaSeconds: 0, pauses: 0, buffering: 0, seeks: 0 } : null,
     };
+    if (this.session.reportEligible && accountId && provider === 'netease' && permit) {
+      const id = Number(sourceId);
+      this.reportSink?.({ accountId, permit, action: 'startplay',
+        sourceId: Number.isSafeInteger(id) && id > 0 ? id : null });
+    }
   }
 
   clear() {
@@ -124,7 +129,7 @@ export class ListeningTracker {
       s.provider !== 'netease' || s.seconds < MIN_REPORT_SECONDS) return null;
     const report = this.snapshot();
     if (s.permit && this.reportSink) {
-      this.reportSink({ accountId: s.accountId, permit: s.permit, seconds: Math.floor(s.seconds), ended });
+      this.reportSink({ action: 'play', accountId: s.accountId, permit: s.permit, seconds: Math.floor(s.seconds), ended });
     }
     return report;
   }

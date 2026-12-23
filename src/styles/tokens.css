@@ -42,6 +42,10 @@
   /* 地平线光晕只用主题色；封面漫反射 --nr-glow 留给播放舞台。 */
   --nr-ambient-mul: 1;
   --nr-horizon-lead: #6582EC;
+  --nr-tide-core: #78E7FB;
+  --nr-tide-radius: 47% 19%;
+  --nr-tide-strength: 16%;
+  --nr-tide-duration: 8s;
   --nr-horizon-cool: rgba(74, 152, 244, 0.28);
   --nr-horizon-cool-soft: rgba(96, 174, 214, 0.12);
   --nr-dot-color: rgba(210, 224, 255, 0.075);
@@ -138,6 +142,10 @@
   --nr-cover-fallback: linear-gradient(145deg, #2B241E 0%, #1B1714 100%);
 
   --nr-horizon-lead: #B996AE;
+  --nr-tide-core: #D99A65;
+  --nr-tide-radius: 49% 27%;
+  --nr-tide-strength: 15%;
+  --nr-tide-duration: 14s;
   --nr-horizon-cool: transparent;
   --nr-horizon-cool-soft: transparent;
   --nr-dot-color: transparent;
@@ -202,6 +210,10 @@
   --nr-cover-fallback: linear-gradient(145deg, #1F324D 0%, #152338 100%);
 
   --nr-horizon-lead: #5A9CEC;
+  --nr-tide-core: #91C8EC;
+  --nr-tide-radius: 44% 48%;
+  --nr-tide-strength: 44%;
+  --nr-tide-duration: 9s;
   --nr-horizon-cool: rgba(96, 168, 240, 0.24);
   --nr-horizon-cool-soft: rgba(114, 184, 198, 0.10);
   --nr-dot-color: transparent;
@@ -273,6 +285,10 @@
   --nr-thumb-hover: rgba(15, 23, 42, 0.34);
 
   --nr-horizon-lead: #539FDF;
+  --nr-tide-core: #A4E6FF;
+  --nr-tide-radius: 39% 25%;
+  --nr-tide-strength: 34%;
+  --nr-tide-duration: 6s;
   --nr-horizon-cool: rgba(7, 95, 158, 0.14);
   --nr-horizon-cool-soft: rgba(83, 159, 173, 0.09);
   --nr-dot-color: transparent;
@@ -358,6 +374,10 @@
   --nr-thumb-hover: rgba(198, 214, 255, 0.30);
 
   --nr-horizon-lead: #9C86FC;
+  --nr-tide-core: #829EFF;
+  --nr-tide-radius: 36% 47%;
+  --nr-tide-strength: 53%;
+  --nr-tide-duration: 7s;
   --nr-horizon-cool: rgba(134, 168, 255, 0.28);
   --nr-horizon-cool-soft: rgba(167, 153, 245, 0.15);
   --nr-dot-color: #b5ccff29;
@@ -439,6 +459,10 @@
   --nr-thumb-hover: rgba(72, 34, 48, 0.34);
 
   --nr-horizon-lead: #DC6D97;
+  --nr-tide-core: #F9A5BA;
+  --nr-tide-radius: 40% 41%;
+  --nr-tide-strength: 33%;
+  --nr-tide-duration: 10s;
   --nr-horizon-cool: rgba(214, 128, 158, 0.28);
   --nr-horizon-cool-soft: rgba(232, 174, 198, 0.18);
   --nr-dot-color: transparent;
@@ -525,6 +549,10 @@
   --nr-thumb-hover: rgba(233, 210, 234, 0.30);
 
   --nr-horizon-lead: #CF7EAC;
+  --nr-tide-core: #BD365E;
+  --nr-tide-radius: 32% 48%;
+  --nr-tide-strength: 51%;
+  --nr-tide-duration: 12s;
   --nr-horizon-cool: rgba(152, 124, 168, 0.24);
   --nr-horizon-cool-soft: rgba(191, 144, 183, 0.11);
   --nr-dot-color: transparent;
@@ -611,6 +639,10 @@
   --nr-thumb-hover: rgba(24, 67, 72, 0.36);
 
   --nr-horizon-lead: #4F9C8E;
+  --nr-tide-core: #77BDAF;
+  --nr-tide-radius: 49% 36%;
+  --nr-tide-strength: 33%;
+  --nr-tide-duration: 11s;
   --nr-horizon-cool: rgba(114, 170, 161, 0.22);
   --nr-horizon-cool-soft: rgba(111, 165, 177, 0.13);
   --nr-dot-color: transparent;
@@ -642,7 +674,7 @@
 
   --shadow-island: 0 16px 36px -12px rgba(15, 51, 55, 0.15), inset 0 1px 0 rgba(255, 255, 255, 0.94);
   --shadow-cover: 0 22px 44px -14px rgba(15, 51, 55, 0.22), 0 0 0 1px rgba(15, 51, 55, 0.08);
-  --shadow-card: 0 6px 14px -6px #0c4c482e, inset 0 0 0 1px #ffffffaa;
+  --shadow-card: 0 7px 16px -7px #0c4c482e, inset 0 1px 0 #ffffffcc, inset 0 0 0 1px #ffffff88;
 
   --nr-search-scrim: rgba(224, 238, 233, 0.70);
   --nr-search-halo:

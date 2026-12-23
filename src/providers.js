@@ -86,7 +86,8 @@ export const netease = Object.freeze({
   Array.isArray(trackId)?{op,pid,trackIds:trackId}:{op,pid,trackId}),
  getRecommendations:async kind=>{if(!Object.hasOwn(recommendationCommands,kind))throw unsupported('该推荐类型');return invoke(recommendationCommands[kind]);},
  setListeningReportEnabled:({accountId,enabled})=>invoke('netease_listening_set',{accountId,enabled}),
- reportListening:({accountId,permit,seconds,ended})=>invoke('netease_listening_report',{accountId,permit,seconds,ended}),
+ reportListening:({accountId,permit,action,sourceId,seconds,ended})=>invoke('netease_listening_report',
+   action==='startplay' ? {accountId,permit,action,sourceId} : {accountId,permit,action,seconds,ended}),
  getPrivateFm:()=>invoke('netease_private_fm'),
  qrStart:()=>invoke('netease_qr_start'),qrCheck:()=>invoke('netease_qr_check'),qrCancel:()=>invoke('netease_qr_cancel')
 });

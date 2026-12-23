@@ -7,7 +7,7 @@ use std::{
     collections::VecDeque,
     time::{Duration, Instant},
 };
-use tauri::{State, WebviewWindow};
+use tauri::{Manager, State, WebviewWindow};
 
 const PATH: &str = "/api/feedback/weblog";
 const ENDPOINT: &str = "https://clientlog.music.163.com/eapi/feedback/weblog";
@@ -25,11 +25,14 @@ struct Account {
     generation: u64,
 }
 
+#[derive(Clone)]
 struct Permit {
+    started: bool,
+    source_id: Option<u64>,
     token: String,
     track_id: u64,
     issued_at: Instant,
-    duration_seconds: Option<u64>,
+    duration_ms: Option<u64>,
 }
 
 #[derive(Default)]
@@ -37,11 +40,59 @@ pub(crate) struct ListeningGate {
     enabled_for: Option<Account>,
     consent_generation: u64,
     permits: VecDeque<Permit>,
+    starts: Limit,
+    plays: Limit,
+}
+
+#[derive(Default)]
+struct Limit {
     recent_attempts: VecDeque<Instant>,
     in_flight: bool,
 }
 
+impl Limit {
+    fn reserve(&mut self, now: Instant) -> Result<()> {
+        self.recent_attempts
+            .retain(|when| now.duration_since(*when) < ONE_HOUR);
+        if self.in_flight
+            || self.recent_attempts.len() >= HOURLY_LIMIT
+            || self
+                .recent_attempts
+                .back()
+                .is_some_and(|last| now.duration_since(*last) < MIN_GAP)
+        {
+            return Err(err("rate_limited", "同步间隔过短，本次已跳过"));
+        }
+        self.recent_attempts.push_back(now);
+        self.in_flight = true;
+        Ok(())
+    }
+}
+
 impl ListeningGate {
+    fn start(
+        &mut self,
+        account: Account,
+        token: &str,
+        source_id: Option<u64>,
+        now: Instant,
+    ) -> Result<(Permit, u64)> {
+        if self.enabled_for != Some(account) {
+            return Err(err("auth", "网易云账号已变化，或本次同步未开启"));
+        }
+        let permit = self
+            .permits
+            .iter_mut()
+            .find(|p| {
+                p.token == token && !p.started && now.duration_since(p.issued_at) <= PERMIT_TTL
+            })
+            .ok_or(err("validation", "没有可开始的播放会话"))?;
+        permit.started = true;
+        permit.source_id = source_id.filter(|id| *id > 0);
+        self.starts.reserve(now)?;
+        Ok((permit.clone(), self.consent_generation))
+    }
+
     pub(crate) fn clear_permission(&mut self) {
         self.enabled_for = None;
         self.permits.clear();
@@ -59,7 +110,7 @@ impl ListeningGate {
         &mut self,
         account: Account,
         track_id: u64,
-        duration_seconds: Option<u64>,
+        duration_ms: Option<u64>,
         now: Instant,
     ) -> Option<String> {
         if self.enabled_for != Some(account) {
@@ -73,9 +124,11 @@ impl ListeningGate {
         }
         self.permits.push_back(Permit {
             token: token.clone(),
+            started: false,
+            source_id: None,
             track_id,
             issued_at: now,
-            duration_seconds,
+            duration_ms,
         });
         Some(token)
     }
@@ -102,29 +155,20 @@ impl ListeningGate {
             || !(MIN_SECONDS..=MAX_SECONDS).contains(&seconds)
             || seconds > elapsed.as_secs()
             || permit
-                .duration_seconds
-                .is_some_and(|total| seconds > total + 1)
+                .duration_ms
+                .is_some_and(|total| seconds > total.div_ceil(1000) + 1)
         {
             return Err(err("validation", "收听时间不符合上报条件"));
         }
-        self.recent_attempts
-            .retain(|when| now.duration_since(*when) < ONE_HOUR);
-        if self.in_flight
-            || self.recent_attempts.len() >= HOURLY_LIMIT
-            || self
-                .recent_attempts
-                .back()
-                .is_some_and(|last| now.duration_since(*last) < MIN_GAP)
-        {
-            return Err(err("rate_limited", "同步间隔过短，本次已跳过"));
-        }
-        self.recent_attempts.push_back(now);
-        self.in_flight = true;
+        self.plays.reserve(now)?;
         Ok((permit, self.consent_generation))
     }
 
-    fn finish(&mut self, account: Account, generation: u64, outcome: &Result<()>) {
-        self.in_flight = false;
+    fn finish(&mut self, action: Action, account: Account, generation: u64, outcome: &Result<()>) {
+        match action {
+            Action::Startplay => self.starts.in_flight = false,
+            Action::Play => self.plays.in_flight = false,
+        }
         if self.enabled_for == Some(account)
             && self.consent_generation == generation
             && outcome
@@ -161,15 +205,14 @@ pub(crate) fn attach_permit(
     let Some(id) = session.account_id else {
         return;
     };
-    let duration_seconds = track
+    let duration_ms = track
         .get("time")
         .and_then(Value::as_u64)
-        .filter(|&ms| ms > 0 && ms <= MAX_SECONDS * 1000)
-        .map(|ms| ms.div_ceil(1000));
+        .filter(|&ms| ms > 0 && ms <= MAX_SECONDS * 1000);
     if let Some(permit) = session.listening.issue(
         Account { id, generation },
         track_id,
-        duration_seconds,
+        duration_ms,
         Instant::now(),
     ) {
         track["listeningPermit"] = json!(permit);
@@ -236,12 +279,39 @@ pub(crate) fn netease_listening_set(
     Ok(())
 }
 
-fn event_data(track_id: u64, seconds: u64, ended: bool) -> Value {
-    let mut details = json!({"id": track_id, "type": "song", "time": seconds});
-    if ended {
-        details["end"] = json!("playend");
+#[derive(Clone, Copy, serde::Deserialize, serde::Serialize)]
+#[serde(rename_all = "lowercase")]
+pub(crate) enum Action {
+    Startplay,
+    Play,
+}
+
+fn report_seconds(seconds: u64, ended: bool, duration_ms: Option<u64>, elapsed: u64) -> u64 {
+    if !ended {
+        return seconds;
     }
-    json!({"logs": json!([{"action":"play", "json":details}]).to_string(), "e_r": false})
+    duration_ms
+        .map(|ms| ms / 1000)
+        .filter(|&total| (MIN_SECONDS..=elapsed).contains(&total))
+        .unwrap_or(seconds)
+}
+
+fn event_data(track_id: u64, source_id: Option<u64>, action: Action, seconds: u64) -> Value {
+    let mut details = json!({"id": track_id, "type":"song", "mainsite":"1", "mainsiteWeb":"1"});
+    if let Some(id) = source_id {
+        details["content"] = json!(format!("id={id}"));
+    }
+    if matches!(action, Action::Play) {
+        details["time"] = json!(seconds);
+        details["end"] = json!("playend");
+        details["source"] = json!("list");
+        details["wifi"] = json!(0);
+        details["download"] = json!(0);
+        if let Some(id) = source_id {
+            details["sourceId"] = json!(id);
+        }
+    }
+    json!({"logs": json!([{"action":action, "json":details}]).to_string(), "e_r": false})
 }
 
 // Compatibility envelope used by the NetEase EAPI. Does not alter device identity or the session.
@@ -282,22 +352,49 @@ fn acknowledge(response: &Value) -> Result<()> {
     Err(err("upstream", "网易云未确认收到播放记录"))
 }
 
-async fn transmit(
-    app: &App,
-    auth_cookie: &str,
-    track_id: u64,
-    seconds: u64,
-    ended: bool,
-) -> Result<()> {
-    let params = encode_event(&event_data(track_id, seconds, ended));
+#[derive(Default)]
+struct Receipt {
+    track_id: Option<u64>,
+    http: Option<u16>,
+    code: Option<i64>,
+}
+
+impl Receipt {
+    fn save(
+        &self,
+        dir: &std::path::Path,
+        action: Action,
+        result: &Result<()>,
+    ) -> std::io::Result<()> {
+        use std::io::Write;
+        std::fs::create_dir_all(dir)?;
+        let mut file = std::fs::OpenOptions::new()
+            .append(true)
+            .create(true)
+            .open(dir.join("scrobble.jsonl"))?;
+        let row = json!({
+            "timestampMs": std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap_or_default().as_millis(),
+            "trackId": self.track_id, "action": action, "http": self.http, "code": self.code,
+            "success": result.is_ok(), "error": result.as_ref().err().map(|e| e.kind)
+        });
+        file.write_all(format!("{row}\n").as_bytes())
+    }
+}
+
+async fn transmit(app: &App, auth_cookie: &str, data: Value, receipt: &mut Receipt) -> Result<()> {
+    let params = encode_event(&data);
     let response = app
         .netease
-        .proxied
-        .post(ENDPOINT)
-        .header(reqwest::header::COOKIE, auth_cookie)
-        .timeout(Duration::from_secs(12))
-        .form(&[("params", &params)])
-        .send()
+        .send(
+            crate::netease_route::retry_policy("feedback/weblog"),
+            |client| {
+                client
+                    .post(ENDPOINT)
+                    .header(reqwest::header::COOKIE, format!("{auth_cookie}; os=osx"))
+                    .timeout(Duration::from_secs(12))
+                    .form(&[("params", &params)])
+            },
+        )
         .await
         .map_err(|error| {
             if error.is_timeout() {
@@ -306,16 +403,17 @@ async fn transmit(
                 err("network", "无法连接网易云播放记录服务")
             }
         })?;
-    match response.status().as_u16() {
+    let status = response.status().as_u16();
+    receipt.http = Some(status);
+    let body = response.json::<Value>().await;
+    receipt.code = body.as_ref().ok().and_then(|v| v["code"].as_i64());
+    match status {
         200..=299 => {}
         401 => return Err(err("auth", "网易云登录已失效")),
         403 | 429 => return Err(err("permission", "网易云拒绝了本次上报")),
         _ => return Err(err("upstream", "网易云没有接收本次播放记录")),
     }
-    let value = response
-        .json::<Value>()
-        .await
-        .map_err(|_| err("upstream", "网易云返回无法确认的响应"))?;
+    let value = body.map_err(|_| err("upstream", "网易云返回无法确认的响应"))?;
     acknowledge(&value)
 }
 
@@ -325,10 +423,46 @@ pub(crate) async fn netease_listening_report(
     app: State<'_, App>,
     account_id: String,
     permit: String,
-    seconds: u64,
-    ended: bool,
+    action: Action,
+    source_id: Option<u64>,
+    seconds: Option<u64>,
+    ended: Option<bool>,
 ) -> Result<()> {
     check_caller(&caller)?;
+    let mut receipt = Receipt::default();
+    let result = report(
+        &app,
+        &account_id,
+        &permit,
+        action,
+        source_id,
+        seconds.unwrap_or_default(),
+        ended.unwrap_or_default(),
+        &mut receipt,
+    )
+    .await;
+    if caller
+        .path()
+        .app_data_dir()
+        .map_err(std::io::Error::other)
+        .and_then(|dir| receipt.save(&dir, action, &result))
+        .is_err()
+    {
+        eprintln!("无法写入网易云播放记录回执");
+    }
+    result
+}
+
+async fn report(
+    app: &App,
+    account_id: &str,
+    permit: &str,
+    action: Action,
+    source_id: Option<u64>,
+    seconds: u64,
+    ended: bool,
+    receipt: &mut Receipt,
+) -> Result<()> {
     if permit.len() != 32 || !permit.bytes().all(|b| b.is_ascii_hexdigit()) {
         return Err(err("validation", "无效的播放会话"));
     }
@@ -337,7 +471,13 @@ pub(crate) async fn netease_listening_report(
             .session
             .lock()
             .map_err(|_| err("storage", "会话不可用"))?;
-        let account = current_account(&session, &account_id)?;
+        receipt.track_id = session
+            .listening
+            .permits
+            .iter()
+            .find(|p| p.token == permit)
+            .map(|p| p.track_id);
+        let account = current_account(&session, account_id)?;
         let auth_cookie = session
             .cookie
             .as_deref()
@@ -347,20 +487,28 @@ pub(crate) async fn netease_listening_report(
             .filter(|pair| pair.starts_with("MUSIC_U=") || pair.starts_with("__csrf="))
             .collect::<Vec<_>>()
             .join("; ");
-        let (permit, consent_generation) =
-            session
-                .listening
-                .reserve(account, &permit, seconds, Instant::now())?;
+        let now = Instant::now();
+        let (permit, consent_generation) = match action {
+            Action::Startplay => session.listening.start(account, permit, source_id, now)?,
+            Action::Play => session.listening.reserve(account, permit, seconds, now)?,
+        };
         (account, permit, consent_generation, auth_cookie)
     };
-    let outcome = transmit(&app, &auth_cookie, permit.track_id, seconds, ended).await;
+    let time = report_seconds(
+        seconds,
+        ended,
+        permit.duration_ms,
+        permit.issued_at.elapsed().as_secs(),
+    );
+    let data = event_data(permit.track_id, permit.source_id, action, time);
+    let outcome = transmit(app, &auth_cookie, data, receipt).await;
     let mut session = app
         .session
         .lock()
         .map_err(|_| err("storage", "会话不可用"))?;
     session
         .listening
-        .finish(account, consent_generation, &outcome);
+        .finish(action, account, consent_generation, &outcome);
     outcome
 }
 
@@ -380,29 +528,35 @@ mod tests {
             generation: 3,
         };
         let mut gate = ListeningGate::default();
-        assert!(gate.issue(account, 9, Some(300), start).is_none());
+        assert!(gate.issue(account, 9, Some(300_000), start).is_none());
         gate.enable(account);
-        let too_early = gate.issue(account, 9, Some(300), start).unwrap();
+        let too_early = gate.issue(account, 9, Some(300_000), start).unwrap();
         assert!(gate
             .reserve(account, &too_early, 30, start + Duration::from_secs(29))
             .is_err());
-        let token = gate.issue(account, 9, Some(300), start).unwrap();
+        let token = gate.issue(account, 9, Some(300_000), start).unwrap();
+        assert!(gate.start(other, &token, Some(42), start).is_err());
+        let (_, generation) = gate.start(account, &token, Some(42), start).unwrap();
+        gate.finish(Action::Startplay, account, generation, &Ok(()));
+        assert!(gate
+            .start(account, &token, Some(99), start + MIN_GAP)
+            .is_err());
         let now = start + Duration::from_secs(40);
         assert!(gate.reserve(other, &token, 30, now).is_err());
         assert_eq!(
-            gate.reserve(account, &token, 30, now).unwrap().0.track_id,
-            9
+            gate.reserve(account, &token, 30, now).unwrap().0.source_id,
+            Some(42)
         );
         assert!(gate.reserve(account, &token, 30, now).is_err());
-        gate.in_flight = false;
-        let token = gate.issue(account, 9, Some(300), start).unwrap();
+        gate.plays.in_flight = false;
+        let token = gate.issue(account, 9, Some(300_000), start).unwrap();
         assert!(gate
             .reserve(account, &token, 30, now + Duration::from_secs(1))
             .is_err());
-        let replay = gate.issue(account, 9, Some(300), start).unwrap();
+        let replay = gate.issue(account, 9, Some(300_000), start).unwrap();
         assert!(gate.reserve(account, &replay, 30, now + MIN_GAP).is_ok());
         gate.clear_permission();
-        assert!(gate.issue(account, 9, Some(300), now).is_none());
+        assert!(gate.issue(account, 9, Some(300_000), now).is_none());
     }
 
     #[test]
@@ -423,12 +577,12 @@ mod tests {
             gate.enable(account);
             let next = gate.issue(account, 10, None, now).unwrap();
             let failure = Err(err(kind, "拒绝上报"));
-            gate.finish(account, old, &failure);
+            gate.finish(Action::Play, account, old, &failure);
             assert_eq!(gate.enabled_for, Some(account));
             let (permit, current) = gate.reserve(account, &next, 30, now + elapsed).unwrap();
             assert_eq!(permit.track_id, 10);
             assert!(current > old);
-            gate.finish(account, current, &failure);
+            gate.finish(Action::Play, account, current, &failure);
             assert_eq!(gate.enabled_for, None);
         }
     }
@@ -468,6 +622,20 @@ mod tests {
     }
 
     #[test]
+    fn completed_duration_respects_elapsed_time_and_missing_source_is_omitted() {
+        assert_eq!(report_seconds(35, true, Some(40_999), 41), 40);
+        assert_eq!(report_seconds(35, false, Some(40_999), 41), 35);
+        assert_eq!(report_seconds(35, true, Some(40_999), 36), 35);
+        assert_eq!(report_seconds(35, true, None, 41), 35);
+        for action in [Action::Startplay, Action::Play] {
+            let event = event_data(9, None, action, 35);
+            let logs: Value = serde_json::from_str(event["logs"].as_str().unwrap()).unwrap();
+            assert!(logs[0]["json"].get("sourceId").is_none());
+            assert!(logs[0]["json"].get("content").is_none());
+        }
+    }
+
+    #[test]
     fn rejects_trial_other_ids_and_unconfirmed_replies() {
         let ok = json!({"id": 9, "code": 200, "url": "https://example.invalid/a", "freeTrialInfo": null});
         assert!(full_stream(&ok, 9));
@@ -482,11 +650,17 @@ mod tests {
         assert!(acknowledge(&json!({"code": 403, "data":"success"})).is_err());
         assert!(acknowledge(&json!({"status":"ok"})).is_err());
         assert!(acknowledge(&json!({"code":"200", "data":"success"})).is_err());
-        let event = event_data(9, 35, false);
+        let start = event_data(9, Some(42), Action::Startplay, 0);
+        let logs: Value = serde_json::from_str(start["logs"].as_str().unwrap()).unwrap();
+        assert_eq!(
+            logs[0],
+            json!({"action":"startplay","json":{"id":9,"type":"song","mainsite":"1","mainsiteWeb":"1","content":"id=42"}})
+        );
+        let event = event_data(9, Some(42), Action::Play, 35);
         let logs: Value = serde_json::from_str(event["logs"].as_str().unwrap()).unwrap();
         assert_eq!(
             logs[0]["json"],
-            json!({"id": 9, "time": 35, "type": "song"})
+            json!({"id":9,"time":35,"type":"song","sourceId":42,"source":"list","download":0,"wifi":0,"mainsite":"1","mainsiteWeb":"1","content":"id=42","end":"playend"})
         );
         assert!(!encode_event(&event).is_empty());
     }

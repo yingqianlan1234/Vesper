@@ -1,5 +1,5 @@
 use super::Result;
-use aes::cipher::{block_padding::Pkcs7, BlockEncryptMut, KeyInit, KeyIvInit};
+use aes::cipher::{block_padding::Pkcs7, BlockDecryptMut, BlockEncryptMut, KeyInit, KeyIvInit};
 use base64::{engine::general_purpose::STANDARD, Engine};
 use flate2::read::{ZlibDecoder, ZlibEncoder};
 use num_bigint::BigUint;
@@ -75,12 +75,71 @@ fn encrypt(data: &[u8], mode: &str, key: &[u8], iv: &[u8]) -> Result<Vec<u8>> {
         _ => return Err("AES 模式不支持".into()),
     })
 }
+fn decrypt(data: &[u8], mode: &str, key: &[u8], iv: &[u8]) -> Result<Vec<u8>> {
+    macro_rules! aes {
+        ($cipher:ty) => {{
+            if mode == "cbc" {
+                cbc::Decryptor::<$cipher>::new_from_slices(key, iv)
+                    .map_err(|_| "AES 参数错误")?
+                    .decrypt_padded_vec_mut::<Pkcs7>(data)
+                    .map_err(|_| "AES 密文无效".into())
+            } else if mode == "ecb" && !data.is_empty() && data.len() % 16 == 0 {
+                let mut cipher = <$cipher>::new_from_slice(key).map_err(|_| "AES 密钥错误")?;
+                let mut out = data.to_vec();
+                for chunk in out.chunks_exact_mut(16) {
+                    cipher.decrypt_block_mut(chunk.into());
+                }
+                let pad = out[out.len() - 1] as usize;
+                if !(1..=16).contains(&pad) || !out.ends_with(&vec![pad as u8; pad]) {
+                    return Err("AES 填充无效".into());
+                }
+                out.truncate(out.len() - pad);
+                Ok(out)
+            } else {
+                Err("AES 参数错误".into())
+            }
+        }};
+    }
+    match key.len() {
+        16 => aes!(aes::Aes128),
+        24 => aes!(aes::Aes192),
+        32 => aes!(aes::Aes256),
+        _ => Err("AES 密钥错误".into()),
+    }
+}
+
 pub fn call(op: &str, args: &Value) -> Result<Value> {
     let bytes = |i: usize| -> Result<Vec<u8>> {
         serde_json::from_value(args[i].clone()).map_err(|_| "字节格式错误".into())
     };
     let s = args[0].as_str().unwrap_or_default();
     let data = match op {
+        "hmac" => {
+            use ring::hmac;
+            let algorithm = match s {
+                "HmacSHA1" => hmac::HMAC_SHA1_FOR_LEGACY_USE_ONLY,
+                "HmacSHA256" => hmac::HMAC_SHA256,
+                _ => return Err("不支持的 HMAC 算法".into()),
+            };
+            let key = hmac::Key::new(algorithm, &bytes(2)?);
+            hmac::sign(&key, &bytes(1)?).as_ref().to_vec()
+        }
+        "digest" => {
+            use ring::digest::{digest, SHA1_FOR_LEGACY_USE_ONLY, SHA256};
+            let input = bytes(1)?;
+            match s {
+                "SHA1" => digest(&SHA1_FOR_LEGACY_USE_ONLY, &input).as_ref().to_vec(),
+                "SHA256" => digest(&SHA256, &input).as_ref().to_vec(),
+                "MD5" => md5::compute(input).0.to_vec(),
+                _ => return Err("摘要算法不支持".into()),
+            }
+        }
+        "decrypt" => decrypt(
+            &bytes(0)?,
+            args[1].as_str().unwrap_or_default(),
+            &bytes(2)?,
+            &bytes(3)?,
+        )?,
         "md5" => return Ok(json!(format!("{:x}", md5::compute(s)))),
         "randomBytes" => {
             let n = args[0].as_u64().filter(|n| *n <= 65536).ok_or("长度错误")?;

@@ -232,9 +232,20 @@ async fn download(mut u: Url, options: &Value, limit: usize) -> Result<(Value, V
     }
     Err("重定向次数超限".into())
 }
-pub async fn get(url: &str, options: &Value, audio: bool) -> Result<(Value, Vec<u8>)> {
+pub async fn get(
+    url: &str,
+    options: &Value,
+    audio: bool,
+    supplement: bool,
+) -> Result<(Value, Vec<u8>)> {
     tokio::time::timeout(
-        Duration::from_secs(if audio { 25 } else { 8 }),
+        Duration::from_secs(if audio {
+            25
+        } else if supplement {
+            30
+        } else {
+            8
+        }),
         download(parse(url)?, options, if audio { 32 << 20 } else { 1 << 20 }),
     )
     .await

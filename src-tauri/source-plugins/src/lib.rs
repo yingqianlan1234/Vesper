@@ -6,7 +6,7 @@ use std::time::{Duration, Instant};
 type Result<T> = std::result::Result<T, String>;
 
 pub async fn download(url: &str, audio: bool) -> Result<Vec<u8>> {
-    let (meta, data) = net::get(url, &Value::Null, audio).await?;
+    let (meta, data) = net::get(url, &Value::Null, audio, false).await?;
     if !matches!(meta["statusCode"].as_u64(), Some(200..=299)) {
         return Err(format!("HTTP {}", meta["statusCode"]));
     }
@@ -23,7 +23,7 @@ impl Drop for Requests {
         }
     }
 }
-fn bridge(op: &str, input: &str, pending: &mut Requests) -> Result<Value> {
+fn bridge(op: &str, input: &str, pending: &mut Requests, supplement: bool) -> Result<Value> {
     if input.len() > 1 << 20 {
         return Err("参数过大".into());
     }
@@ -56,7 +56,7 @@ fn bridge(op: &str, input: &str, pending: &mut Requests) -> Result<Value> {
             let id = args[0].as_u64().ok_or("请求编号无效")?;
             let task = tokio::spawn(async move {
                 let url = args[1].as_str().ok_or("地址无效")?;
-                let (mut meta, bytes) = net::get(url, &args[2], false).await?;
+                let (mut meta, bytes) = net::get(url, &args[2], false, supplement).await?;
                 meta["body"] = json!(String::from_utf8_lossy(&bytes));
                 Ok(meta)
             });
@@ -84,7 +84,8 @@ pub async fn run(
         {
             return Err("脚本或方法无效".into());
         }
-        let deadline = Instant::now() + Duration::from_secs(12);
+        let supplement = method == "musicUrl";
+        let deadline = Instant::now() + Duration::from_secs(if supplement { 35 } else { 12 });
         let rt = Runtime::new().map_err(|e| e.to_string())?;
         rt.set_memory_limit(32 << 20);
         rt.set_max_stack_size(512 << 10);
@@ -102,7 +103,7 @@ pub async fn run(
                     let result = if count.get() > 512 || Instant::now() > deadline {
                         Err("调用超限".to_owned())
                     } else {
-                        bridge(&op, &args, &mut network.borrow_mut())
+                        bridge(&op, &args, &mut network.borrow_mut(), supplement)
                     };
                     serde_json::to_string(&result).unwrap_or_default()
                 })?;

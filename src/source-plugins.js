@@ -151,32 +151,48 @@ function failureCategory(cause) {
 
 export async function supplement(id, song, level, original, items = installed(), run = execute, audio = media) {
   const source = {netease:'wy',qqmusic:'tx'}[id];
-  const failures = [];
-  let lastCause;
-  for (const p of items) {
-    if (!source || !p.enabled || !p.sources?.[source]) continue;
+  const candidates = items.filter(p => source && p.enabled && p.sources?.[source]);
+  if (!candidates.length) throw original;
+
+  let closed = false;
+  let timer;
+  const deadline = new Promise((_, reject) => {
+    timer = setTimeout(() => reject(Error('补链超时')), 60_000);
+  });
+  const attempts = candidates.map(async p => {
     let stage = 'run';
     let quality = 'unknown';
     try {
       const input = lxPayload(source, song, level, p.sources[source].qualitys);
       if (qualities.includes(input.info.type)) quality = input.info.type;
-      const url = await run(p, 'musicUrl', input);
+      const url = await Promise.race([run(p, 'musicUrl', input), deadline]);
+      // Tauri invoke 无取消接口，竞速结束后不再启动下载。
+      if (closed) return;
       stage = 'audio';
-      return await audio(url);
+      return await Promise.race([audio(url), deadline]);
     } catch (cause) {
       const name = p.metadata?.name;
       const plugin = typeof name === 'string' && /^[\p{L}\p{N} _().·【】+-]{1,64}$/u.test(name) ? name : '未知插件';
       const failure = { plugin, stage, category: failureCategory(cause), quality };
-      failures.push(failure);
-      lastCause = cause;
       void invoke('log_supplement_failure', failure).catch(() => {});
+      throw { failure, cause };
     }
+  });
+
+  try {
+    return await Promise.any(attempts);
+  } catch (aggregate) {
+    // Promise.any 按输入顺序收集失败，保持汇总和 cause 的顺序。
+    const failures = aggregate.errors.map(item => item.failure);
+    const lastCause = aggregate.errors.at(-1).cause;
+    const summary = failures.map(({plugin, stage, category}) =>
+      `${plugin} ${stage === 'run' ? '取链' : '下载'}失败（${category}）`).join('；');
+    const error = new Error(summary, { cause: lastCause });
+    error.name = 'SupplementError';
+    error.failures = failures;
+    throw error;
+  } finally {
+    closed = true;
+    clearTimeout(timer);
   }
-  if (!failures.length) throw original;
-  const summary = failures.map(({plugin, stage, category}) =>
-    `${plugin} ${stage === 'run' ? '取链' : '下载'}失败（${category}）`).join('；');
-  const error = new Error(summary, { cause: lastCause });
-  error.name = 'SupplementError';
-  error.failures = failures;
-  throw error;
 }

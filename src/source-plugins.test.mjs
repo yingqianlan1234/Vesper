@@ -114,7 +114,64 @@ test('LX 补链分阶段脱敏，日志写入失败不影响换源', async t => 
     assert.deepEqual(e.failures, expected);
     return true;
   });
-  assert.deepEqual(calls, expected.map(row => ['log_supplement_failure', row]));
+  assert.deepEqual(calls, [...expected].reverse().map(row => ['log_supplement_failure', row]));
   assert.equal(await supplement('qqmusic',{},'lossless',null,[...plugins].reverse(),run,async () => 'ok'), 'ok');
   assert.equal(calls.length, 3);
+});
+
+const racers = ['甲','乙','丙'].map(name => ({
+  enabled:true, metadata:{name,type:'lx'}, sources:{tx:{qualitys:['128k']}},
+}));
+
+test('并行取链，先拿链接但下载卡住不算赢，迟到失败只留痕', async t => {
+  const previous = globalThis.window;
+  t.after(() => { globalThis.window = previous; });
+  const logs = [];
+  globalThis.window = {__TAURI_INTERNALS__:{invoke:async (cmd, row) => logs.push([cmd,row])}};
+  const links = racers.map(() => Promise.withResolvers());
+  const started = [], downloads = [];
+  const slow = Promise.withResolvers();
+  const result = supplement('qqmusic',{},null,null,racers,p => {
+    started.push(p);
+    return links[racers.indexOf(p)].promise;
+  }, url => {
+    downloads.push(url);
+    return url === 'a' ? slow.promise : '完整音频';
+  });
+  assert.deepEqual(started, racers);
+  links[0].resolve('a');
+  await new Promise(resolve => setImmediate(resolve));
+  assert.deepEqual(downloads, ['a']);
+  links[1].resolve('b');
+  assert.equal(await result, '完整音频');
+  slow.reject(Error('HTTP 522'));
+  links[2].resolve('c');
+  await new Promise(resolve => setImmediate(resolve));
+  assert.deepEqual(downloads, ['a','b']);
+  assert.equal(await result, '完整音频');
+  assert.deepEqual(logs, [['log_supplement_failure',
+    {plugin:'甲',stage:'audio',category:'HTTP 522',quality:'128k'}]]);
+});
+
+test('60 秒总上限从取链开始，按当前阶段汇总且不重复记录', async t => {
+  t.mock.timers.enable({apis:['setTimeout']});
+  const previous = globalThis.window;
+  t.after(() => { globalThis.window = previous; });
+  const logs = [];
+  globalThis.window = {__TAURI_INTERNALS__:{invoke:async (_, row) => logs.push(row)}};
+  const link = Promise.withResolvers();
+  const stalled = Promise.withResolvers();
+  const result = supplement('qqmusic',{},null,null,racers.slice(0,2),
+    p => p === racers[0] ? link.promise : stalled.promise, () => stalled.promise);
+  t.mock.timers.tick(30000);
+  link.resolve('a');
+  await new Promise(resolve => setImmediate(resolve));
+  t.mock.timers.tick(29999);
+  await new Promise(resolve => setImmediate(resolve));
+  assert.equal(logs.length,0);
+  t.mock.timers.tick(1);
+  await assert.rejects(result, {name:'SupplementError',message:'甲 下载失败（超时）；乙 取链失败（超时）'});
+  stalled.reject(Error('HTTP 522'));
+  await new Promise(resolve => setImmediate(resolve));
+  assert.equal(logs.length,2);
 });

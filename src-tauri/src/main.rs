@@ -943,6 +943,35 @@ async fn log_supplement_failure(
 }
 
 #[tauri::command]
+async fn lx_stream(
+    window: tauri::WebviewWindow,
+    url: Option<String>,
+    handle: Option<String>,
+) -> std::result::Result<String, String> {
+    if window.label() != "main" {
+        return Err("无效插件调用".into());
+    }
+    if let Some(key) = handle {
+        source_plugins::stream::close(&key);
+        return Ok(String::new());
+    }
+    source_plugins::stream::open(&url.ok_or("缺少地址")?).await
+}
+
+#[tauri::command]
+async fn lx_blob(
+    window: tauri::WebviewWindow,
+    url: String,
+    key: String,
+    remaining: u64,
+) -> std::result::Result<tauri::ipc::Response, String> {
+    if window.label() != "main" {
+        return Err("无效插件调用".into());
+    }
+    source_plugins::stream::blob(url, key, remaining).await.map(tauri::ipc::Response::new)
+}
+
+#[tauri::command]
 async fn source_plugin_download(
     window: tauri::WebviewWindow,
     url: String,
@@ -1124,6 +1153,8 @@ fn main() {
             host_capabilities,
             source_plugin_run,
             source_plugin_download,
+            lx_stream,
+            lx_blob,
             log_supplement_failure,
             feedback::feedback_submit,
             local_library::local_library_folders_get,

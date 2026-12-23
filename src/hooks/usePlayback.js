@@ -251,6 +251,19 @@ export function usePlayback({
     });
   };
 
+  const lxRef = useRef(null);
+  const stopLx = () => {
+    const lx = lxRef.current;
+    if (!lx) return;
+    if (lx.streaming || !lx.committed) streamBrokenRef.current = true;
+    if (!lx.committed) audio.current?.pause();
+    lx.cancel();
+    lxRef.current = null;
+  };
+  const nextPlayback = () => {
+    stopLx();
+    return playback.current.next();
+  };
   const pluginAudio = useRef(null);
   useEffect(() => () => {
     if (pluginAudio.current) URL.revokeObjectURL(pluginAudio.current);
@@ -266,7 +279,7 @@ export function usePlayback({
   };
 
   const [session] = useState(playbackSession);
-  const resolveTrackStream = async (providerClient, id, targetSong, valid, background = false, refresh = false) => {
+  const resolveTrackStream = async (providerClient, id, targetSong, valid, background = false, refresh = false, stream = false) => {
     const deps = playbackDepsRef.current;
     const qualityLevel = deps.qualityRef?.current;
     const qqQualityLevel = deps.qqQualityRef?.current;
@@ -293,7 +306,7 @@ export function usePlayback({
       targetSong.id, targetSong.mediaMid, level]);
     const url = online
       ? await session.get(cacheKey,
-        () => resolveOnline(id, targetSong, level, resolve, { valid, background }), valid, { refresh, provider: id, background })
+        () => resolveOnline(id, targetSong, level, resolve, { valid, background, stream }), valid, { refresh, provider: id, background })
       : await resolve();
     let streamUrl = '';
     let info = null;
@@ -322,7 +335,7 @@ export function usePlayback({
           }
         : null;
     return {
-      streamUrl, trialBanner, nextTrackQuality, cacheKey,
+      streamUrl, trialBanner, nextTrackQuality, cacheKey, lx: url?.lx, start: url?.start,
       permit: id === 'netease' && !trialBanner ? info?.listeningPermit : null,
     };
   };
@@ -888,10 +901,11 @@ export function usePlayback({
   };
 
   const pauseForSleep = () => {
+    stopLx();
     playWantedRef.current = false;
     if (pendingPlay.current) pendingPlay.current.autoplay = false;
     if (recoveringRef.current) {
-      playback.current.next();
+      nextPlayback();
       cancelRecovery();
     }
     if (!audio.current.paused) audio.current.pause();
@@ -903,7 +917,7 @@ export function usePlayback({
     const mixed = mixedQueueRef.current;
     const switching = pendingPlay.current?.interludeProviders;
     if (switching?.includes(id)) {
-      playback.current.next();
+      nextPlayback();
       pendingPlay.current = null;
       rollbackRef.current = null;
       clearPlayTimeout();
@@ -961,15 +975,15 @@ export function usePlayback({
       pluginAudio.current = null;
     }
     if (pendingPlay.current?.provider === id) {
-      playback.current.next();
+      nextPlayback();
       pendingPlay.current = null;
     }
     if (recoveringRef.current && songRef.current?.provider === id) {
-      playback.current.next();
+      nextPlayback();
       cancelRecovery();
     }
     if (songRef.current?.provider === id) {
-      playback.current.next();
+      nextPlayback();
       playWantedRef.current = false;
       resetPlaybackWatch('', 0);
       audio.current.pause();
@@ -1097,7 +1111,7 @@ export function usePlayback({
       state.waitingFor = null;
     }
     deps.setFmStageProvider?.(provider => snapshot.type === 'fm' && provider === id ? provider : null);
-    const token = playback.current.next();
+    const token = nextPlayback();
     const generation = identity.current[id].current();
     const request = { provider: id, generation, autoplay };
     if (inserting || returning) request.interludeProviders = [current?.provider || id, id];
@@ -1134,11 +1148,11 @@ export function usePlayback({
           if (!valid()) return;
         }
       }
-      const { streamUrl, trialBanner: resolvedBanner, nextTrackQuality, permit, cacheKey } = await resolveTrackStream(
+      const { streamUrl, lx, start, trialBanner: resolvedBanner, nextTrackQuality, permit, cacheKey } = await resolveTrackStream(
         p,
         id,
         targetSong,
-        valid, false, refresh
+        valid, false, refresh, request.autoplay
       );
       if (!valid()) return;
       if (request.interludeProviders?.some(key => workRef.current[key].accountBusy)) {
@@ -1318,7 +1332,14 @@ export function usePlayback({
           { once: true }
         );
       }
-      attachStream(audio.current, streamUrl);
+      if (lx) {
+        lxRef.current = lx;
+        if (!request.autoplay) {
+          stopLx();
+          audio.current.removeAttribute('src');
+          audio.current.load();
+        }
+      } else attachStream(audio.current, streamUrl);
       // For a paused return the first save can precede loadedmetadata. Seed the
       // media element's default start position as well as the guarded seek above.
       if (Number.isFinite(startAt) && resume > 0 && audio.current.readyState === 0) {
@@ -1328,7 +1349,12 @@ export function usePlayback({
       if (playbackRate !== 1) audio.current.playbackRate = playbackRate;
       if (request.autoplay) {
         deps.triggerSmoothFade?.(settings.current.volume);
-        await playAudioWithTimeout(audio.current, valid);
+        if (lx) await start(audio.current, (element, source) => {
+          attachStream(element, source);
+          if (resume > 0) element.currentTime = resume;
+          element.playbackRate = playbackRate;
+        });
+        else await playAudioWithTimeout(audio.current, valid);
       } else {
         audio.current.pause();
         setPlaying(false);
@@ -1379,6 +1405,7 @@ export function usePlayback({
           }
           return intentionallyPaused || undefined;
         }
+        stopLx();
         if (resolvedKey) session.forget(resolvedKey);
         // Resource denial arrives before staging a new audio source. An inherited rollback still owns the audio.
         const skip = advance && resolving && isUnavailableResource(e);
@@ -1455,8 +1482,10 @@ export function usePlayback({
               update(provider, { queue: prior.queuesBefore[provider] });
             }
           }
-          if (isMixed) deps.setCustomPlaylistNotice?.('新歌曲播放失败，已尝试恢复上一首');
-          else update(id, { message: '新歌曲播放失败，已尝试恢复上一首' });
+          const message = '新歌曲播放失败，已尝试恢复上一首' +
+            (e?.name === 'SupplementError' ? '。' + errorText(e) : '');
+          if (isMixed) deps.setCustomPlaylistNotice?.(message);
+          else update(id, { message });
           replaceLyrics(prior.lyrics);
           setLyricStatus(prior.lyricStatus);
           setRestoredProgress(prior.restoredProgress);
@@ -1469,7 +1498,16 @@ export function usePlayback({
             reportable: false,
           });
           const target = audio.current;
-          if (prior.source) {
+          if (/^http:\/\/127\.0\.0\.1:\d+\/[a-f0-9]{32}$/.test(prior.source)) {
+            // A previous LX handle has already been revoked by the switch.
+            target.removeAttribute('src');
+            target.load();
+            queueMicrotask(() => {
+              if (valid() && songRef.current === prior.song) {
+                void recoverCurrentStream({ position: prior.position, autoplay: prior.wasPlaying, manual: true });
+              }
+            });
+          } else if (prior.source) {
             target.addEventListener(
               'loadedmetadata',
               () => {
@@ -1548,7 +1586,7 @@ export function usePlayback({
       clearPendingSeek();
     }
 
-    const token = playback.current.next();
+    const token = nextPlayback();
     const generation = identity.current[id].current();
     const valid = () =>
       playback.current.isCurrent(token) &&
@@ -1586,7 +1624,7 @@ export function usePlayback({
       }
       const p = await getProvider(id);
       if (!valid()) return true;
-      const resolved = await withPlaybackTimeout(resolveTrackStream(p, id, current, valid, false, true), valid);
+      const resolved = await withPlaybackTimeout(resolveTrackStream(p, id, current, valid, false, true, autoplay), valid);
       if (!valid()) return true;
       trialBanner = resolved.trialBanner;
       if (trialBanner) listening.current.disqualify();
@@ -1607,14 +1645,23 @@ export function usePlayback({
         },
         { once: true }
       );
-      attachStream(a, resolved.streamUrl);
-      a.load();
+      if (resolved.lx) lxRef.current = resolved.lx;
+      else {
+        attachStream(a, resolved.streamUrl);
+        a.load();
+      }
       if (playbackRate !== 1) a.playbackRate = playbackRate;
       syncLyric(resumePos);
 
       if (autoplay) {
         deps.triggerSmoothFade?.(settings.current.volume);
-        await playAudioWithTimeout(a, valid);
+        if (resolved.lx) await resolved.start(a, (element, source) => {
+          attachStream(element, source);
+          element.load();
+          if (resumePos > 0) element.currentTime = resumePos;
+          element.playbackRate = playbackRate;
+        });
+        else await playAudioWithTimeout(a, valid);
         if (!valid()) return true;
         if (resumePos > 0 && !seekApplied && a.readyState >= 1) {
           try {
@@ -1639,10 +1686,11 @@ export function usePlayback({
     } catch (e) {
       if (valid()) {
         deps.stopSmoothFade?.();
+        stopLx();
         streamBrokenRef.current = true;
         progressWatchRef.current.targetTime = resumePos;
         if (!a.paused) a.pause();
-        if (!manual && autoplay && id !== 'local' && playWantedRef.current &&
+        if (e?.name !== 'SupplementError' && !manual && autoplay && id !== 'local' && playWantedRef.current &&
             attempt < timings.maxAttempts &&
             canRecordAutoRecovery(tracker, trackKey, Date.now(), { ...timings, minGapMs: 0 })) {
           recoveringRef.current = false;
@@ -1652,7 +1700,7 @@ export function usePlayback({
         setPlaying(false);
         setStreamMessage(
           id,
-          mixedQueueRef.current
+          e?.name === 'SupplementError' ? errorText(e) : mixedQueueRef.current
             ? '音频加载失败，请点击播放重试或切下一首'
             : reason === 'stalled'
               ? '音频流长时间无响应，请点击播放重试或切下一首'
@@ -1817,7 +1865,7 @@ export function usePlayback({
   };
 
   const handleAudioError = a => {
-    if (pendingPlay.current) return false;
+    if (pendingPlay.current) return Boolean(lxRef.current);
     const current = songRef.current;
     if (!current || !a?.getAttribute?.('src')) return false;
     streamBrokenRef.current = true;
@@ -1914,6 +1962,7 @@ export function usePlayback({
     };
     const first = startIndex == null ? choose(queue, queue.index) : { index: startIndex };
     const finish = () => {
+      stopLx();
       audio.current.pause();
       setPlaying(false);
       if (stopRef.current) changeStop(null);
@@ -2013,15 +2062,16 @@ export function usePlayback({
     if (!current) return;
     const deps = playbackDepsRef.current;
     const a = audio.current;
-    const shouldPause = !a.paused || recoveringRef.current;
+    const shouldPause = !a.paused || recoveringRef.current || (lxRef.current && !lxRef.current.committed);
     // Apply explicit transport commands to the incoming track, not just the outgoing audio.
     if (pendingPlay.current) pendingPlay.current.autoplay = !shouldPause;
     if (shouldPause) {
+      stopLx();
       playWantedRef.current = false;
       clearPendingSeek();
       clearPlayTimeout();
       if (recoveringRef.current) {
-        playback.current.next();
+        nextPlayback();
         cancelRecovery();
         setBuffering(false);
         setPlaying(false);
@@ -2117,6 +2167,7 @@ export function usePlayback({
       next = { ...q, tracks, index };
     }
     if (removesCurrent) {
+      stopLx();
       playWantedRef.current = false;
       resetPlaybackWatch('', 0);
       listening.current.settle();
@@ -2181,6 +2232,7 @@ export function usePlayback({
       next = { ...mq, tracks, index };
     }
     if (removesCurrent) {
+      stopLx();
       playWantedRef.current = false;
       resetPlaybackWatch('', 0);
       playbackDepsRef.current.stopSmoothFade?.();
@@ -2253,7 +2305,7 @@ export function usePlayback({
     return () => {
       window.removeEventListener('pagehide', flush);
       cancelPlaylistFill();
-      playback.current.next();
+      nextPlayback();
       cancelRecovery();
       clearPendingSeek();
       clearPlayTimeout();
@@ -2358,7 +2410,7 @@ export function usePlayback({
         if (audio.current?.paused) togglePlayback();
       },
       pause: () => {
-        if (audio.current && !audio.current.paused) togglePlayback();
+        if (audio.current && (!audio.current.paused || (lxRef.current && !lxRef.current.committed))) togglePlayback();
       },
       previoustrack: () => skipTrack(-1),
       nexttrack: () => skipTrack(1),

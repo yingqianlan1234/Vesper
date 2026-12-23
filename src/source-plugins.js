@@ -1,3 +1,4 @@
+import { streamSession } from './lx-stream.js';
 import { invoke } from '@tauri-apps/api/core';
 
 export const registryUrl = 'https://raw.githubusercontent.com/yingqianlan1234/Vesper/main/plugins/index.json';
@@ -99,8 +100,8 @@ function rows(data, tracks = false) {
   });
 }
 
-async function media(url) {
-  const bytes = await download(url, true);
+async function media(url, job) {
+  const bytes = job ? await invoke('lx_blob', { url, ...job }) : await download(url, true);
   const prefix = String.fromCharCode(...new Uint8Array(bytes).subarray(0, 12));
   const type = prefix.slice(4, 8) === 'ftyp' ? 'audio/mp4'
     : prefix.startsWith('fLaC') ? 'audio/flac'
@@ -141,6 +142,7 @@ function failureCategory(cause) {
   if (type) return type[1];
   if (/超时|timed? ?out/i.test(message)) return '超时';
   if (/^(?:Error: )?(DNS|DoH)/.test(message)) return '域名解析失败';
+  if (/音频解码失败|格式不支持/.test(message)) return message;
   if (/重定向/.test(message)) return '重定向失败';
   if (/超过大小限制/.test(message)) return '响应过大';
   if (/拒绝非公网地址/.test(message)) return '地址受限';
@@ -150,60 +152,95 @@ function failureCategory(cause) {
 }
 
 export async function supplement(id, song, level, original, items = installed(), run = execute, audio = media,
-  { background = false, active = () => true } = {}) {
+  { background = false, active = () => true, stream = false, valid = active } = {}) {
   const source = {netease:'wy',qqmusic:'tx'}[id];
   const candidates = items.filter(p => source && p.enabled && p.sources?.[source]);
   if (!candidates.length) throw original;
 
+  const session = stream && !background ? streamSession(valid) : null;
+  let announce, mount;
+  const ready = new Promise(resolve => { announce = resolve; });
+  let tail = new Promise(resolve => { mount = resolve; });
+  let selected = false;
   let closed = false;
   let timer;
   const deadline = new Promise((_, reject) => {
     timer = setTimeout(() => reject(Error('补链超时')), 60_000);
+    session?.signal.addEventListener('abort', () => reject(Object.assign(Error('播放已取消'), { name: 'AbortError' })), { once: true });
   });
   const attempt = async p => {
+    let runTimer;
     let stage = 'run';
     let quality = 'unknown';
     try {
       const input = lxPayload(source, song, level, p.sources[source].qualitys);
       if (qualities.includes(input.info.type)) quality = input.info.type;
-      const url = await Promise.race([run(p, 'musicUrl', input), deadline]);
+      const link = run(p, 'musicUrl', input);
+      const url = await Promise.race(session ? [link, deadline, new Promise((_, reject) => {
+        runTimer = setTimeout(() => reject(Error('取链超时')), 30000);
+      })] : [link, deadline]);
+      clearTimeout(runTimer);
       // Tauri invoke 无取消接口，竞速结束后不再启动下载。
-      if (closed || !active()) return;
+      if (closed || (!selected && !active())) return;
+      if (selected && !valid()) throw Object.assign(Error('播放已取消'), { name: 'AbortError' });
       stage = 'audio';
-      return await Promise.race([audio(url), deadline]);
+      if (!session) return await Promise.race([audio(url), deadline]);
+      // Each link joins the tail immediately, including links arriving before mount.
+      const next = tail.then(async () => {
+        if (closed || session.committed) return;
+        await session.attempt(url, audio);
+      });
+      tail = next.catch(() => {});
+      if (!selected) {
+        selected = true;
+        announce({ data: [{ url: session }], lx: session, start(element, attach) {
+          session.mount(element, attach);
+          mount();
+          return completion;
+        } });
+      }
+      return await Promise.race([next, deadline]);
     } catch (cause) {
+      if (session && cause?.name === 'AbortError') throw { cause };
       const name = p.metadata?.name;
       const plugin = typeof name === 'string' && /^[\p{L}\p{N} _().·【】+-]{1,64}$/u.test(name) ? name : '未知插件';
       const failure = { plugin, stage, category: failureCategory(cause), quality };
       if (!background) void invoke('log_supplement_failure', failure).catch(() => {});
       throw { failure, cause };
-    }
+    } finally { clearTimeout(runTimer); }
   };
 
-  try {
-    // 后台一次只占用一个插件运行槽，前台仍并行竞速。
-    if (background) {
-      for (const plugin of candidates) {
-        if (!active()) break;
-        try { return await attempt(plugin); }
-        catch (error) { if (error.failure.category === '超时' && error.cause?.message === '补链超时') break; }
+  async function finish() {
+    try {
+      // 后台一次只占用一个插件运行槽，前台仍并行竞速。
+      if (background) {
+        for (const plugin of candidates) {
+          if (!active()) break;
+          try { return await attempt(plugin); }
+          catch (error) { if (error.failure.category === '超时' && error.cause?.message === '补链超时') break; }
+        }
+        throw Error('预取失败');
       }
-      throw Error('预取失败');
+      return await Promise.any(candidates.map(attempt));
+    } catch (aggregate) {
+      if (background) throw aggregate;
+      const stopped = aggregate.errors.find(item => item.cause?.name === 'AbortError');
+      if (stopped) throw stopped.cause;
+      // Promise.any 按输入顺序收集失败，保持汇总和 cause 的顺序。
+      const failures = aggregate.errors.map(item => item.failure);
+      const lastCause = aggregate.errors.at(-1).cause;
+      const summary = failures.map(({plugin, stage, category}) =>
+        `${plugin} ${stage === 'run' ? '取链' : '下载'}失败（${category}）`).join('；');
+      const error = new Error(summary, { cause: lastCause });
+      error.name = 'SupplementError';
+      error.failures = failures;
+      throw error;
+    } finally {
+      closed = true;
+      clearTimeout(timer);
+      if (session && !session.committed) session.cancel();
     }
-    return await Promise.any(candidates.map(attempt));
-  } catch (aggregate) {
-    if (background) throw aggregate;
-    // Promise.any 按输入顺序收集失败，保持汇总和 cause 的顺序。
-    const failures = aggregate.errors.map(item => item.failure);
-    const lastCause = aggregate.errors.at(-1).cause;
-    const summary = failures.map(({plugin, stage, category}) =>
-      `${plugin} ${stage === 'run' ? '取链' : '下载'}失败（${category}）`).join('；');
-    const error = new Error(summary, { cause: lastCause });
-    error.name = 'SupplementError';
-    error.failures = failures;
-    throw error;
-  } finally {
-    closed = true;
-    clearTimeout(timer);
   }
+  const completion = finish();
+  return session ? Promise.race([ready, completion]) : completion;
 }

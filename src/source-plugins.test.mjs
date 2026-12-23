@@ -273,3 +273,128 @@ test('预取的同步许可仅交付一次，试听和作废请求不入缓存',
   await session.get('song',async () => ({data:[{url:'trial',freeTrialInfo:{end:30}}]}),() => true);
   assert.equal((await get(false)).data[0].listeningPermit,4);
 });
+
+const flushStream = () => new Promise(resolve => setImmediate(resolve));
+function streamFixture(t, play, open) {
+  const previous = globalThis.window;
+  t.after(() => { globalThis.window = previous; });
+  const calls = [], sources = [];
+  const handle = 'http://127.0.0.1:3210/' + 'a'.repeat(32);
+  globalThis.window = {__TAURI_INTERNALS__:{invoke:async (cmd, args) => {
+    calls.push([cmd, args]);
+    if (args.url) return open ? open() : handle;
+  }}};
+  const element = new EventTarget();
+  element.play = () => play(element, sources.length);
+  return {calls,sources,handle,start: result => result.start(element, (_, src) => sources.push(src))};
+}
+const streamBlob = async () => resource(new Blob(['audio']));
+const foreground = (run, audio = streamBlob, items = racers.slice(0,1)) =>
+  supplement('qqmusic',{},null,null,items,run,audio,{stream:true});
+
+test('流式以 playing 提交，play 返回不提前提交，取消释放一次', async t => {
+  let target;
+  const f = streamFixture(t, el => { target = el; });
+  const result = await foreground(async () => 'https://example.org/a');
+  assert.equal(f.calls.length,0);
+  const done = f.start(result);
+  await flushStream();
+  assert.equal(result.lx.committed,false);
+  target.dispatchEvent(new Event('playing'));
+  await done;
+  assert.equal(result.lx.committed,true);
+  assert.deepEqual(f.sources,[f.handle]);
+  result.lx.cancel();
+  result.lx.cancel();
+  assert.deepEqual(f.calls.at(-1),['lx_stream',{handle:f.handle}]);
+  assert.equal(f.calls.length,2);
+});
+
+for (const failure of ['error','NotSupportedError','拒绝','4 秒']) {
+  test('流式转同源 Blob · '+failure, async t => {
+    t.mock.timers.enable({apis:['setTimeout']});
+    const f = streamFixture(t,(el,n) => {
+      if (n===2) return el.dispatchEvent(new Event('playing'));
+      if (failure==='error') el.dispatchEvent(new Event('error'));
+      else if (failure!=='4 秒') return Promise.reject(Object.assign(Error(),{name:failure}));
+    });
+    const result = await foreground(async () => 'a',url => {
+      assert.equal(url,'a');
+      return streamBlob();
+    });
+    const done = f.start(result);
+    await flushStream();
+    if (failure==='4 秒') {
+      t.mock.timers.tick(3999);
+      await flushStream();
+      assert.equal(f.sources.length,1);
+      t.mock.timers.tick(1);
+    }
+    await done;
+    assert.equal(f.sources[0],f.handle);
+    assert.ok(f.sources[1] instanceof Blob);
+    assert.deepEqual(f.calls[1],['lx_stream',{handle:f.handle}]);
+  });
+}
+
+test('挂载前和下载期间到达的候选按取链顺序保留，解码或下载失败继续', async t => {
+  const links = racers.map(() => Promise.withResolvers());
+  const f = streamFixture(t,(el,n) => el.dispatchEvent(new Event(n===4?'playing':'error')));
+  const waiting = foreground(p => links[racers.indexOf(p)].promise, async url => {
+    if (url==='b') { links[0].resolve('a'); return streamBlob(); }
+    throw Error('HTTP 503');
+  },racers);
+  links[1].resolve('b');
+  const result = await waiting;
+  links[2].resolve('c');
+  await flushStream();
+  await f.start(result);
+  assert.deepEqual(f.calls.flatMap(([,args]) => args.url || []),['b','c','a']);
+  assert.equal(f.calls.filter(([cmd]) => cmd==='log_supplement_failure').length,2);
+  result.lx.cancel();
+});
+
+test('暂停时中止在途开通，迟到句柄释放，不挂载也不下载', async t => {
+  const opening = Promise.withResolvers();
+  const f = streamFixture(t,() => assert.fail(),() => opening.promise);
+  const result = await foreground(async () => 'a',() => assert.fail());
+  const done = f.start(result);
+  await flushStream();
+  result.lx.cancel();
+  await assert.rejects(done,{name:'AbortError'});
+  opening.resolve(f.handle);
+  await flushStream();
+  assert.deepEqual(f.sources,[]);
+  assert.deepEqual(f.calls.at(-1),['lx_stream',{handle:f.handle}]);
+});
+
+test('补链开始后 60 秒到期，不因晚挂载、换源重置，终止宿主 Blob', async t => {
+  t.mock.timers.enable({apis:['setTimeout']});
+  const f = streamFixture(t,(el,n) => { if (n===1) el.dispatchEvent(new Event('error')); });
+  let key;
+  const result = await foreground(async () => 'a',(_,job) => {
+    key = job.key;
+    return new Promise(() => {});
+  },racers.slice(0,2));
+  t.mock.timers.tick(50000);
+  const done = f.start(result);
+  await flushStream();
+  t.mock.timers.tick(10000);
+  await assert.rejects(done,{name:'SupplementError',message:/甲 下载失败（超时）.*乙 下载失败（超时）/});
+  assert.match(key,/^blob:/);
+  assert.ok(f.calls.some(([,args]) => args.handle===key));
+  assert.equal(f.sources.length,1);
+});
+
+test('已开通但尚未 playing 时取消，迟到事件不提交也不启动 Blob', async t => {
+  let element;
+  const f = streamFixture(t,el => { element = el; return new Promise(() => {}); });
+  const result = await foreground(async () => 'a',() => assert.fail());
+  const done = f.start(result);
+  await flushStream();
+  result.lx.cancel();
+  await assert.rejects(done,{name:'AbortError'});
+  element.dispatchEvent(new Event('playing'));
+  assert.equal(result.lx.committed,false);
+  assert.deepEqual(f.calls.at(-1),['lx_stream',{handle:f.handle}]);
+});

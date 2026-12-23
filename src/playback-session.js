@@ -12,7 +12,7 @@ export async function resolveOnline(id, song, level, resolve, options = {}, lx =
     return result;
   };
   const fallback = original => lx(id, song, level, original, undefined, undefined, undefined,
-    { background: options.background, active });
+    { background: options.background, active, valid, stream: options.stream });
   const paid = id === 'qqmusic' ? song.vip === true : [1, 4].includes(song.fee ?? song.privilege?.fee);
   try {
     if (paid) {
@@ -63,7 +63,7 @@ export function playbackSession() {
         for (const [k, entry] of cache) if (entry.qqHandle) cache.delete(k);
       }
       const value = await load();
-      if (valid()) {
+      if (valid() && !value.lx) {
         const item = value.data[0];
         const bytes = item.url instanceof Blob ? item.url.size : 0;
         const ttl = Math.min(300000, Number(item.expi ?? 300) * 1000);

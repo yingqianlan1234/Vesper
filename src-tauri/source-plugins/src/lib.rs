@@ -1,3 +1,4 @@
+pub mod stream;
 mod net;
 mod utils;
 use rquickjs::{CatchResultExt, Context, Function, Runtime};

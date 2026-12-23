@@ -143,7 +143,11 @@ async fn doh(host: &str, port: u16) -> Result<Vec<SocketAddr>> {
     )
 }
 
-async fn download(mut u: Url, options: &Value, limit: usize) -> Result<(Value, Vec<u8>)> {
+pub(super) async fn request(
+    mut u: Url,
+    options: &Value,
+    range: Option<&str>,
+) -> Result<reqwest::Response> {
     let mut method = options["method"].as_str().unwrap_or("GET").to_uppercase();
     if !matches!(method.as_str(), "GET" | "POST" | "HEAD") {
         return Err("请求方法不支持".into());
@@ -198,7 +202,10 @@ async fn download(mut u: Url, options: &Value, limit: usize) -> Result<(Value, V
                 }
             }
         }
-        let mut res = req
+        if let Some(value) = range {
+            req = req.header("Range", value);
+        }
+        let res = req
             .send()
             .await
             .map_err(|e| format!("HTTP: {:?}", e.without_url()))?;
@@ -216,21 +223,27 @@ async fn download(mut u: Url, options: &Value, limit: usize) -> Result<(Value, V
             method = "GET".into();
             continue;
         }
-        let headers: serde_json::Map<_, _> = res
-            .headers()
-            .iter()
-            .filter_map(|(k, v)| Some((k.to_string(), json!(v.to_str().ok()?))))
-            .collect();
-        let mut data = Vec::new();
-        while let Some(chunk) = res.chunk().await.map_err(|e| e.without_url().to_string())? {
-            append(&mut data, &chunk, limit)?;
-        }
-        return Ok((
-            json!({"statusCode":status.as_u16(),"statusMessage":status.canonical_reason(),"headers":headers}),
-            data,
-        ));
+        return Ok(res);
     }
     Err("重定向次数超限".into())
+}
+
+async fn download(u: Url, options: &Value, limit: usize) -> Result<(Value, Vec<u8>)> {
+    let mut res = request(u, options, None).await?;
+    let status = res.status();
+    let headers: serde_json::Map<_, _> = res
+        .headers()
+        .iter()
+        .filter_map(|(k, v)| Some((k.to_string(), json!(v.to_str().ok()?))))
+        .collect();
+    let mut data = Vec::new();
+    while let Some(chunk) = res.chunk().await.map_err(|e| e.without_url().to_string())? {
+        append(&mut data, &chunk, limit)?;
+    }
+    Ok((
+        json!({"statusCode":status.as_u16(),"statusMessage":status.canonical_reason(),"headers":headers}),
+        data,
+    ))
 }
 pub async fn get(
     url: &str,

@@ -4,7 +4,7 @@
 
 ## 单文件与安装
 
-插件是一份不超过 1 MiB 的 UTF-8 JS。开头的文档注释是 manifest，每行一个字段。
+插件是一份不超过 1 MiB 的 UTF-8 JS。原生源和 LX 开头的文档注释是 manifest，每行一个字段。
 
 ```js
 /**
@@ -20,7 +20,7 @@
 
 - name、description、version、author、homepage 为非空文本，单项最多 512 个 UTF-16 码元。解析失败拒绝安装。主页只作为元数据。
 - 全功能源必须声明 type 为 source 和稳定的 id，匹配 `^[a-z0-9][a-z0-9.-]{0,63}$`，保留前缀 `lx-`。内部平台 ID 为 `plugin:<id>`。
-- 省略 type 时按 LX 导入。LX 的 id 为 `lx-` 加脚本原始 SHA-256 小写十六进制的前 16 位，文件改变会产生新 ID。
+- 省略 type 的既有 LX 头按 LX 导入。LX 的 id 为 `lx-` 加脚本原始 SHA-256 小写十六进制的前 16 位，文件改变会产生新 ID。
 - 本地和市场共用读取、大小限制、SHA-256、头部解析、弹窗确认、沙箱握手和保存流程。市场强制比对清单摘要和身份。本地文件没有独立的可信预期值，弹窗展示计算结果供人工核对。确认前不执行代码，同 ID 仅在确认且握手成功后替换。
 - 主窗口用 localStorage 的 `vesper.sourcePlugins.v1` 保存已确认的脚本、摘要、元数据、握手结果及开关。启用时重新握手，每次调用前校验脚本摘要。停用和删除撤下平台、作废请求结果并停止该全功能源播放。已启动的沙箱任务可能运行至结束或超时。LX 已补给的音频可继续播放。脚本无法访问宿主存储。
 
@@ -41,6 +41,39 @@ ID 是非空字符串或安全整数。Playlist 为 `{id, name}`。Track 为 `{i
 
 [样例脚本](../plugins/examples/itunes.js) 通过 iTunes Search 查询可试听歌曲，用固定关键词生成两个歌单，按 trackId 调用 Lookup 取得 previewUrl，使用歌曲名与歌手名向 LRCLIB 请求 syncedLyrics。试听长度按 30 秒估计，完整歌词与试听片段时间轴可能不一致。样例不在发行包内。
 
+## MusicFree 兼容层（一期）
+
+单文件 CommonJS。已有 source 和 LX 头优先，无 type、name 标签且含 `module.exports =` 的脚本进入候选流程。本地以摘要前 16 位生成 `mf-<hex>`，确认前只显示候选名和原件摘要，市场另校验清单 SHA-256、类型、摘要派生 ID。确认后在 QuickJS 中校验非空字符串 platform、version、author 及 search、getMediaSource 函数，市场还核对导出名称及版本，成功才保存。description 可选，appVersion、srcUrl、env、userVariables 不作为权限、升级或配置入口。变更字节会产生新 ID。
+
+| MusicFree 接口 | 宿主映射及降级 |
+| --- | --- |
+| search(keyword,1,'music') | search，取 data 或数组，title、artist、album、duration 秒转歌曲名、单个歌手、专辑、毫秒 |
+| search 的 album、artist、sheet、其他类型 | 不支持。统一搜索只显示曲目，不发非曲目搜索请求 |
+| getMediaSource(musicItem,'standard') | playback-url，取 url，由 Rust 校验并下载。缺链接走播放器失败分支，不传自定义播放头、音质列表 |
+| getLyric(musicItem) | lyrics，取 rawLrc 或字符串，无方法或无歌词返回空串。翻译、逐字、远程歌词地址不转换 |
+| getTopLists() | playlist({})，展开分组 data 或平铺榜单。缺榜单或详情接口返回空列表 |
+| getTopListDetail(item,1) | playlist({id})，榜单 ID 为 JSON 字符串 `["top",item]`，取 musicList、data 或数组 |
+| getAlbumInfo(item,1) | 部分映射，详情 ID 为 `["album",item]` |
+| getMusicSheetInfo(item,1) | 部分映射，详情 ID 为 `["sheet",item]` |
+| importMusicSheet(link) | 部分映射，详情 ID 为 `["import",link]`，只读曲目 |
+| getArtistInfo 及其他接口 | 不支持，未知详情类型返回空列表 |
+
+MusicFree 沙箱的 env.getUserVariables() 返回空对象，不读取宿主环境。仅酷我音乐 2025.09.16 使用 high，数字时长按毫秒，分秒字符串转毫秒。此分支仅经合成测试，该原件第 138 行存在语法错误。
+
+侧栏只生成榜单入口。专辑、歌单、导入需调用方提供上述 JSON 字符串，当前 UI 没有生成入口。缺少可选详情方法返回空数组，插件异常、超时和网络错误走已有失败处理。每次调用独立 VM，曲目 ID 为带 platform 的原始曲目 JSON，包含额外字段，可能随队列持久化，插件不应在其中放凭据。单 ID 上限 16384 个 UTF-16 码元，超长曲目或榜单跳过。取第一页至多 1000 项，仍受 1 MiB 总返回限制。
+
+### 沙箱依赖与差异
+
+仅 MusicFree 工厂收到 module、exports、require。五个模块均支持 default 访问，未知模块报错。
+
+- axios 支持函数调用、request、get、post、baseURL、扁平 params 与数组、headers、字符串或 JSON body、responseType text/json、validateStatus、响应 data/status/statusText/headers/config。默认尝试 JSON，失败保留文本。仅使用 vesper.request，头按 Rust 白名单过滤。无二进制响应、流、Cookie、实例、拦截器、取消、自定义适配器、嵌套参数或自定义超时。未消费的配置不会改变宿主行为。
+- dayjs 仅支持 dayjs.unix(秒).format('YYYY-MM-DD')，使用本地日期，无通用构造、加减或其他格式。
+- he.decode 支持带分号的 amp、lt、gt、quot、apos、nbsp 和十进制、十六进制数字实体。无完整 HTML5 实体表和 encode。
+- cheerio.load 解析常规静态片段，支持标签、通配符、#id、.class、属性存在与简单等值、后代、直接子级、逗号分组，find/children/parent/each/map/get/toArray/eq/first/last/length/数字下标、attr/text/html 读取。仅处理常见实体与数字实体。无完整 HTML5 纠错、脚本原文规则、完整 CSS、伪类、修改器或浏览器 DOM。
+- crypto-js 提供 MD5、SHA1、SHA256、enc.Hex/Utf8/Base64 的 parse/stringify、WordArray 的 words/sigBytes/toString、AES.encrypt/decrypt。原始 WordArray 密钥 128/192/256 位，mode.CBC（需 IV）及 ECB，pad.Pkcs7，密文对象 ciphertext 或 Base64。复用 Rust AES 与编码桥，ring 计算 SHA、HmacSHA1 与 HmacSHA256（消息、密钥，返回 WordArray）。无口令派生、其他模式和填充、流式更新及完整 WordArray API。UTF-8 非法序列采用宿主替换字符。
+
+仍经 main 窗口命令、QuickJS 限额和同一 Rust 出口，HTTP(S)、地址过滤、fake-ip 的 DoH 回退、逐跳校验、体积及频率限制不变。没有文件系统、通用模块加载、Tauri 或主窗口 DOM。启用后进入现有平台和全部搜索，不参与 LX 补链。
+
 ## LX 映射
 
 `globalThis.lx` 提供 version 为 2.0.0、env 为 desktop、currentScriptInfo（含 rawScript）、EVENT_NAMES、on、send、request 和 utils。
@@ -51,7 +84,7 @@ ID 是非空字符串或安全整数。Playlist 为 `{id, name}`。Track 为 `{i
 
 ## 市场
 
-[清单样例](../plugins/index.json) 是 JSON 数组。每项字段为唯一 id、name、version、type（source 或 lx）、url、sha256（下载文件原始字节的 64 位小写十六进制摘要）、description。版本作为字符串精确匹配。修改脚本或换行后需重算摘要。摘要只能校验清单所承诺的内容，清单来源仍需信任。
+[清单样例](../plugins/index.json) 是 JSON 数组。每项字段为唯一 id、name、version、type（source、musicfree 或 lx）、url、sha256（下载文件原始字节的 64 位小写十六进制摘要）、description。版本作为字符串精确匹配。修改脚本或换行后需重算摘要。摘要只能校验清单所承诺的内容，清单来源仍需信任。
 
 默认占位地址为 `https://raw.githubusercontent.com/yingqianlan1234/Vesper/main/plugins/index.json`。本期没有发布文件。待 muse 建仓后，将清单中的 url 指向实际 raw 文件，更新 src/source-plugins.js 的 registryUrl 或在市场页输入新地址。加载成功后地址保存为 `vesper.pluginRegistry`。
 

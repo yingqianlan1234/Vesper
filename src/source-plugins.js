@@ -15,6 +15,11 @@ export function manifest(script, hash) {
   for (const [, key, value] of header?.matchAll(/^\s*\*?\s*@(\w+)[ \t]+([^\r\n]+)/gm) || []) {
     if ([...fields, 'type', 'id'].includes(key)) tags[key] = value.trim();
   }
+  // 确认前只识别 CommonJS 候选，不执行脚本。已有源和 LX 头优先。
+  if (!tags.type && !tags.name && /\bmodule\s*\.\s*exports\s*=/.test(script)) {
+    return {type:'musicfree', id:'mf-' + hash.slice(0,16), name:'MusicFree ' + hash.slice(0,8),
+      version:'待验证', author:'', description:'确认后在沙箱内验证插件信息和接口', homepage:''};
+  }
   tags.type ||= 'lx';
   const lx = tags.type === 'lx';
   if (lx) tags.homepage ??= '';
@@ -43,7 +48,7 @@ export function normalizeSources(sources) {
 export function registry(data) {
   if (!Array.isArray(data) || new Set(data.map(p => p?.id)).size !== data.length ||
     data.some(p => !['name','description','version','id','url','sha256'].every(k => nonempty(p?.[k])) ||
-      !idPattern.test(p.id) || !['lx','source'].includes(p.type) || !/^[a-f0-9]{64}$/.test(p.sha256) ||
+      !idPattern.test(p.id) || !['lx','source','musicfree'].includes(p.type) || !/^[a-f0-9]{64}$/.test(p.sha256) ||
       !/^https?:\/\//i.test(p.url))) throw Error('市场清单格式错误');
   return data;
 }
@@ -59,6 +64,11 @@ export async function inspect(bytes, entry) {
   if (entry && entry.sha256 !== sha256) throw Error('SHA-256 不匹配');
   const script = decoder.decode(bytes);
   const metadata = manifest(script, sha256);
+  if (entry?.type === 'musicfree' && metadata.type === 'musicfree') {
+    if (entry.id !== metadata.id) throw Error('脚本与市场清单不符');
+    for (const key of fields) if (nonempty(entry[key])) metadata[key] = entry[key];
+    metadata.market = true;
+  }
   if (entry && ['id','type','name','version'].some(k => entry[k] !== metadata[k]))
     throw Error('脚本与市场清单不符');
   return { metadata, script, sha256 };
@@ -74,7 +84,7 @@ export function storePlugins(items) {
   localStorage.setItem(storageKey, JSON.stringify(items));
 }
 export const providerId = p => 'plugin:' + p.metadata.id;
-export const enabledSources = items => items.filter(p => p.enabled && p.metadata.type === 'source');
+export const enabledSources = items => items.filter(p => p.enabled && ['source','musicfree'].includes(p.metadata.type));
 export const pluginCaps = { search:true, getPlaylists:true, getPlaylistTracks:true, getLyrics:true, resolvePlayback:true };
 
 export async function execute(plugin, method, input = null) {
@@ -84,15 +94,24 @@ export async function execute(plugin, method, input = null) {
 }
 export async function activate(plugin, run = execute) {
   const result = await run(plugin, plugin.metadata.type);
+  if (plugin.metadata.type === 'musicfree') {
+    const metadata = {...plugin.metadata};
+    if (!['platform','version','author'].every(k => nonempty(result?.[k]))) throw Error('MusicFree 元信息无效');
+    if (metadata.market && (metadata.name !== result.platform || metadata.version !== result.version))
+      throw Error('脚本与市场清单不符');
+    Object.assign(metadata, {name:result.platform, version:result.version, author:result.author});
+    if (nonempty(result.description)) metadata.description = result.description;
+    return {...plugin, metadata, sources:null, enabled:true};
+  }
   const sources = plugin.metadata.type === 'lx' ? normalizeSources(result) : null;
   return { ...plugin, sources, enabled: true };
 }
 
-function rows(data, tracks = false) {
+function rows(data, tracks = false, musicfree = false) {
   if (!Array.isArray(data) || data.length > 1000) throw Error('列表格式错误');
   return data.map(item => {
     const {id, name, artists, album, duration} = item;
-    if (!(nonempty(id) || Number.isSafeInteger(id)) || !nonempty(name)) throw Error('列表项格式错误');
+    if (!((musicfree ? typeof id === 'string' && id.length && id.length <= 16384 : nonempty(id)) || Number.isSafeInteger(id)) || !nonempty(name)) throw Error('列表项格式错误');
     if (!tracks) return {id, name};
     if (!Array.isArray(artists) || !artists.every(nonempty) || !Number.isFinite(duration) || duration < 0)
       throw Error('歌曲信息无效');
@@ -110,11 +129,12 @@ async function media(url, job) {
 }
 
 export function sourceProvider(plugin, run = execute, audio = media) {
+  const mf = plugin.metadata.type === 'musicfree';
   return {
-    search: async query => ({ result: { songs: rows(await run(plugin, 'search', {query}), true) } }),
-    getPlaylists: async () => rows(await run(plugin, 'playlist', {})),
+    search: async query => ({ result: { songs: rows(await run(plugin, 'search', {query}), true, mf) } }),
+    getPlaylists: async () => rows(await run(plugin, 'playlist', {}), false, mf),
     getPlaylistTracks: async id => {
-      const songs = rows(await run(plugin, 'playlist', {id}), true);
+      const songs = rows(await run(plugin, 'playlist', {id}), true, mf);
       return {songs, total:songs.length, hasMore:false};
     },
     getLyrics: async id => {

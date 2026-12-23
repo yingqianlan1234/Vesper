@@ -80,7 +80,8 @@ pub async fn run(
         if script.len() > 1 << 20
             || !matches!(
                 method.as_str(),
-                "source" | "lx" | "musicUrl" | "search" | "playlist" | "lyrics" | "playback-url"
+                "musicfree" | "source" | "lx" | "musicUrl" | "search" | "playlist" | "lyrics"
+                    | "playback-url"
             )
         {
             return Err("脚本或方法无效".into());
@@ -109,6 +110,10 @@ pub async fn run(
                     serde_json::to_string(&result).unwrap_or_default()
                 })?;
                 let dispatch: Function = setup.call((native, metadata.to_string()))?;
+                let script = if metadata["type"] == "musicfree" {
+                    format!("({})(function(module,exports,require){{\n{}\n}}, {}, {})",
+                        include_str!("musicfree.js"), script, include_str!("mf-html.js"), include_str!("mf-crypto.js"))
+                } else { script };
                 ctx.eval::<(), _>(script).catch(&ctx).map_err(|e| {
                     rquickjs::Error::new_from_js_message("script", "JS", e.to_string())
                 })?;

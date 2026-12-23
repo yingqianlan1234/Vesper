@@ -29,9 +29,10 @@
   const bytes = data => Array.from(from(data))
   const bufToString = (buf, encoding) => call('string', bytes(buf), encoding)
   const binary = (op, ...args) => from(call(op, ...args))
+  const info = JSON.parse(metadata)
   let sources, handler, plugin
   globalThis.lx = {
-    version: '2.0.0', env: 'desktop', currentScriptInfo: JSON.parse(metadata),
+    version: '2.0.0', env: 'desktop', currentScriptInfo: info,
     EVENT_NAMES: { request: 'request', inited: 'inited', updateAlert: 'updateAlert' },
     on(event, fn) { if (event === 'request') handler = fn },
     async send(event, data) {
@@ -55,6 +56,7 @@
   }
   globalThis.vesper = {
     log, register(value) { plugin = value },
+    ...(info.type === 'musicfree' ? { codec: call } : {}),
     request(url, options) {
       return new Promise((resolve, reject) => request(url, options, (err, resp) => err ? reject(err) : resolve(resp)))
     }
@@ -67,6 +69,7 @@
       if (!callback) return
       requests.delete(id)
       if (error) return callback(Error(error))
+      if (info.type === 'musicfree') response.rawBody = response.body
       try { response.body = JSON.parse(response.body) } catch {}
       callback(null, response, response.body)
       return
@@ -92,6 +95,7 @@
       if (method === 'musicUrl') return handler(args)
       if (!['search','playlist','lyrics','playback-url'].every(k => typeof plugin?.[k] === 'function'))
         throw Error('缺少音源接口')
+      if (method === 'musicfree') return plugin.metadata
       return method === 'source' ? true : plugin[method](args)
     }
     const fail = e => { result = JSON.stringify({ error: String(e) + '\n' + (e?.stack || '') }) }

@@ -3,7 +3,7 @@ import { activate, download, fetchRegistry, inspect, registryUrl } from '../sour
 import { compareSemver } from '../updater.js';
 
 const registryKey = 'vesper.pluginRegistry';
-const kind = p => p.type === 'source' ? '全功能音源' : 'LX 解析';
+const kind = p => p.type === 'musicfree' ? 'MusicFree 音源' : p.type === 'source' ? '全功能音源' : 'LX 解析';
 
 function sourceLabel(url) {
   try { return new URL(url).host || '未知来源'; }

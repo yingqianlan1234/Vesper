@@ -85,5 +85,25 @@
     "description": "按平台实测优选的多线回退音源：每条播放链接交付前先验真（状态/类型/大小对时长），拒绝占位与试听片段",
     "sha256": "1898df1d8158da486392ee1954936a88e1d669521d437f0a4467e3f293255e62",
     "url": "https://raw.githubusercontent.com/yingqianlan1234/Vesper/main/plugins/lx/dialen.js"
+  },
+  {
+    "id": "mf-3e49093f80d553d9",
+    "name": "Bilibili",
+    "version": "0.3.0",
+    "type": "musicfree",
+    "homepage": "https://github.com/maotoumao/MusicFreePlugins",
+    "description": "MusicFree 样本插件，来自 maotoumao/MusicFreePlugins 仓库，采用 GPL-3.0 许可。",
+    "sha256": "3e49093f80d553d96439745891812c848388a32ae7dca346c1c3282748783be1",
+    "url": "https://raw.githubusercontent.com/yingqianlan1234/Vesper/main/plugins/musicfree/bilibili.js"
+  },
+  {
+    "id": "mf-1b1f49fc1e0aa593",
+    "name": "Audiomack",
+    "version": "1.0",
+    "type": "musicfree",
+    "homepage": "https://github.com/maotoumao/MusicFreePlugins",
+    "description": "MusicFree 样本插件，来自 maotoumao/MusicFreePlugins 仓库，采用 GPL-3.0 许可。",
+    "sha256": "1b1f49fc1e0aa5933c3b45ce999d975e4f7fc5f69df2a487dd87830555cf01d5",
+    "url": "https://raw.githubusercontent.com/yingqianlan1234/Vesper/main/plugins/musicfree/audiomack.js"
   }
 ]

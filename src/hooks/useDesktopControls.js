@@ -17,16 +17,22 @@ const DEFAULT_DESKTOP_LYRIC_STYLE = Object.freeze({
   width: 720,
 });
 
-const normalizeDesktopLyricState = (res, prev) => ({
-  enabled: Boolean(res?.enabled),
-  locked: Boolean(res?.locked),
-  position: res?.position ?? prev?.position ?? null,
-  style: {
+const normalizeDesktopLyricState = (res, prev) => {
+  const style = {
     ...DEFAULT_DESKTOP_LYRIC_STYLE,
     ...(prev?.style || {}),
     ...(res?.style && typeof res.style === 'object' ? res.style : {}),
-  },
-});
+  };
+  // 存量迁移兜底：旧版本 colors 与 theme 并行，带 colors 的状态主题迁到
+  // 自定义（原生侧恢复时已迁，这里防漏网），原颜色和其他样式原样保留。
+  if (style.colors && style.theme !== 'custom') style.theme = 'custom';
+  return {
+    enabled: Boolean(res?.enabled),
+    locked: Boolean(res?.locked),
+    position: res?.position ?? prev?.position ?? null,
+    style,
+  };
+};
 
 export const validHexColor = color =>
   typeof color === 'string' && /^#[0-9a-fA-F]{6}$/.test(color) ? color : '#F2A65A';

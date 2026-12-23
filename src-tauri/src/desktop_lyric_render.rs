@@ -32,7 +32,7 @@ struct Palette {
     outline: f32,
 }
 
-fn palette(content: &Content, theme: LyricTheme) -> Palette {
+fn palette(content: &Content, theme: LyricTheme, colors: Option<LyricColors>) -> Palette {
     let (active, paused, accent, secondary, shadow, outline) = match theme {
         LyricTheme::Night => (ICE, 0xa4b4c9, AMBER, 0x8fa2bc, 0x030711, 0.50),
         LyricTheme::Contrast => (0xffffff, 0xcbd5e1, 0xffb85c, 0xe2e8f0, 0x000000, 1.0),
@@ -41,6 +41,15 @@ fn palette(content: &Content, theme: LyricTheme) -> Palette {
             ICE,
             0xa4b4c9,
             content.accent_color.unwrap_or(AMBER),
+            0x8fa2bc,
+            0x030711,
+            0.50,
+        ),
+        // 自定义主题基底同深夜琥珀，accent 取用户主色，让翻译行与工具栏同色。
+        LyricTheme::Custom => (
+            ICE,
+            0xa4b4c9,
+            colors.map_or(AMBER, |c| c.primary()),
             0x8fa2bc,
             0x030711,
             0.50,
@@ -773,7 +782,7 @@ impl Canvas<'_> {
         height: f32,
         effects: &Effects,
     ) -> Result<()> {
-        let palette = palette(content, style.theme);
+        let palette = palette(content, style.theme, style.effective_colors());
         if effects.shell > 0.0 {
             let shell = rounded(rect(1.5, 1.5, width - 1.5, height - 1.5), 18.0);
             unsafe {
@@ -819,7 +828,7 @@ impl Canvas<'_> {
                 ease,
                 effects.progress,
                 (style.font_size as f32 * 0.10).clamp(2.4, 3.2),
-                style.colors,
+                style.effective_colors(),
             )?;
         }
         top += style.primary_height() as f32;
@@ -846,7 +855,7 @@ impl Canvas<'_> {
                     alpha,
                     0.0,
                     ((style.secondary_height() - 6) as f32 * 0.10).clamp(1.8, 2.2),
-                    style.colors,
+                    style.effective_colors(),
                 )
             };
             if translation {
@@ -870,7 +879,7 @@ impl Canvas<'_> {
                 style.align,
                 DWRITE_FONT_WEIGHT_MEDIUM,
             )?;
-            self.lyric(&layout, area, &palette, palette.secondary, 1.0, 0.0, 1.8, style.colors)?;
+            self.lyric(&layout, area, &palette, palette.secondary, 1.0, 0.0, 1.8, style.effective_colors())?;
         }
         Ok(())
     }

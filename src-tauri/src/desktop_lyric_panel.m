@@ -42,7 +42,7 @@ static void restoreStyle(NSMutableDictionary *style, NSDictionary *saved) {
         if ([value isKindOfClass:NSNumber.class]) style[key] = @(value.boolValue);
     }
     NSDictionary *choices = @{
-        @"theme": @[@"night", @"contrast", @"warm", @"accent"],
+        @"theme": @[@"night", @"contrast", @"warm", @"accent", @"custom"],
         @"layout": @[@"dual", @"single"],
         @"align": @[@"center", @"left"],
     };
@@ -51,6 +51,9 @@ static void restoreStyle(NSMutableDictionary *style, NSDictionary *saved) {
         if ([value isKindOfClass:NSString.class] && [choices[key] containsObject:value]) style[key] = value;
     }
     if (validSavedColors(saved[@"colors"])) style[@"colors"] = saved[@"colors"];
+    // 存量迁移：旧版本 colors 与 theme 并行，带 colors 的都是用户亲手选过的
+    // 颜色，主题一律迁到自定义，原颜色和其他样式原样保留。
+    if (style[@"colors"] && ![style[@"theme"] isEqual:@"custom"]) style[@"theme"] = @"custom";
 }
 
 static NSString *jsonString(id value) {
@@ -268,6 +271,12 @@ static void setControlFace(NSButton *button, NSString *symbol, NSString *fallbac
 
 - (NSColor *)accent {
     NSString *theme = _style[@"theme"];
+    if ([theme isEqual:@"custom"]) {
+        NSDictionary *colors = _style[@"colors"];
+        if (validSavedColors(colors))
+            return rgb([colors[[colors[@"gradient"] boolValue] ? @"top" : @"solid"] unsignedIntValue]);
+        return rgb(0xf0f4fa);
+    }
     if ([theme isEqual:@"accent"]) {
         NSString *hex = _content[@"accentColor"];
         if ([hex isKindOfClass:NSString.class] && hex.length == 7 && [hex hasPrefix:@"#"]) {
@@ -292,7 +301,8 @@ static void setControlFace(NSButton *button, NSString *symbol, NSString *fallbac
     CGFloat width = MIN(NSWidth(self.bounds) - 36, ceil([text sizeWithAttributes:attrs].width) + 1);
     CGFloat x = [_style[@"align"] isEqual:@"left"] ? 18 : (NSWidth(self.bounds) - width) / 2;
     NSRect rect = NSMakeRect(x, y, width, ceil(size * 1.45));
-    NSDictionary *colors = _style[@"colors"];
+    // 只有自定义主题才用用户颜色，其余主题走主题 palette。
+    NSDictionary *colors = [_style[@"theme"] isEqual:@"custom"] ? _style[@"colors"] : nil;
     if (colors) {
         [NSGraphicsContext saveGraphicsState];
         CGContextRef context = NSGraphicsContext.currentContext.CGContext;
@@ -448,6 +458,14 @@ char *vesper_lyric_request(const char *raw, Notify notify) {
     if ([request[@"op"] isEqual:@"set"]) {
         if ([request[@"style"] count]) {
             [view.style addEntriesFromDictionary:request[@"style"]];
+            // 配色只有一个入口：非自定义主题清掉 colors；自定义没给过颜色
+            // 就补默认值（与 Rust merge / 前端 normalize 的默认值一致）。
+            if (![view.style[@"theme"] isEqual:@"custom"]) {
+                [view.style removeObjectForKey:@"colors"];
+            } else if (!validSavedColors(view.style[@"colors"])) {
+                view.style[@"colors"] = @{@"gradient": @NO, @"solid": @0xf0f4fa,
+                    @"top": @0xf0f4fa, @"bottom": @0x73b3e6};
+            }
             [NSUserDefaults.standardUserDefaults setObject:view.style forKey:StyleKey];
         }
         if ([request[@"locked"] isKindOfClass:NSNumber.class]) view.locked = [request[@"locked"] boolValue];

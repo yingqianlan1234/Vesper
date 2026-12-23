@@ -49,6 +49,7 @@ const LYRIC_THEMES = [
   { id: 'contrast', label: '高对比', dot: '#FFFFFF' },
   { id: 'warm', label: '暖金', dot: '#F5B762' },
   { id: 'accent', label: '随封面色', dot: 'var(--nr-glow, #73B3E6)' },
+  { id: 'custom', label: '自定义', dot: null },
 ];
 const LYRIC_SWATCHES = [
   ['冰白', 0xf0f4fa], ['琥珀', 0xf2a65a], ['暖金', 0xffda80],
@@ -195,6 +196,10 @@ export const SettingsPage = memo(function SettingsPage({
 
   // 桌面歌词透明度节流草稿
   const lyricStyle = desktopLyric?.style || {};
+  const lyricTheme = lyricStyle.theme || 'night';
+  // 自定义档的圆点跟当前自定义主色走（渐变取上色，纯色取 solid）
+  const lyricColors = normalizeLyricColors(lyricStyle.colors);
+  const customDot = hexColor(lyricColors.gradient ? lyricColors.top : lyricColors.solid);
   const panelOpacity = Number.isFinite(Number(lyricStyle.panelOpacity))
     ? Number(lyricStyle.panelOpacity)
     : 82;
@@ -920,13 +925,13 @@ export const SettingsPage = memo(function SettingsPage({
                       <button
                         key={item.id}
                         type="button"
-                        className={'nr-seg-btn nr-theme-pill' + ((lyricStyle.theme || 'night') === item.id ? ' is-on' : '')}
-                        aria-pressed={(lyricStyle.theme || 'night') === item.id}
+                        className={'nr-seg-btn nr-theme-pill' + (lyricTheme === item.id ? ' is-on' : '')}
+                        aria-pressed={lyricTheme === item.id}
                         onClick={() => onUpdateDesktopLyricStyle?.({ theme: item.id })}
                       >
                         <span
                           className="nr-theme-dot"
-                          style={{ backgroundColor: item.dot }}
+                          style={{ backgroundColor: item.id === 'custom' ? customDot : item.dot }}
                           aria-hidden="true"
                         />
                         {item.label}
@@ -935,7 +940,9 @@ export const SettingsPage = memo(function SettingsPage({
                   </div>
                 </div>
 
-                <LyricColors colors={lyricStyle.colors} onUpdate={onUpdateDesktopLyricStyle} />
+                {lyricTheme === 'custom' && (
+                  <LyricColors colors={lyricStyle.colors} onUpdate={onUpdateDesktopLyricStyle} />
+                )}
 
                 <div className="nr-settings-field">
                   <div className="nr-more-label-row">

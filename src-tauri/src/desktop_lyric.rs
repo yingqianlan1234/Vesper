@@ -86,7 +86,7 @@ impl Placement {
     fn migrate(self) -> Option<Self> {
         let style = match self.version {
             1 => LyricStyle::default(),
-            2 => self.style.validate().ok()?,
+            2 => self.style.validate().ok()?.migrated(),
             _ => return None,
         };
         Some(Self {
@@ -1869,6 +1869,73 @@ mod tests {
         let placement: Placement = serde_json::from_value(saved.clone()).unwrap();
         let roundtrip = serde_json::to_value(placement.migrate().unwrap()).unwrap();
         assert_eq!(roundtrip["style"]["colors"], saved["style"]["colors"]);
+    }
+
+    #[test]
+    fn v2_saved_colors_migrate_theme_to_custom() {
+        use serde_json::json;
+        // 旧存量：主题与自定义颜色并行存在，迁移后主题变自定义、颜色与
+        // 其他样式（字号/对齐）原样保留，升级前后主行颜色不变。
+        for theme in ["night", "contrast", "warm", "accent"] {
+            let saved = json!({
+                "version": 2, "position": {"x": -560, "y": 95},
+                "style": {
+                    "fontSize": 34, "theme": theme, "align": "left",
+                    "colors": {"gradient": false, "solid": 0x78e6bd, "top": 0xf0f4fa, "bottom": 0x73b3e6}
+                }
+            });
+            let placement: Placement = serde_json::from_value(saved).unwrap();
+            let restored = placement.migrate().unwrap();
+            assert_eq!(restored.style.theme, LyricTheme::Custom);
+            assert_eq!(restored.style.colors.unwrap().solid, 0x78e6bd);
+            assert_eq!(restored.style.font_size, 34);
+            assert_eq!(restored.style.align, LyricAlign::Left);
+        }
+        // 没碰过歌词颜色的存量不迁移。
+        let saved = json!({"version": 2, "style": {"theme": "warm"}});
+        let placement: Placement = serde_json::from_value(saved).unwrap();
+        let restored = placement.migrate().unwrap();
+        assert_eq!(restored.style.theme, LyricTheme::Warm);
+        assert_eq!(restored.style.colors, None);
+    }
+
+    #[test]
+    fn merge_keeps_single_color_source() {
+        use serde_json::json;
+        let colors = LyricColors {
+            gradient: true,
+            solid: 0x111111,
+            top: 0x222222,
+            bottom: 0x333333,
+        };
+        // 切到自定义：带 colors 用补丁的，不带就补默认值。
+        let style = LyricStyle::default()
+            .merge(serde_json::from_value(json!({"theme": "custom", "colors": colors})).unwrap())
+            .unwrap();
+        assert_eq!(style.theme, LyricTheme::Custom);
+        assert_eq!(style.colors, Some(colors));
+        let style = LyricStyle::default()
+            .merge(serde_json::from_value(json!({"theme": "custom"})).unwrap())
+            .unwrap();
+        assert_eq!(style.colors, Some(LyricColors::default()));
+        assert_eq!(style.effective_colors(), Some(LyricColors::default()));
+        // 自定义下改颜色保留颜色；切回内置主题时 colors 清空、主题说了算。
+        let style = style
+            .merge(serde_json::from_value(json!({"colors": colors})).unwrap())
+            .unwrap();
+        assert_eq!(style.colors, Some(colors));
+        let style = style
+            .merge(serde_json::from_value(json!({"theme": "accent"})).unwrap())
+            .unwrap();
+        assert_eq!(style.theme, LyricTheme::Accent);
+        assert_eq!(style.colors, None);
+        assert_eq!(style.effective_colors(), None);
+        // 非自定义主题下单独发 colors 补丁不生效（没有第二个配色入口）。
+        let style = LyricStyle::default()
+            .merge(serde_json::from_value(json!({"colors": colors})).unwrap())
+            .unwrap();
+        assert_eq!(style.theme, LyricTheme::Night);
+        assert_eq!(style.colors, None);
     }
 
     #[test]

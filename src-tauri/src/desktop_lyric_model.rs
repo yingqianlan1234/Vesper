@@ -6,6 +6,7 @@ enum LyricTheme {
     Contrast,
     Warm,
     Accent,
+    Custom,
 }
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Deserialize, Serialize)]
@@ -36,6 +37,27 @@ struct LyricColors {
 impl LyricColors {
     fn valid(&self) -> bool {
         self.solid.max(self.top).max(self.bottom) <= 0xffffff
+    }
+
+    // 自定义主题的主色：渐变取上色，纯色取 solid。
+    fn primary(&self) -> u32 {
+        if self.gradient {
+            self.top
+        } else {
+            self.solid
+        }
+    }
+}
+
+impl Default for LyricColors {
+    // 与前端 normalizeLyricColors 的默认值保持一致。
+    fn default() -> Self {
+        Self {
+            gradient: false,
+            solid: 0xf0f4fa,
+            top: 0xf0f4fa,
+            bottom: 0x73b3e6,
+        }
     }
 }
 
@@ -142,7 +164,15 @@ impl LyricStyle {
         let panel_opacity = patch.panel_opacity.unwrap_or(self.panel_opacity.into());
         let width = patch.width.unwrap_or(self.width.into());
         Self::validate_numbers(font_size, panel_opacity, width)?;
-        let colors = patch.colors.or(self.colors);
+        let theme = patch.theme.unwrap_or(self.theme);
+        // 配色只有一个入口：theme 决定歌词颜色来源。非自定义主题一律走主题
+        // palette，补丁/存量里的 colors 直接清掉；自定义主题用 colors，
+        // 从没给过就补默认值，保证自定义档永远有色可用。
+        let colors = if theme == LyricTheme::Custom {
+            Some(patch.colors.or(self.colors).unwrap_or_default())
+        } else {
+            None
+        };
         if let Some(c) = colors {
             if !c.valid() {
                 return Err(err("validation", "桌面歌词颜色无效"));
@@ -151,7 +181,7 @@ impl LyricStyle {
         Ok(Self {
             colors,
             font_size: font_size as i32,
-            theme: patch.theme.unwrap_or(self.theme),
+            theme,
             layout: patch.layout.unwrap_or(self.layout),
             align: patch.align.unwrap_or(self.align),
             panel_opacity: panel_opacity as u8,
@@ -160,6 +190,24 @@ impl LyricStyle {
             show_romaji: patch.show_romaji.unwrap_or(self.show_romaji),
             width: width as i32,
         })
+    }
+
+    // 渲染端唯一取色口：只有自定义主题才返回用户颜色，其余主题走 palette。
+    fn effective_colors(&self) -> Option<LyricColors> {
+        if self.theme == LyricTheme::Custom {
+            self.colors
+        } else {
+            None
+        }
+    }
+
+    // 存量迁移：旧版本里 colors 与 theme 是两套并行设置，凡落盘带 colors 的
+    // 都是用户亲手选过的颜色，主题一律迁到自定义，原颜色和其他样式原样保留。
+    fn migrated(mut self) -> Self {
+        if self.colors.is_some() && self.theme != LyricTheme::Custom {
+            self.theme = LyricTheme::Custom;
+        }
+        self
     }
 }
 

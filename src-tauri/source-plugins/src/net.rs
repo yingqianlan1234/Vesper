@@ -181,6 +181,7 @@ async fn download(mut u: Url, options: &Value, limit: usize) -> Result<(Value, V
                             | "range"
                             | "authorization"
                             | "x-api-key"
+                            | "x-request-key"
                             | "origin"
                     ) {
                         req = req.header(k, v.as_str().ok_or("请求头格式错误")?);

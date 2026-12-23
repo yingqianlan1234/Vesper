@@ -915,6 +915,34 @@ async fn source_plugin_run(
 }
 
 #[tauri::command]
+async fn log_supplement_failure(
+    window: tauri::WebviewWindow,
+    plugin: String,
+    stage: String,
+    category: String,
+    quality: String,
+) {
+    use std::io::Write;
+    if window.label() != "main" {
+        return;
+    }
+    let Ok(dir) = window.path().app_data_dir() else { return };
+    let time = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .unwrap_or_default()
+        .as_millis() as u64;
+    let row = json!({ "time": time, "plugin": plugin, "stage": stage,
+                      "category": category, "quality": quality });
+    let _ = std::fs::create_dir_all(&dir).and_then(|_| {
+        std::fs::OpenOptions::new()
+            .create(true)
+            .append(true)
+            .open(dir.join("supplement.jsonl"))?
+            .write_all(format!("{row}\n").as_bytes())
+    });
+}
+
+#[tauri::command]
 async fn source_plugin_download(
     window: tauri::WebviewWindow,
     url: String,
@@ -1096,6 +1124,7 @@ fn main() {
             host_capabilities,
             source_plugin_run,
             source_plugin_download,
+            log_supplement_failure,
             feedback::feedback_submit,
             local_library::local_library_folders_get,
             local_library::local_library_folder_pick,

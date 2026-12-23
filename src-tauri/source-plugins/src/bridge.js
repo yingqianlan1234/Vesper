@@ -5,7 +5,7 @@
     return Ok
   }
   const log = (...values) => call('log', values.map(String).join(' ').slice(0, 512))
-  globalThis.console = { log, info: log, warn: log, error: log, debug: log }
+  globalThis.console = { log, info: log, warn: log, error: log, debug: log, group: log, groupEnd() {} }
   const timers = new Map()
   let sequence = 0
   globalThis.setTimeout = (fn, ms, ...args) => {

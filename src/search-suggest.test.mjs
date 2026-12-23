@@ -1,5 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { JSDOM } from 'jsdom';
+import { readFileSync } from 'node:fs';
 import {
   normalizeSuggestItems,
   buildLocalSuggestions,
@@ -61,4 +63,28 @@ test('createSuggestCache 支持 TTL 过期与 LRU 容量上限', () => {
   assert.equal(cache.get('netease:b', 500), null);
   assert.equal(cache.get('netease:a', 500)?.[0]?.text, 'A');
   assert.equal(cache.get('netease:a', 1500), null);
+});
+
+test('顶部搜索共用静态遮罩，主页面与侧栏均在遮罩下方', () => {
+  const css = ['tokens', 'night-radio'].map(name => readFileSync(
+    new URL(`./styles/${name}.css`, import.meta.url), 'utf8')).join('\n');
+  const { window } = new JSDOM(`<style>${css}</style><div class="app" data-search-focus="top">
+    <div class="nr-search-scrim" data-open="true"></div><header class="topbar"></header>
+    <aside class="library-bar"></aside><main class="lw-library"></main></div>`);
+  const doc = window.document;
+  const layer = selector => Number(window.getComputedStyle(doc.querySelector(selector)).zIndex);
+  const scrim = doc.querySelector('.nr-search-scrim');
+  const blurRules = [...doc.styleSheets[0].cssRules].filter(rule =>
+    rule.selectorText && rule.style.getPropertyValue('backdrop-filter') && scrim.matches(rule.selectorText));
+  assert.equal(blurRules.length, 1);
+  assert.match(blurRules[0].style.getPropertyValue('backdrop-filter'), /blur\(12px\)/);
+  for (const theme of ['obsidian', 'crystal']) {
+    doc.documentElement.dataset.theme = theme;
+    assert.match(window.getComputedStyle(doc.documentElement).getPropertyValue('--nr-search-scrim'), /rgba/);
+    assert(layer('.nr-search-scrim') > Math.max(layer('.library-bar'), layer('.lw-library')));
+    assert(layer('.topbar') > layer('.nr-search-scrim'));
+  }
+  scrim.dataset.open = 'false';
+  assert(!scrim.matches(blurRules[0].selectorText));
+  window.close();
 });

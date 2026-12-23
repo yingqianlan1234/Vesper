@@ -133,15 +133,50 @@ export function lxPayload(source, song, level, supported) {
   return {source, action:'musicUrl', info:{type,musicInfo}};
 }
 
+function failureCategory(cause) {
+  const message = typeof cause === 'string' ? cause : cause?.message || '';
+  const http = /^HTTP [1-5]\d\d\b/.exec(message);
+  if (http) return http[0];
+  const type = /^(TypeError|ReferenceError|SyntaxError|RangeError)\b/.exec(message);
+  if (type) return type[1];
+  if (/超时|timed? ?out/i.test(message)) return '超时';
+  if (/^(?:Error: )?(DNS|DoH)/.test(message)) return '域名解析失败';
+  if (/重定向/.test(message)) return '重定向失败';
+  if (/超过大小限制/.test(message)) return '响应过大';
+  if (/拒绝非公网地址/.test(message)) return '地址受限';
+  if (/^HTTP:/.test(message)) return '网络错误';
+  if (/插件校验失败/.test(message)) return '插件校验失败';
+  return cause instanceof TypeError ? 'TypeError' : '未知错误';
+}
+
 export async function supplement(id, song, level, original, items = installed(), run = execute, audio = media) {
   const source = {netease:'wy',qqmusic:'tx'}[id];
-  let error = original;
+  const failures = [];
+  let lastCause;
   for (const p of items) {
     if (!source || !p.enabled || !p.sources?.[source]) continue;
+    let stage = 'run';
+    let quality = 'unknown';
     try {
       const input = lxPayload(source, song, level, p.sources[source].qualitys);
-      return await audio(await run(p, 'musicUrl', input));
-    } catch (e) { error = e; }
+      if (qualities.includes(input.info.type)) quality = input.info.type;
+      const url = await run(p, 'musicUrl', input);
+      stage = 'audio';
+      return await audio(url);
+    } catch (cause) {
+      const name = p.metadata?.name;
+      const plugin = typeof name === 'string' && /^[\p{L}\p{N} _().·【】+-]{1,64}$/u.test(name) ? name : '未知插件';
+      const failure = { plugin, stage, category: failureCategory(cause), quality };
+      failures.push(failure);
+      lastCause = cause;
+      void invoke('log_supplement_failure', failure).catch(() => {});
+    }
   }
+  if (!failures.length) throw original;
+  const summary = failures.map(({plugin, stage, category}) =>
+    `${plugin} ${stage === 'run' ? '取链' : '下载'}失败（${category}）`).join('；');
+  const error = new Error(summary, { cause: lastCause });
+  error.name = 'SupplementError';
+  error.failures = failures;
   throw error;
 }

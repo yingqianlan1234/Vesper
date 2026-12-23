@@ -85,3 +85,36 @@ test('LX 只路由已启用的对应平台，避免泄露账号和会话', async
   }
   await assert.rejects(supplement('netease',{},null,Error('原始错误'),[{...plugin,enabled:false}]),/原始错误/);
 });
+
+test('LX 补链分阶段脱敏，日志写入失败不影响换源', async t => {
+  const calls = [];
+  const previous = globalThis.window;
+  t.after(() => { globalThis.window = previous; });
+  globalThis.window = { __TAURI_INTERNALS__: { invoke: async (cmd, data) => {
+    calls.push([cmd, data]);
+    throw Error('写入失败');
+  } } };
+  const plugins = ['长青', 'Huibq'].map((name, i) => ({
+    enabled: true, metadata: {name}, sources: {tx: {qualitys: [i ? '320k' : 'flac']}},
+  }));
+  const cause = 'TypeError: https://example.org/private\n at secret';
+  const run = async p => {
+    if (p === plugins[1]) throw cause;
+    return 'https://example.org/private';
+  };
+  const audio = async () => { throw 'HTTP 403'; };
+  const expected = [
+    {plugin:'长青', stage:'audio', category:'HTTP 403', quality:'flac'},
+    {plugin:'Huibq', stage:'run', category:'TypeError', quality:'320k'},
+  ];
+  await assert.rejects(supplement('qqmusic',{id:'secret'},'lossless',null,plugins,run,audio), e => {
+    assert.equal(e.name, 'SupplementError');
+    assert.equal(e.cause, cause);
+    assert.equal(e.message, '长青 下载失败（HTTP 403）；Huibq 取链失败（TypeError）');
+    assert.deepEqual(e.failures, expected);
+    return true;
+  });
+  assert.deepEqual(calls, expected.map(row => ['log_supplement_failure', row]));
+  assert.equal(await supplement('qqmusic',{},'lossless',null,[...plugins].reverse(),run,async () => 'ok'), 'ok');
+  assert.equal(calls.length, 3);
+});

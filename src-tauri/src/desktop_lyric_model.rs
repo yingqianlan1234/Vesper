@@ -164,6 +164,11 @@ impl LyricStyle {
         let panel_opacity = patch.panel_opacity.unwrap_or(self.panel_opacity.into());
         let width = patch.width.unwrap_or(self.width.into());
         Self::validate_numbers(font_size, panel_opacity, width)?;
+        if let Some(c) = patch.colors {
+            if !c.valid() {
+                return Err(err("validation", "桌面歌词颜色无效"));
+            }
+        }
         let theme = patch.theme.unwrap_or(self.theme);
         // 配色只有一个入口：theme 决定歌词颜色来源。非自定义主题一律走主题
         // palette，补丁/存量里的 colors 直接清掉；自定义主题用 colors，

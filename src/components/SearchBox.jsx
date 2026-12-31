@@ -44,7 +44,8 @@ export const SearchBox = memo(function SearchBox({
   const listId = useId();
   const isLocal = activeProvider === 'local';
   const placeholder = isLocal ? '筛选本地歌曲、歌手、专辑' : '搜索歌曲、歌手';
-  const scope = variant === 'top' && !isLocal ? (activeProvider.startsWith('plugin:') ? '搜索当前音源' : activeProvider === 'netease' ? '搜网易云' : '搜 QQ 音乐') : '';
+  const sourceLabel = activeProvider.startsWith('plugin:') ? '当前音源' : activeProvider === 'netease' ? '网易云' : 'QQ 音乐';
+  const scope = variant === 'top' && !isLocal ? '搜索' + sourceLabel : '';
   const submitLabel = isLocal ? '筛选' : '搜索';
   const formClass = variant === 'empty' ? 'empty-search' : 'nr-top-search';
   const trimmed = String(query || '').trim();
@@ -93,13 +94,7 @@ export const SearchBox = memo(function SearchBox({
         inert={inert}
       >
         <Icon name="search" className="nr-icon nr-search-ico" />
-        {!isLocal && (
-          <button type="button" className="aggregate-toggle" aria-pressed={aggregate}
-            title={aggregate ? '切回当前音源' : '搜索全部在线音源'} onClick={toggleAggregate}>
-            全部
-          </button>
-        )}
-        {!aggregate && scope && <span className="nr-search-scope">{scope}</span>}
+        {!aggregate && scope && <span className="nr-search-scope">{sourceLabel}</span>}
         <input
           ref={inputRef}
           value={query}
@@ -137,6 +132,19 @@ export const SearchBox = memo(function SearchBox({
             }}
           >
             <Icon name="close" className="nr-icon is-xs" />
+          </button>
+        )}
+        {!isLocal && (
+          <button
+            type="button"
+            className="aggregate-toggle"
+            aria-pressed={aggregate}
+            aria-label="搜索全部在线音源"
+            title={aggregate ? '切回当前音源' : '搜索全部在线音源'}
+            onClick={toggleAggregate}
+          >
+            <Icon name={aggregate ? 'checkCircle' : 'layers'} className="nr-icon is-xs" />
+            <span>全部</span>
           </button>
         )}
         <button type="submit" aria-label={submitLabel}>

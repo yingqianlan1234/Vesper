@@ -151,15 +151,25 @@ export function useThemeAndAudioPrefs({
 
   const settleHiddenFade = useEffectEvent(() => stopSmoothFade());
   useEffect(() => {
+    const root = document.documentElement;
+    // A visible but unfocused player still displays progress and accepts media keys.
+    const syncFocus = () => { root.dataset.inactive = String(document.hidden || !document.hasFocus()); };
+    const onBlur = () => { root.dataset.inactive = 'true'; };
     const syncHidden = () => {
-      document.documentElement.dataset.hidden = document.hidden ? 'true' : 'false';
+      root.dataset.hidden = String(document.hidden);
+      syncFocus();
       if (document.hidden) settleHiddenFade();
     };
     syncHidden();
     document.addEventListener('visibilitychange', syncHidden);
+    window.addEventListener('blur', onBlur);
+    window.addEventListener('focus', syncFocus);
     return () => {
       document.removeEventListener('visibilitychange', syncHidden);
-      delete document.documentElement.dataset.hidden;
+      window.removeEventListener('blur', onBlur);
+      window.removeEventListener('focus', syncFocus);
+      delete root.dataset.hidden;
+      delete root.dataset.inactive;
     };
   }, []);
 

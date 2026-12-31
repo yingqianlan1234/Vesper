@@ -36,6 +36,7 @@ export function KaraokeLine({ line, audio }) {
     let previousTime = -Infinity;
     let frame = 0;
     let waiting = false;
+    let focused = document.hasFocus();
     const reveal = (track, fraction) => {
       if (track.fraction === fraction) return;
       const wasSinging = track.fraction > 0 && track.fraction < 1;
@@ -68,7 +69,7 @@ export function KaraokeLine({ line, audio }) {
           reveal(track, (time - track.start) / (track.end - track.start));
         }
       }
-      if ((singing.size || next < tracks.length) && !media.paused && !media.seeking &&
+      if (focused && (singing.size || next < tracks.length) && !media.paused && !media.seeking &&
           !media.ended && !waiting && !document.hidden && window.requestAnimationFrame) {
         frame = window.requestAnimationFrame(sample);
       }
@@ -77,6 +78,9 @@ export function KaraokeLine({ line, audio }) {
       if (frame) window.cancelAnimationFrame(frame);
       sample();
     };
+    // Unfocused but still visible: update on media events, without a frame loop.
+    const onFocus = () => { focused = true; sync(); };
+    const onBlur = () => { focused = false; sync(); };
     const resume = () => { waiting = false; sync(); };
     const hold = () => { waiting = true; sync(); };
     const motionChanged = () => { reset(); sync(); };
@@ -84,6 +88,8 @@ export function KaraokeLine({ line, audio }) {
       seeked: resume, pause: sync, ended: sync, ratechange: sync };
     for (const [event, handler] of Object.entries(events)) media.addEventListener(event, handler);
     document.addEventListener('visibilitychange', sync);
+    window.addEventListener('focus', onFocus);
+    window.addEventListener('blur', onBlur);
     motion?.addEventListener?.('change', motionChanged);
     reset();
     sync();
@@ -91,6 +97,8 @@ export function KaraokeLine({ line, audio }) {
       if (frame) window.cancelAnimationFrame(frame);
       for (const [event, handler] of Object.entries(events)) media.removeEventListener(event, handler);
       document.removeEventListener('visibilitychange', sync);
+      window.removeEventListener('focus', onFocus);
+      window.removeEventListener('blur', onBlur);
       motion?.removeEventListener?.('change', motionChanged);
       tracks.forEach(({ animation }) => animation?.cancel());
     };

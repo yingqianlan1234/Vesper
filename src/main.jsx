@@ -4,6 +4,7 @@ import { invoke, isTauri } from '@tauri-apps/api/core';
 import './styles/tokens.css';
 import './styles/night-radio.css';
 import './styles/discover-home.css';
+import './styles/glass.css';
 import './components/UpdateChannelCard.css';
 import './components/WeeklyReport.css';
 import * as providers from './providers.js';

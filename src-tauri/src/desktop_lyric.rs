@@ -1110,7 +1110,7 @@ pub(crate) async fn desktop_lyric_update(
     on_ui(window, move |_| {
         let update = update_state(|overlay| {
             let hwnd = overlay.hwnd?;
-            let timed = content.playing && overlay.style.karaoke && content.duration_ms > 0;
+            let timed = content.playing && content.duration_ms > 0;
             if overlay.content == content && !timed {
                 return None;
             }
@@ -1171,32 +1171,26 @@ fn redraw(hwnd: HWND) -> Result<()> {
     };
     let now = Instant::now();
     let monitor_dpi = dpi(hwnd);
-    let animate = update_state(|overlay| {
+    let (line, progress, transition, playing, highlight) = update_state(|overlay| {
         if overlay.unlock_hover_until.is_some_and(|until| now >= until) {
             overlay.unlock_hover_until = None;
             overlay.hover.set(false, now);
         }
         let fraction = time_fraction(now, overlay.line_changed);
-        let karaoke = overlay.content.playing
-            && overlay.style.karaoke
-            && overlay.content.duration_ms > 0
-            && !overlay.content.text.is_empty();
-        let progress = if karaoke {
-            overlay
-                .content
-                .progress(now.duration_since(overlay.content_updated).as_secs_f32() * 1000.0)
+        let elapsed = if overlay.content.playing {
+            now.duration_since(overlay.content_updated).as_secs_f32() * 1000.0
         } else {
             0.0
         };
-        (
-            fraction,
-            progress,
-            overlay.unlock_hover_until.is_some()
-                || (!overlay.locked && time_fraction(now, overlay.hover.since) < 1.0)
-                || fraction < 1.0
-                || (karaoke && progress < 1.0),
-        )
+        let progress = overlay.content.progress(elapsed);
+        let transition = overlay.unlock_hover_until.is_some()
+            || (!overlay.locked && time_fraction(now, overlay.hover.since) < 1.0)
+            || fraction < 1.0;
+        let playing = overlay.content.playing && overlay.content.duration_ms > 0 && progress < 1.0;
+        let highlight = overlay.style.karaoke && !overlay.content.text.is_empty();
+        (fraction, progress, transition, playing, highlight)
     })?;
+    let mut scrolling = false;
     let result = RENDERER.with(|cell| {
         let Ok(mut slot) = cell.try_borrow_mut() else {
             return Ok(());
@@ -1206,7 +1200,7 @@ fn redraw(hwnd: HWND) -> Result<()> {
                 Some(Renderer::new().map_err(|_| err("unavailable", "无法初始化桌面歌词渲染器"))?);
         }
         let renderer = slot.as_mut().unwrap();
-        let surface = state(|overlay| {
+        let (surface, overflow) = state(|overlay| {
             renderer.render(
                 &overlay.content,
                 overlay.style,
@@ -1219,12 +1213,13 @@ fn redraw(hwnd: HWND) -> Result<()> {
                         overlay.hover.amount(now)
                     },
                     hover_button: overlay.hover_button,
-                    line: animate.0,
-                    progress: animate.1,
+                    line,
+                    progress,
                 },
             )
         })?
         .map_err(|_| err("unavailable", "无法绘制桌面歌词"))?;
+        scrolling = overflow;
         if !state(|overlay| overlay.locked)? {
             for pixel in surface.pixels() {
                 if *pixel == 0 {
@@ -1235,7 +1230,7 @@ fn redraw(hwnd: HWND) -> Result<()> {
         submit_frame(hwnd, size, surface.dc, None)
     });
     let running = state(|overlay| overlay.timer)?;
-    let needed = animate.2 && result.is_ok();
+    let needed = result.is_ok() && (transition || (playing && (highlight || scrolling)));
     if running != needed {
         let running = if needed {
             (unsafe { SetTimer(Some(hwnd), TIMER, 33, None) }) != 0
@@ -2057,7 +2052,7 @@ mod tests {
             let at = |x, y| scaled(dpi, y) as usize * width + scaled(dpi, x) as usize;
             let primary_bottom = TOOLBAR_HEIGHT + style.primary_height();
             for shell in [0.0, 0.5, 1.0] {
-                let frame = renderer
+                let (frame, _) = renderer
                     .render(
                         &content,
                         style,
@@ -2116,7 +2111,7 @@ mod tests {
             playing: false,
             ..content
         };
-        let frame = renderer
+        let (frame, _) = renderer
             .render(
                 &paused,
                 style,
@@ -2151,7 +2146,7 @@ mod tests {
             create_native_window(instance, class, Position { x: 0, y: 0 }, 720, 120, true).unwrap();
         let size = SIZE { cx: 720, cy: 120 };
         let mut renderer = Renderer::new().unwrap();
-        let frame = renderer
+        let (frame, _) = renderer
             .render(
                 &Content {
                     text: "夜间电台 · Vesper".into(),

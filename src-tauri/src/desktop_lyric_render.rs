@@ -150,6 +150,8 @@ pub(super) struct Renderer {
     hardware: bool,
     surface: Option<Dib>,
     unlock_surface: Option<Dib>,
+    // One entry per row. Layout and outlines do not depend on time, tint or DPI.
+    rows: [RefCell<Option<LyricRow>>; 3],
 }
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -226,6 +228,7 @@ impl Renderer {
                 hardware,
                 surface: None,
                 unlock_surface: None,
+                rows: Default::default(),
             })
         }
     }
@@ -237,10 +240,13 @@ impl Renderer {
         size: SIZE,
         dpi: u32,
         effects: Effects,
-    ) -> Result<&mut Dib> {
-        self.frame(size, dpi, false, |canvas, width, height| {
-            canvas.scene(content, style, width, height, &effects)
-        })
+    ) -> Result<(&mut Dib, bool)> {
+        let scrolling = Cell::new(false);
+        let surface = self.frame(size, dpi, false, |canvas, width, height| {
+            scrolling.set(canvas.scene(content, style, width, height, &effects)?);
+            Ok(())
+        })?;
+        Ok((surface, scrolling.get()))
     }
 
     pub fn render_unlock(
@@ -484,6 +490,32 @@ impl IDWriteTextRenderer_Impl for GlyphOutlines_Impl {
     }
 }
 
+struct LyricRow {
+    text: String,
+    size: f32,
+    align: LyricAlign,
+    width: f32,
+    layout: IDWriteTextLayout,
+    metrics: DWRITE_TEXT_METRICS,
+    outlines: Option<(ID2D1GeometryGroup, ID2D1TransformedGeometry)>,
+}
+
+impl LyricRow {
+    fn overflows(&self) -> bool {
+        self.metrics.width > self.width
+    }
+
+    fn offset(&self, progress: f32) -> f32 {
+        if !self.overflows() {
+            return 0.0;
+        }
+        // Hold both ends. For very long lines keep the sung position in view.
+        let hold = 0.12_f32.min(0.45 * self.width / self.metrics.width);
+        let fraction = ((progress - hold) / (1.0 - 2.0 * hold)).clamp(0.0, 1.0);
+        (self.metrics.width - self.width) * fraction
+    }
+}
+
 struct Canvas<'a> {
     renderer: &'a Renderer,
     brush: ID2D1SolidColorBrush,
@@ -573,14 +605,6 @@ impl Canvas<'_> {
             } else {
                 DWRITE_TEXT_ALIGNMENT_LEADING
             })?;
-            let ellipsis = factory.CreateEllipsisTrimmingSign(&format)?;
-            format.SetTrimming(
-                &DWRITE_TRIMMING {
-                    granularity: DWRITE_TRIMMING_GRANULARITY_CHARACTER,
-                    ..Default::default()
-                },
-                &ellipsis,
-            )?;
             factory.CreateTextLayout(
                 &text.encode_utf16().collect::<Vec<_>>(),
                 &format,
@@ -588,6 +612,73 @@ impl Canvas<'_> {
                 area.bottom - area.top,
             )
         }
+    }
+
+    fn row(
+        &self,
+        index: usize,
+        text: &str,
+        area: D2D_RECT_F,
+        size: f32,
+        align: LyricAlign,
+    ) -> Result<std::cell::Ref<'_, LyricRow>> {
+        let slot = &self.renderer.rows[index];
+        let width = area.right - area.left;
+        let matches = slot.borrow().as_ref().is_some_and(|row| {
+            row.text == text && row.width == width && row.size == size && row.align == align
+        });
+        if !matches {
+            let weight = if index == 0 {
+                DWRITE_FONT_WEIGHT_SEMI_BOLD
+            } else {
+                DWRITE_FONT_WEIGHT_MEDIUM
+            };
+            let layout = self.layout(text, area, size, align, weight)?;
+            let mut metrics = DWRITE_TEXT_METRICS::default();
+            unsafe {
+                layout.GetMetrics(&mut metrics)?;
+                if metrics.width > width {
+                    // Keep a readable floor and leave room for the outline.
+                    let scale = ((width - 4.0) / metrics.width).max(0.82);
+                    layout.SetFontSize(
+                        size * scale,
+                        DWRITE_TEXT_RANGE {
+                            startPosition: 0,
+                            length: text.encode_utf16().count() as u32,
+                        },
+                    )?;
+                    layout.GetMetrics(&mut metrics)?;
+                    if metrics.width > width {
+                        layout.SetTextAlignment(DWRITE_TEXT_ALIGNMENT_LEADING)?;
+                        layout.SetMaxWidth(metrics.width.ceil() + 2.0)?;
+                        layout.GetMetrics(&mut metrics)?;
+                    }
+                }
+            }
+            let outlines = self
+                .lyric_path(&layout, Vector2::new(0.0, 0.0))
+                .and_then(|path| {
+                    let shadow = unsafe {
+                        self.renderer
+                            .factory
+                            .CreateTransformedGeometry(&path, &Matrix3x2::translation(0.0, 1.6))?
+                    };
+                    Ok((path, shadow))
+                })
+                .ok();
+            slot.replace(Some(LyricRow {
+                text: text.to_owned(),
+                size,
+                align,
+                width,
+                layout,
+                metrics,
+                outlines,
+            }));
+        }
+        Ok(std::cell::Ref::map(slot.borrow(), |row| {
+            row.as_ref().unwrap()
+        }))
     }
 
     fn ink(&self, layout: &IDWriteTextLayout, position: Vector2, rgb: u32, alpha: f32) {
@@ -672,8 +763,9 @@ impl Canvas<'_> {
 
     fn lyric(
         &self,
-        layout: &IDWriteTextLayout,
+        row: &LyricRow,
         area: D2D_RECT_F,
+        scroll_progress: f32,
         palette: &Palette,
         rgb: u32,
         alpha: f32,
@@ -684,41 +776,51 @@ impl Canvas<'_> {
         if alpha <= 0.0 {
             return Ok(());
         }
-        let origin = Vector2::new(area.left, area.top);
-        let shadow_offset = 1.6;
         let target = &self.renderer.target;
-        let mut metrics = DWRITE_TEXT_METRICS::default();
-        unsafe { layout.GetMetrics(&mut metrics)? };
-        let split = (area.left + metrics.left + metrics.width * progress)
-            .clamp(area.left, area.right);
+        let metrics = &row.metrics;
+        let offset = row.offset(scroll_progress);
+        let split = metrics.left + metrics.width * progress;
         let half = self.pixel_width / 2.0;
         let fill = colors.map_or(rgb, |c| c.solid);
         let gradient = if let Some(c) = colors.filter(|c| c.gradient) {
-            let y = area.top + metrics.top;
+            let y = metrics.top;
             Some(self.gradient_brush(
-                Vector2::new(0.0, y), Vector2::new(0.0, y + metrics.height),
-                c.top, c.bottom, alpha,
+                Vector2::new(0.0, y),
+                Vector2::new(0.0, y + metrics.height),
+                c.top,
+                c.bottom,
+                alpha,
             )?)
         } else if colors.is_none() && progress > 0.0 && progress < 1.0 {
             Some(self.gradient_brush(
-                Vector2::new(split - half, 0.0), Vector2::new(split + half, 0.0),
-                palette.accent, rgb, alpha,
+                Vector2::new(split - half, 0.0),
+                Vector2::new(split + half, 0.0),
+                palette.accent,
+                rgb,
+                alpha,
             )?)
         } else {
             None
         };
         // Keep the chosen hue on both sides of the karaoke boundary.
         let paint = |draw: &dyn Fn(&ID2D1Brush)| unsafe {
-            let ink = if colors.is_none() && progress >= 1.0 { palette.accent } else { fill };
+            let ink = if colors.is_none() && progress >= 1.0 {
+                palette.accent
+            } else {
+                fill
+            };
             self.brush.SetColor(&color(ink, alpha));
             let brush: &ID2D1Brush = match &gradient {
                 Some(gradient) => gradient,
                 None => &self.brush,
             };
             if colors.is_some() && progress > 0.0 && progress < 1.0 {
-                for (left, right, opacity) in [(area.left, split, 1.0), (split, area.right, 0.62)] {
+                for (left, right, opacity) in
+                    [(0.0, split, 1.0), (split, metrics.layoutWidth, 0.62)]
+                {
                     target.PushAxisAlignedClip(
-                        &rect(left, area.top, right, area.bottom), D2D1_ANTIALIAS_MODE_ALIASED,
+                        &rect(left, 0.0, right, metrics.layoutHeight),
+                        D2D1_ANTIALIAS_MODE_ALIASED,
                     );
                     brush.SetOpacity(opacity);
                     draw(brush);
@@ -729,48 +831,37 @@ impl Canvas<'_> {
                 draw(brush);
             }
         };
-        let paths = self.lyric_path(layout, origin).and_then(|path| {
-            let shadow = unsafe {
-                self.renderer
-                    .factory
-                    .CreateTransformedGeometry(&path, &Matrix3x2::translation(0.0, shadow_offset))?
-            };
-            Ok((path, shadow))
-        });
-        if let Ok((path, shadow)) = paths {
-            unsafe {
-                target.PushAxisAlignedClip(&area, D2D1_ANTIALIAS_MODE_PER_PRIMITIVE);
+        // Clip in window coordinates, then move glyphs, shadow and fill together.
+        unsafe {
+            target.PushAxisAlignedClip(&area, D2D1_ANTIALIAS_MODE_PER_PRIMITIVE);
+            target.SetTransform(&Matrix3x2::translation(area.left - offset, area.top));
+            if let Some((path, shadow)) = &row.outlines {
                 self.brush.SetColor(&color(palette.shadow, alpha * 0.30));
-                target.FillGeometry(&shadow, &self.brush, None::<&ID2D1Brush>);
+                target.FillGeometry(shadow, &self.brush, None::<&ID2D1Brush>);
                 self.brush
                     .SetColor(&color(palette.shadow, alpha * palette.outline));
-                target.DrawGeometry(
-                    &path,
-                    &self.brush,
-                    stroke_width,
-                    &self.renderer.lyric_stroke,
+                target.DrawGeometry(path, &self.brush, stroke_width, &self.renderer.lyric_stroke);
+                paint(&|brush| target.FillGeometry(path, brush, None::<&ID2D1Brush>));
+            } else {
+                // Native color fonts use the same viewport as vector glyphs.
+                self.ink(
+                    &row.layout,
+                    Vector2::new(0.0, 1.6),
+                    palette.shadow,
+                    alpha * 0.30,
                 );
-                paint(&|brush| target.FillGeometry(&path, brush, None::<&ID2D1Brush>));
-                target.PopAxisAlignedClip();
+                paint(&|brush| {
+                    target.DrawTextLayout(
+                        Vector2::new(0.0, 0.0),
+                        &row.layout,
+                        brush,
+                        D2D1_DRAW_TEXT_OPTIONS_ENABLE_COLOR_FONT,
+                    );
+                });
             }
-            return Ok(());
+            target.SetTransform(&Matrix3x2::identity());
+            target.PopAxisAlignedClip();
         }
-
-        // Fall back for the whole layout so partial outlines never obscure native glyphs.
-        self.ink(
-            layout,
-            Vector2::new(origin.X, origin.Y + shadow_offset),
-            palette.shadow,
-            alpha * 0.30,
-        );
-        paint(&|brush| unsafe {
-            target.DrawTextLayout(
-                origin,
-                layout,
-                brush,
-                D2D1_DRAW_TEXT_OPTIONS_CLIP | D2D1_DRAW_TEXT_OPTIONS_ENABLE_COLOR_FONT,
-            );
-        });
         Ok(())
     }
 
@@ -781,7 +872,8 @@ impl Canvas<'_> {
         width: f32,
         height: f32,
         effects: &Effects,
-    ) -> Result<()> {
+    ) -> Result<bool> {
+        let mut scrolling = false;
         let palette = palette(content, style.theme, style.effective_colors());
         if effects.shell > 0.0 {
             let shell = rounded(rect(1.5, 1.5, width - 1.5, height - 1.5), 18.0);
@@ -813,20 +905,16 @@ impl Canvas<'_> {
                 width - 16.0,
                 top + offset + style.primary_height() as f32,
             );
-            let layout = self.layout(
-                &content.text,
-                area,
-                style.font_size as f32,
-                style.align,
-                DWRITE_FONT_WEIGHT_SEMI_BOLD,
-            )?;
+            let row = self.row(0, &content.text, area, style.font_size as f32, style.align)?;
+            scrolling |= row.overflows();
             self.lyric(
-                &layout,
+                &row,
                 area,
+                effects.progress,
                 &palette,
                 palette.primary,
                 ease,
-                effects.progress,
+                if style.karaoke { effects.progress } else { 0.0 },
                 (style.font_size as f32 * 0.10).clamp(2.4, 3.2),
                 style.effective_colors(),
             )?;
@@ -839,19 +927,31 @@ impl Canvas<'_> {
                 width - 16.0,
                 top + style.secondary_height() as f32,
             );
-            let layout = self.layout(
+            let row = self.row(
+                1,
                 text,
                 area,
                 (style.secondary_height() - 6) as f32,
                 style.align,
-                DWRITE_FONT_WEIGHT_MEDIUM,
             )?;
+            // The next line has no clock yet. Preview its beginning until it becomes active.
+            scrolling |= translation && row.overflows();
             let draw = |dx: f32, dy: f32, alpha: f32| {
                 self.lyric(
-                    &layout,
-                    rect(area.left + dx, area.top + dy, area.right + dx, area.bottom + dy),
+                    &row,
+                    rect(
+                        area.left + dx,
+                        area.top + dy,
+                        area.right + dx,
+                        area.bottom + dy,
+                    ),
+                    if translation { effects.progress } else { 0.0 },
                     &palette,
-                    if translation { palette.accent } else { palette.secondary },
+                    if translation {
+                        palette.accent
+                    } else {
+                        palette.secondary
+                    },
                     alpha,
                     0.0,
                     ((style.secondary_height() - 6) as f32 * 0.10).clamp(1.8, 2.2),
@@ -872,16 +972,21 @@ impl Canvas<'_> {
         }
         if style.romaji(content) {
             let area = rect(16.0, top, width - 16.0, top + 21.0);
-            let layout = self.layout(
-                &content.romaji,
+            let row = self.row(2, &content.romaji, area, 14.0, style.align)?;
+            scrolling |= row.overflows();
+            self.lyric(
+                &row,
                 area,
-                14.0,
-                style.align,
-                DWRITE_FONT_WEIGHT_MEDIUM,
+                effects.progress,
+                &palette,
+                palette.secondary,
+                1.0,
+                0.0,
+                1.8,
+                style.effective_colors(),
             )?;
-            self.lyric(&layout, area, &palette, palette.secondary, 1.0, 0.0, 1.8, style.effective_colors())?;
         }
-        Ok(())
+        Ok(scrolling)
     }
 
     fn toolbar(
@@ -907,6 +1012,17 @@ impl Canvas<'_> {
                 LyricAlign::Left,
                 DWRITE_FONT_WEIGHT_SEMI_BOLD,
             )?;
+            // Only the toolbar title shares horizontal space with buttons.
+            unsafe {
+                let ellipsis = self.renderer.text.CreateEllipsisTrimmingSign(&layout)?;
+                layout.SetTrimming(
+                    &DWRITE_TRIMMING {
+                        granularity: DWRITE_TRIMMING_GRANULARITY_CHARACTER,
+                        ..Default::default()
+                    },
+                    &ellipsis,
+                )?;
+            }
             self.ink(
                 &layout,
                 Vector2::new(area.left, area.top),
@@ -1041,7 +1157,106 @@ mod tests {
     use super::*;
 
     #[test]
-    fn normal_lyrics_have_vector_outlines_and_trimmed_lyrics_still_render() {
+    fn compact_line_fits_without_motion_and_resize_invalidates_layout() {
+        let mut renderer = Renderer::new().unwrap();
+        renderer
+            .frame(SIZE { cx: 720, cy: 48 }, 96, false, |canvas, _, _| {
+                let text = "这是一句略长的中文测试文字，需要把最后几个字显示完整";
+                let area = rect(16.0, 0.0, 704.0, 48.0);
+                let size = 30.0;
+                let layout = canvas.layout(
+                    text,
+                    area,
+                    size,
+                    LyricAlign::Center,
+                    DWRITE_FONT_WEIGHT_SEMI_BOLD,
+                )?;
+                let mut before = DWRITE_TEXT_METRICS::default();
+                unsafe { layout.GetMetrics(&mut before)? };
+                let row = canvas.row(0, text, area, size, LyricAlign::Center)?;
+                assert!(before.width > row.width);
+                assert!(row.metrics.width <= row.width && row.metrics.width >= before.width * 0.81);
+                assert!(row.metrics.left > 0.0);
+                assert_eq!(row.offset(0.8), 0.0);
+                let cached = row.layout.clone();
+                drop(row);
+                assert_eq!(
+                    canvas.row(0, text, area, size, LyricAlign::Center)?.layout,
+                    cached
+                );
+                let narrow = rect(16.0, 0.0, 444.0, 48.0);
+                let row = canvas.row(0, text, narrow, size, LyricAlign::Left)?;
+                assert_ne!(row.layout, cached);
+                assert!(row.overflows());
+                assert_eq!(row.metrics.left, 0.0);
+                assert!(row.offset(0.3) < row.offset(0.7));
+                Ok(())
+            })
+            .unwrap();
+    }
+
+    #[test]
+    fn every_palette_reveals_the_tail_even_with_karaoke_off() {
+        let mut renderer = Renderer::new().unwrap();
+        let mut content = Content {
+            text: format!("{}█", "i ".repeat(90)),
+            accent_color: Some(0x12abcd),
+            playing: true,
+            ..Default::default()
+        };
+        let mut style = LyricStyle {
+            width: 460,
+            karaoke: false,
+            ..Default::default()
+        };
+        let render = |renderer: &mut Renderer, content: &Content, style: LyricStyle, progress| {
+            let size = SIZE {
+                cx: style.width,
+                cy: style.height(content),
+            };
+            let effects = Effects {
+                shell: 0.0,
+                hover_button: None,
+                line: 1.0,
+                progress,
+            };
+            let (frame, scrolling) = renderer.render(content, style, size, 96, effects).unwrap();
+            let pixels = frame.pixels();
+            let rows = pixels.chunks_exact(size.cx as usize);
+            let mut tail = 0;
+            for row in rows {
+                assert!(row[..14].iter().chain(&row[446..]).all(|&p| p == 0));
+                tail += row[432..443].iter().filter(|&&p| p >> 24 == 255).count();
+            }
+            (scrolling, tail)
+        };
+        for theme in [
+            LyricTheme::Night,
+            LyricTheme::Contrast,
+            LyricTheme::Warm,
+            LyricTheme::Accent,
+            LyricTheme::Custom,
+        ] {
+            style.theme = theme;
+            style.colors = (theme == LyricTheme::Custom).then_some(LyricColors {
+                gradient: true,
+                ..Default::default()
+            });
+            let (scrolling, start) = render(&mut renderer, &content, style, 0.0);
+            let (_, end) = render(&mut renderer, &content, style, 1.0);
+            assert!(scrolling && end > start + 100, "{theme:?} {start} {end}");
+        }
+        content.next_text = std::mem::replace(&mut content.text, "短句".into());
+        assert!(!render(&mut renderer, &content, style, 0.5).0);
+        content.translation = std::mem::take(&mut content.next_text);
+        assert!(render(&mut renderer, &content, style, 0.5).0);
+        content.romaji = std::mem::take(&mut content.translation);
+        style.show_romaji = true;
+        assert!(render(&mut renderer, &content, style, 0.5).0);
+    }
+
+    #[test]
+    fn normal_and_scrolling_lyrics_have_vector_outlines() {
         let mut renderer = Renderer::new().unwrap();
         let surface = renderer
             .frame(SIZE { cx: 210, cy: 50 }, 96, false, |canvas, _, _| {
@@ -1060,16 +1275,14 @@ mod tests {
                 assert!(bounds.top >= area.top && bounds.bottom > bounds.top);
 
                 let area = rect(10.0, 0.0, 110.0, 50.0);
-                let layout = canvas.layout(
-                    &"Night ride ".repeat(20),
-                    area,
-                    28.0,
-                    LyricAlign::Left,
-                    DWRITE_FONT_WEIGHT_SEMI_BOLD,
-                )?;
-                assert!(canvas.lyric_path(&layout, origin).is_err());
+                let row =
+                    canvas.row(0, &"Night ride ".repeat(20), area, 28.0, LyricAlign::Center)?;
+                assert!(row.outlines.is_some());
+                assert!(row.overflows());
+                assert_eq!(row.offset(0.0), 0.0);
+                assert_eq!(row.offset(1.0), row.metrics.width - row.width);
                 let palette = palette(&Content::default(), LyricTheme::Contrast, None);
-                canvas.lyric(&layout, area, &palette, ICE, 1.0, 0.5, 2.8, None)
+                canvas.lyric(&row, area, 0.5, &palette, ICE, 1.0, 0.5, 2.8, None)
             })
             .unwrap();
         let pixels = surface.pixels();

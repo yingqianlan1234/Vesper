@@ -351,7 +351,7 @@ html[data-ambient='off'] .nr-ambient-layer *,
   border-radius: var(--r-pill);
   background: var(--nr-surface-pill);
   border: 1px solid var(--nr-border);
-  transition: border-color var(--dur-press), background var(--dur-press);
+  transition: border-color var(--dur-press), background-color var(--dur-press);
 }
 
 .nr-brand-tuner[data-expanded='true'] {
@@ -6281,7 +6281,7 @@ html[data-hidden='true'] *::after {
   display: none;
 }
 
-:root:is([data-theme='obsidian'], [data-theme='night-radio']) :is(.home-daily, .home-features .nr-resume, .nr-dock-island) {
+:root:is([data-theme='obsidian'], [data-theme='night-radio']) :is(.home-daily, .home-features .nr-resume) {
   background: var(--nr-surface-card);
   border: 1px solid var(--nr-border);
   box-shadow: var(--shadow-card);
@@ -6297,7 +6297,7 @@ html[data-hidden='true'] *::after {
   padding-bottom: 8px;
 }
 
-:root[data-theme='warm'] :is(.home-daily, .home-features .nr-resume, .nr-dock-island) {
+:root[data-theme='warm'] :is(.home-daily, .home-features .nr-resume) {
   background: var(--nr-surface-card);
   border: 1px solid var(--nr-border);
   backdrop-filter: none;
@@ -6339,8 +6339,8 @@ html[data-hidden='true'] *::after {
   box-shadow: 0 0 5px #abedff, 0 0 12px #a082ff;
 }
 
-/* 首页与收起的播放岛共用材质，展开后的舞台保留原有背景。 */
-:root[data-theme='crystal'] :is(.home-daily, .home-features .nr-resume, .app:not([data-view='stage']) .nr-dock-transition-surface) {
+/* 首页保留各主题的独立纹理。 */
+:root[data-theme='crystal'] :is(.home-daily, .home-features .nr-resume) {
   border-color: var(--nr-border);
   background:
     linear-gradient(122deg, transparent 63%, #e2f3ff 63%, #fff 79%, #edf7ff 79%),
@@ -6348,7 +6348,7 @@ html[data-hidden='true'] *::after {
   box-shadow: inset 0 -2px #d9edfa, inset 0 1px white, 0 4px 10px #27699a12;
 }
 
-:root[data-theme='sakura-mist'] :is(.home-daily, .home-features .nr-resume, .app:not([data-view='stage']) .nr-dock-transition-surface) {
+:root[data-theme='sakura-mist'] :is(.home-daily, .home-features .nr-resume) {
   border-color: white;
   background:
     radial-gradient(ellipse 48% 110% at 100% 0%, #efa6c32b 45%, transparent 46%),
@@ -6357,7 +6357,7 @@ html[data-hidden='true'] *::after {
   box-shadow: inset 0 3px 8px white, 0 8px 20px #b035601a, 0 2px 4px #b0356012;
 }
 
-:root[data-theme='plum-velvet'] :is(.home-daily, .home-features .nr-resume, .app:not([data-view='stage']) .nr-dock-transition-surface) {
+:root[data-theme='plum-velvet'] :is(.home-daily, .home-features .nr-resume) {
   border-color: var(--nr-border-hi);
   background:
     repeating-linear-gradient(110deg, #ffb19906 0 1px, transparent 1px 4px),

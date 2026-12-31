@@ -82,6 +82,13 @@ export const FloatingDock = memo(function FloatingDock({
 }) {
   const [openPopover, setOpenPopover] = useState(false);
   const volumeControl = useRef(null);
+  const reflection = useRef(null);
+  const moveReflection = event => {
+    if (event.pointerType === 'touch' || document.documentElement.dataset.inactive !== 'false') return;
+    // The dock is centered in both views. Only move this small layer, with no layout measurement.
+    const offset = event.clientX - window.innerWidth / 2;
+    reflection.current.style.transform = 'translateX(' + offset + 'px)';
+  };
 
   useEffect(() => {
     const control = volumeControl.current;
@@ -453,7 +460,8 @@ export const FloatingDock = memo(function FloatingDock({
     >
       {playbackStatus}
       {popoverNode}
-      <div className="nr-dock-island">
+      <div className="nr-dock-island" onPointerMove={moveReflection}>
+        <span className="nr-dock-reflection" aria-hidden="true"><span ref={reflection} /></span>
         {currentTrackBlock}
         <div className="player">
           <div className="nr-transport-keys">

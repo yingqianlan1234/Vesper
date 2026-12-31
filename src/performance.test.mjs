@@ -43,9 +43,32 @@ try{const built=await build({configFile:false,logLevel:'error',plugins:[react(),
    Object.defineProperty(document, 'hidden', { configurable: true, value: hidden });
    document.dispatchEvent(new Event('visibilitychange'));
  };
+ // The desktop can remain visible behind another app. Drop frame work but keep the media clock.
+ setHidden(false);
+ const frames = new Map();
+ let frameId = 0;
+ window.requestAnimationFrame = callback => { frames.set(++frameId, callback); return frameId; };
+ window.cancelAnimationFrame = id => frames.delete(id);
+ document.hasFocus = () => true;
+ window.dispatchEvent(new Event('focus'));
+ assert.equal(document.documentElement.dataset.inactive, 'false');
+ assert.equal(frames.size, 1);
+ window.dispatchEvent(new Event('blur'));
+ assert.equal(document.documentElement.dataset.inactive, 'true');
+ assert.equal(frames.size, 0);
+ a.currentTime = 0.7;
+ a.dispatchEvent(new Event('timeupdate'));
+ assert.equal(frames.size, 0);
+ assert.ok(document.querySelector('.current-line [data-singing]'));
+ window.dispatchEvent(new Event('focus'));
+ assert.equal(frames.size, 1);
  const slider = document.querySelector('input[aria-label="播放进度"]');
  const hiddenBefore = globalThis.__progressEvents;
  setHidden(true);
+ assert.equal(document.documentElement.dataset.inactive, 'true');
+ assert.equal(frames.size, 0);
+ delete window.requestAnimationFrame;
+ delete window.cancelAnimationFrame;
  await wait(() => !document.querySelector('.current-line'));
  assert.equal(fills().length, 0, '隐藏主窗口释放逐字动画');
  for (let i = 1; i <= 3; i++) {
@@ -57,6 +80,7 @@ try{const built=await build({configFile:false,logLevel:'error',plugins:[react(),
  }
  assert.equal(globalThis.__progressEvents - hiddenBefore, 3, '隐藏时逐事件计时不能中断');
  setHidden(false);
+ assert.equal(document.documentElement.dataset.inactive, 'false');
  await wait(() => slider.value === '3' && document.querySelector('.current-line')?.textContent === '乙行');
  setHidden(true);
  await wait(() => !document.querySelector('.current-line'));

@@ -1,0 +1,154 @@
+/* Only the compact controls are glass. The expanding stage keeps its opaque backing. */
+:root {
+  --glass-glint: rgb(255 255 255 / 28%);
+  --glass-sheen: rgb(255 255 255 / 8%);
+  --glass-edge: color-mix(in srgb, var(--nr-accent) 24%, var(--nr-border-hi));
+  --glass-shadow: color-mix(in srgb, var(--nr-night-0) 38%, transparent);
+  --glass-tint: color-mix(in srgb, var(--nr-surface-dialog) 84%, transparent);
+  --glass-rim: inset 0 1px 0 var(--glass-glint), inset 0 -1px 0 var(--glass-edge),
+    inset 1px 0 2px var(--glass-sheen), inset -1px 0 2px var(--glass-sheen);
+  --glass-lens:
+    radial-gradient(ellipse 48% 92% at 16% -22%, var(--glass-sheen), transparent),
+    radial-gradient(ellipse 34% 78% at 89% 128%, var(--nr-accent-soft), transparent),
+    linear-gradient(112deg, var(--glass-sheen), transparent 26%, transparent 68%, var(--glass-sheen));
+}
+
+:root[data-tone='light'] {
+  --glass-glint: rgb(255 255 255 / 94%);
+  --glass-sheen: rgb(255 255 255 / 36%);
+  --glass-edge: color-mix(in srgb, var(--nr-accent) 18%, var(--nr-border-hi));
+  --glass-shadow: color-mix(in srgb, var(--nr-accent) 13%, transparent);
+}
+
+/* Keep the two matte themes softer and retain their original corners. */
+:root:is([data-theme='warm'], [data-theme='plum-velvet']) {
+  --glass-glint: color-mix(in srgb, var(--nr-ink) 19%, transparent);
+  --glass-sheen: color-mix(in srgb, var(--nr-ink) 5%, transparent);
+  --glass-tint: color-mix(in srgb, var(--nr-surface-dialog) 91%, transparent);
+}
+
+.app[data-stage-visible='false'] .nr-dock-transition-surface {
+  background: var(--nr-surface-dialog);
+  box-shadow: 0 10px 30px -10px var(--glass-shadow);
+  border-color: transparent;
+}
+
+:root:is([data-theme='obsidian'], [data-theme='warm'], [data-theme='plum-velvet'])
+  .app[data-stage-visible='false'] .nr-dock-transition-surface {
+  border-radius: var(--r-cover-md);
+}
+
+.nr-dock-island {
+  position: relative;
+  isolation: isolate;
+  border-color: var(--glass-edge);
+  background-image: var(--glass-lens);
+  box-shadow: var(--glass-rim);
+}
+
+.nr-dock-shell.is-stage {
+  bottom: calc(var(--nr-dock-bottom) + 10px);
+  padding-inline: calc(var(--nr-dock-margin) + 10px);
+}
+
+.is-stage .nr-dock-island {
+  background-color: var(--nr-surface);
+  box-shadow: var(--glass-rim), 0 6px 18px -8px var(--glass-shadow);
+}
+
+.topbar :is(.nr-brand-tuner, .nr-top-back, .account, .account-name, .nr-top-settings-btn) {
+  background-image: var(--glass-lens);
+  box-shadow: var(--glass-rim);
+}
+
+.nr-dock-island .nr-play-pebble {
+  background-image: radial-gradient(ellipse 76% 48% at 42% 0%, #ffffff62, transparent),
+    radial-gradient(ellipse 68% 32% at 55% 104%, #ffffff42, transparent);
+  box-shadow: inset 0 1px 1px #ffffff9c, inset 0 -2px 4px #0002,
+    0 6px 18px -4px color-mix(in srgb, var(--nr-accent) 48%, transparent);
+}
+
+/* Clip only the reflection so popovers, focus rings and tooltips remain visible. */
+.nr-dock-reflection {
+  display: none;
+}
+
+@media (hover: hover) and (prefers-reduced-motion: no-preference) and (forced-colors: none) {
+  :root[data-inactive='false'] .nr-dock-reflection {
+    display: block;
+    position: absolute;
+    pointer-events: none;
+    z-index: -1;
+    inset: -1px;
+    border-radius: inherit;
+    overflow: hidden;
+    opacity: 0;
+    transition: opacity var(--dur-ui) var(--ease-out);
+  }
+
+  :root[data-inactive='false'] .nr-dock-island:hover .nr-dock-reflection {
+    opacity: 1;
+  }
+
+  .nr-dock-reflection > span {
+    display: block;
+    position: absolute;
+    left: 50%;
+    margin-left: -120px;
+    width: 240px;
+    height: 100%;
+    background:
+      radial-gradient(ellipse 50% 2px at 50% 0, var(--glass-glint), transparent),
+      radial-gradient(ellipse 50% 80% at 50% 0, var(--nr-accent-soft), transparent);
+    transition: transform 140ms var(--ease-out);
+  }
+}
+
+.nr-dock-island .nr-play-pebble::before {
+  content: '';
+  position: absolute;
+  inset: 3px;
+  pointer-events: none;
+  border-radius: inherit;
+  background: radial-gradient(ellipse 27% 9% at 50% 6%, #fff9, transparent);
+  transform: rotate(-26deg);
+  transition: transform var(--dur-stage) var(--ease-out);
+}
+
+.nr-dock-island .nr-play-pebble:is(:hover, :focus-visible)::before {
+  transform: rotate(32deg);
+}
+
+/* Never sample the full-size morph surface or stack two blurs on the dock. */
+@supports ((backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px))) {
+  :root[data-inactive='false'] :is(
+    .app[data-stage-visible='false'] .nr-dock-transition-surface,
+    .is-stage .nr-dock-island,
+    .nr-mini-popover
+  ) {
+    background-color: var(--glass-tint);
+    -webkit-backdrop-filter: blur(16px) saturate(135%);
+    backdrop-filter: blur(16px) saturate(135%);
+  }
+}
+
+:root[data-inactive='true'] :is(.nr-orb, .nr-stage-halo, .nr-wave-card, .current .cover,
+  .nr-eq-bars i, .home-record),
+:root[data-inactive='true'] .home-daily::before,
+:root[data-inactive='true'] .home-daily::after {
+  animation-play-state: paused !important;
+}
+
+:root[data-inactive='true'] :is(.home-daily, .home-features .nr-resume, .nr-search-scrim, .nr-suggest-panel) {
+  -webkit-backdrop-filter: none;
+  backdrop-filter: none;
+}
+
+@media (prefers-reduced-transparency: reduce), (forced-colors: active) {
+  :root :is(.app[data-stage-visible='false'] .nr-dock-transition-surface,
+    .is-stage .nr-dock-island, .nr-mini-popover) {
+    background-color: var(--nr-surface-dialog) !important;
+    -webkit-backdrop-filter: none !important;
+    backdrop-filter: none !important;
+  }
+}

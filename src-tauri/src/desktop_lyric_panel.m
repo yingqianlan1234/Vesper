@@ -97,7 +97,27 @@ static void setControlFace(NSButton *button, NSString *symbol, NSString *fallbac
     }];
 }
 
-@interface LyricView : NSView
+typedef struct {
+    CGFloat size, width;
+} LyricMetrics;
+
+static LyricMetrics measureLine(NSString *text, CGFloat size, BOOL primary, CGFloat available) {
+    NSFontWeight weight = primary ? NSFontWeightBold : NSFontWeightMedium;
+    CGFloat width = ceil([text sizeWithAttributes:@{
+        NSFontAttributeName:[NSFont systemFontOfSize:size weight:weight]
+    }].width) + 1;
+    if (width > available) {
+        size *= MAX(0.82, (available - 4) / width);
+        width = ceil([text sizeWithAttributes:@{
+            NSFontAttributeName:[NSFont systemFontOfSize:size weight:weight]
+        }].width) + 1;
+    }
+    return (LyricMetrics){size, width};
+}
+
+@interface LyricView : NSView {
+    LyricMetrics _rows[3];
+}
 @property(nonatomic, strong) NSMutableDictionary *style;
 @property(nonatomic, copy) NSDictionary *content;
 @property(nonatomic, strong) NSStackView *toolbar;
@@ -220,6 +240,9 @@ static void setControlFace(NSButton *button, NSString *symbol, NSString *fallbac
     NSRect frame = NSMakeRect(p.x, p.y, width, height);
     if (!NSEqualRects(frame, panel.frame)) [panel setFrame:frame display:YES];
     _toolbar.frame = NSMakeRect(width - 318, 2, 306, 28);
+    _rows[0] = measureLine(_content[@"text"], size, YES, width - 36);
+    _rows[1] = measureLine(self.secondary, size * 0.66, NO, width - 36);
+    _rows[2] = measureLine(_content[@"romaji"], 15, NO, width - 36);
 }
 
 - (void)updateTrackingAreas {
@@ -255,6 +278,7 @@ static void setControlFace(NSButton *button, NSString *symbol, NSString *fallbac
         }
         [NSUserDefaults.standardUserDefaults setObject:_style forKey:StyleKey];
     }
+    [self refresh];
     [self saveOrigin];
     [self publish];
 }
@@ -288,23 +312,34 @@ static void setControlFace(NSButton *button, NSString *symbol, NSString *fallbac
     return rgb([theme isEqual:@"contrast"] ? 0xffb85c : [theme isEqual:@"warm"] ? 0xf5b762 : 0xf2a65a);
 }
 
-- (void)drawLine:(NSString *)text y:(CGFloat)y size:(CGFloat)size color:(NSColor *)color primary:(BOOL)primary {
+- (void)drawLine:(NSString *)text y:(CGFloat)y row:(NSUInteger)row color:(NSColor *)color {
     if (!text.length) return;
+    BOOL primary = row == 0;
+    CGFloat size = _rows[row].size, width = _rows[row].width;
+    CGFloat available = NSWidth(self.bounds) - 36;
+    CGFloat x = 18;
+    if (width > available) {
+        if (row != 1 || self.showsTranslation) {
+            CGFloat hold = MIN(0.12, 0.45 * available / width);
+            x -= (width - available) * MIN(1, MAX(0, (self.progress - hold) / (1 - 2 * hold)));
+        }
+    } else if (![_style[@"align"] isEqual:@"left"]) {
+        x = (NSWidth(self.bounds) - width) / 2;
+    }
+    [NSGraphicsContext saveGraphicsState];
+    NSRectClip(NSMakeRect(18, 0, available, NSHeight(self.bounds)));
     NSShadow *shadow = [NSShadow new];
     shadow.shadowColor = NSColor.blackColor;
     shadow.shadowBlurRadius = 3;
     shadow.shadowOffset = NSMakeSize(0, -1);
     NSMutableParagraphStyle *paragraph = [NSMutableParagraphStyle new];
-    paragraph.lineBreakMode = NSLineBreakByTruncatingTail;
+    paragraph.lineBreakMode = NSLineBreakByClipping;
     NSMutableDictionary *attrs = [@{NSFontAttributeName:[NSFont systemFontOfSize:size weight:primary ? NSFontWeightBold : NSFontWeightMedium],
         NSForegroundColorAttributeName:color, NSShadowAttributeName:shadow, NSParagraphStyleAttributeName:paragraph} mutableCopy];
-    CGFloat width = MIN(NSWidth(self.bounds) - 36, ceil([text sizeWithAttributes:attrs].width) + 1);
-    CGFloat x = [_style[@"align"] isEqual:@"left"] ? 18 : (NSWidth(self.bounds) - width) / 2;
     NSRect rect = NSMakeRect(x, y, width, ceil(size * 1.45));
     // 只有自定义主题才用用户颜色，其余主题走主题 palette。
     NSDictionary *colors = [_style[@"theme"] isEqual:@"custom"] ? _style[@"colors"] : nil;
     if (colors) {
-        [NSGraphicsContext saveGraphicsState];
         CGContextRef context = NSGraphicsContext.currentContext.CGContext;
         [shadow set];
         CGContextBeginTransparencyLayer(context, NULL);
@@ -338,6 +373,7 @@ static void setControlFace(NSButton *button, NSString *symbol, NSString *fallbac
         [text drawInRect:rect withAttributes:attrs];
         [NSGraphicsContext restoreGraphicsState];
     }
+    [NSGraphicsContext restoreGraphicsState];
 }
 
 - (void)drawRect:(NSRect)dirty {
@@ -354,11 +390,11 @@ static void setControlFace(NSButton *button, NSString *symbol, NSString *fallbac
     BOOL warm = [_style[@"theme"] isEqual:@"warm"];
     NSColor *color = [_content[@"playing"] boolValue] ? rgb(warm ? 0xfff4e0 : 0xffffff) : rgb(warm ? 0xc7b299 : 0xcbd5e1);
     CGFloat y = 32;
-    [self drawLine:_content[@"text"] y:y size:font color:color primary:YES];
+    [self drawLine:_content[@"text"] y:y row:0 color:color];
     y += ceil(font * 1.4);
     if (self.secondary.length) {
         if (self.showsTranslation) {
-            [self drawLine:self.secondary y:y size:font * 0.66 color:self.accent primary:NO];
+            [self drawLine:self.secondary y:y row:1 color:self.accent];
         } else {
             // Composite each complete line, including its gradient and shadow.
             CGContextRef ctx = NSGraphicsContext.currentContext.CGContext;
@@ -368,14 +404,14 @@ static void setControlFace(NSButton *button, NSString *symbol, NSString *fallbac
                 CGContextTranslateCTM(ctx, offsets[i].x, offsets[i].y);
                 CGContextSetAlpha(ctx, i == 4 ? 0.45 : 0.25);
                 CGContextBeginTransparencyLayer(ctx, NULL);
-                [self drawLine:self.secondary y:y size:font * 0.66 color:self.accent primary:NO];
+                [self drawLine:self.secondary y:y row:1 color:self.accent];
                 CGContextEndTransparencyLayer(ctx);
                 CGContextRestoreGState(ctx);
             }
         }
         y += ceil(font * 0.92) + 2;
     }
-    if ([_style[@"showRomaji"] boolValue]) [self drawLine:_content[@"romaji"] y:y size:15 color:rgb(0xcbd5e1) primary:NO];
+    if ([_style[@"showRomaji"] boolValue]) [self drawLine:_content[@"romaji"] y:y row:2 color:rgb(0xcbd5e1)];
 }
 
 - (void)probeLock {
@@ -407,7 +443,10 @@ static void setControlFace(NSButton *button, NSString *symbol, NSString *fallbac
         [_style[@"layout"] isEqual:@"dual"] ? self.accent : rgb(0xf0f4fa));
     [_animation invalidate];
     _animation = nil;
-    if (self.window.visible && [_content[@"playing"] boolValue] && [_style[@"karaoke"] boolValue] &&
+    CGFloat available = NSWidth(self.bounds) - 36;
+    BOOL scrolling = _rows[0].width > available || (self.showsTranslation && _rows[1].width > available)
+        || ([_style[@"showRomaji"] boolValue] && _rows[2].width > available);
+    if (self.window.visible && [_content[@"playing"] boolValue] && ([_style[@"karaoke"] boolValue] || scrolling) &&
         [_content[@"durationMs"] doubleValue] > 0 && self.progress < 1) {
         _animation = [NSTimer scheduledTimerWithTimeInterval:1./30 repeats:YES block:^(NSTimer *timer) {
             self.needsDisplay = YES;

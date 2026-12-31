@@ -7,6 +7,59 @@ export const AUTO_RECOVERY_WINDOW_MS = 60000;
 export const MIN_AUTO_RECOVERY_GAP_MS = 1500;
 export const SEEK_RECOVERY_DEBOUNCE_MS = 350;
 
+// Use one clock at a time. An in-flight host wait can be reused across rapid
+// focus changes, but must never check playback while the JS interval is active.
+export function watchPlaybackClock(check, intervalMs, waitForHost) {
+  let stopped = false;
+  let pending = false;
+  let timer = null;
+  const startInterval = () => {
+    if (timer != null || stopped) return;
+    timer = setInterval(check, intervalMs);
+    timer?.unref?.();
+  };
+  const pollHost = async () => {
+    if (pending) return;
+    pending = true;
+    try {
+      while (!stopped && timer == null) {
+        try {
+          await waitForHost();
+        } catch {
+          startInterval();
+          return;
+        }
+        if (!stopped && timer == null) check();
+      }
+    } finally {
+      pending = false;
+    }
+  };
+  const syncClock = event => {
+    const background = document.hidden || !document.hasFocus();
+    if (waitForHost && background) {
+      clearInterval(timer);
+      timer = null;
+      void pollHost();
+    } else {
+      const switched = timer == null;
+      startInterval();
+      if (event && !background && (switched || !waitForHost)) check();
+    }
+  };
+  window.addEventListener('focus', syncClock);
+  window.addEventListener('blur', syncClock);
+  document.addEventListener('visibilitychange', syncClock);
+  syncClock();
+  return () => {
+    stopped = true;
+    clearInterval(timer);
+    window.removeEventListener('focus', syncClock);
+    window.removeEventListener('blur', syncClock);
+    document.removeEventListener('visibilitychange', syncClock);
+  };
+}
+
 export function isAudioStreamBroken(audioEl, streamBrokenFlag = false) {
   if (streamBrokenFlag) return true;
   if (!audioEl) return false;
@@ -66,6 +119,20 @@ export function recordAutoRecovery(
   tracker.attempts = recent;
   tracker.lastAt = now;
   return recent.length;
+}
+
+// A same-position seek can restart the media pipeline without replacing the source.
+// Skip live/unseekable media and gaps where the seek could jump to a different range.
+export function canReseekBufferedAudio(audio) {
+  if (audio.paused || audio.ended || audio.seeking || audio.error || audio.readyState < 3) return false;
+  const time = audio.currentTime;
+  const contains = (ranges, ahead) => {
+    for (let i = 0; i < ranges.length; i++) {
+      if (ranges.start(i) <= time && time + ahead < ranges.end(i)) return true;
+    }
+    return false;
+  };
+  return time > 0 && contains(audio.buffered, 0.5) && contains(audio.seekable, 0);
 }
 
 export function shouldTriggerStallRecovery({

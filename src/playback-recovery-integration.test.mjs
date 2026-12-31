@@ -22,6 +22,9 @@ const temp = await mkdtemp(join(tmpdir(), 'prism-recovery-'));
 const dom = new JSDOM('<div id="root"></div>', { url: 'http://localhost' });
 globalThis.window = dom.window;
 globalThis.document = dom.window.document;
+let hidden = false;
+Object.defineProperty(document, 'hidden', { configurable: true, get: () => hidden });
+document.hasFocus = () => !hidden;
 Object.defineProperty(globalThis, 'navigator', { value: dom.window.navigator, configurable: true });
 for (const n of ['MutationObserver', 'HTMLElement', 'Event', 'KeyboardEvent', 'MouseEvent']) {
   globalThis[n] = dom.window[n];
@@ -127,10 +130,16 @@ let neteaseOffline = false;
 let qqSeq = 0;
 let qqOffline = false;
 let holdNeteaseResolve = null;
+let hostTick;
+globalThis.isTauri = true;
 
 window.__TAURI_INTERNALS__ = {
   invoke: async cmd => {
     switch (cmd) {
+      case 'host_capabilities':
+        return { qqMusic: true, playbackWatch: true, closeBehavior: false, desktopLyric: false, globalShortcuts: false };
+      case 'playback_watch_tick':
+        return new Promise(resolve => { hostTick = resolve; });
       case 'playback_state_load':
         return { status: 'empty' };
       case 'playback_state_save':
@@ -423,7 +432,53 @@ try {
   }
   timings.maxAttempts = 4;
 
-  // 9. 第四次取流跨过窗口边界，首次记录过期后仍可重试。
+  // 9. 后台卡住时，已缓冲的部分先原位续播，不能直接丢弃缓存。
+  const beforeStall = qqSeq;
+  const previousLoads = loadCount;
+  const currentTime = Object.getOwnPropertyDescriptor(dom.window.HTMLMediaElement.prototype, 'currentTime');
+  const seeks = [];
+  Object.defineProperties(audio, {
+    buffered: { configurable: true, value: { length: 1, start: () => 55, end: () => 100 } },
+    seekable: { configurable: true, value: { length: 1, start: () => 0, end: () => 220 } },
+    currentTime: {
+      configurable: true,
+      get: currentTime.get,
+      set(value) {
+        seeks.push(value);
+        currentTime.set.call(this, value);
+      },
+    },
+  });
+  // 模拟后台 timeupdate 延迟，媒体时钟本身仍在正常前进。
+  for (const t of [73, 74, 75, 76]) {
+    currentTime.set.call(audio, t);
+    mock.timers.tick(timings.intervalMs);
+  }
+  assert.deepEqual(seeks, []);
+  mock.timers.tick(2 * timings.intervalMs);
+  assert.deepEqual(seeks, [76], '有缓存时先在当前位置重新定位一次');
+  audio.dispatchEvent(new Event('seeked'));
+  audio.dispatchEvent(new Event('playing'));
+  currentTime.set.call(audio, 77);
+  audio.dispatchEvent(new Event('timeupdate'));
+  mock.timers.tick(2 * timings.intervalMs);
+  assert.deepEqual(seeks, [76, 77], '真正前进后才能再次尝试');
+  assert.equal(qqSeq, beforeStall);
+  assert.equal(loadCount, previousLoads);
+
+  // 10. 设备反复发出 playing 却没有推进时，原有重连期限仍然有效。
+  audio.dispatchEvent(new Event('seeked'));
+  for (let i = 0; i < 2; i++) {
+    audio.dispatchEvent(new Event('waiting'));
+    audio.dispatchEvent(new Event('playing'));
+    mock.timers.tick(timings.intervalMs);
+  }
+  await wait(() => qqSeq === beforeStall + 1 && loadCount > previousLoads, '原位续播无效后按原期限重连');
+  assert.equal(audio.currentTime, 77);
+  assert.equal(loadCount, previousLoads + 1);
+  assert(!paused);
+
+  // 11. 第四次取流跨过窗口边界，首次记录过期后仍可重试。
   const realNow = Date.now;
   const base = realNow() + timings.windowMs;
   let seconds = 0;
@@ -444,7 +499,37 @@ try {
     pendingQqResolve = null;
     failResolve(Error('network unavailable'));
     await wait(() => qqSeq === before + 5 && !paused, '第 63 秒仍有额度重试');
-    assert.equal(audio.currentTime, 72);
+    assert.equal(audio.currentTime, 77);
+  } finally {
+    Date.now = realNow;
+  }
+
+  // 12. 后台定时器完全不运行，只让宿主计时返回，仍能检测卡死。
+  const beforeTick = qqSeq;
+  assert.equal(hostTick, undefined, '前台不应启动宿主计时');
+  hidden = true;
+  document.dispatchEvent(new Event('visibilitychange'));
+  const tick = hostTick;
+  assert.equal(typeof tick, 'function');
+  Date.now = () => base + 130000;
+  try {
+    tick();
+    await wait(() => qqSeq === beforeTick + 1 && !paused, '后台仅凭宿主时钟自动恢复');
+    assert.equal(audio.currentTime, 77);
+    const lateTick = hostTick;
+    assert.notEqual(lateTick, tick);
+    playToggle.click();
+    assert(paused);
+    Date.now = () => base + 150000;
+    await sleep(20);
+    audio.dispatchEvent(new Event('waiting'));
+    await sleep(20);
+    lateTick();
+    window.dispatchEvent(new Event('focus'));
+    await new Promise(resolve => setImmediate(resolve));
+    assert.equal(qqSeq, beforeTick + 1, '迟到的宿主时钟和窗口聚焦不应打断手动暂停');
+    assert.equal(hostTick, lateTick, '暂停后不再请求宿主计时');
+    assert(paused);
   } finally {
     Date.now = realNow;
   }
@@ -453,6 +538,7 @@ try {
 } finally {
   mock.timers.reset();
   delete globalThis.__VESPER_RECOVERY_TIMINGS__;
+  delete globalThis.isTauri;
   dom.window.close();
   if (resolve(temp).startsWith(resolve(tmpdir(), 'prism-recovery-'))) {
     await rm(temp, { recursive: true, force: true });

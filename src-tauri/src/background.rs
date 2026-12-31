@@ -293,6 +293,16 @@ fn format_tray_tooltip(title: Option<&str>, artist: Option<&str>, playing: bool)
     tooltip
 }
 
+// One outstanding wait per active player. A slow WebView cannot accumulate ticks.
+#[tauri::command]
+pub(crate) async fn playback_watch_tick(window: WebviewWindow) -> Result<()> {
+    if window.label() != "main" {
+        return Err(err("permission", "仅主窗口可以监测播放状态"));
+    }
+    tokio::time::sleep(std::time::Duration::from_secs(2)).await;
+    Ok(())
+}
+
 #[cfg(windows)]
 #[tauri::command]
 pub(crate) fn tray_status_sync(

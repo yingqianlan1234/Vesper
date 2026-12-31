@@ -17,10 +17,10 @@ test('macOS 支持三源和应用内更新，Windows 专属能力由宿主控制
  assert.deepEqual(mac.local,{...capabilities.local,getCover:true});
  assert.equal(mac.netease,capabilities.netease);
  assert.equal(mac.qqmusic.available,true);
- assert.deepEqual(mac.desktop,{globalShortcuts:false,desktopLyric:true,closeBehavior:false,appUpdater:true,customTitlebar:true,autostart:false,customPlaylistsStorage:true,feedback:false});
- const windows=capabilitiesForHost({qqMusic:true,globalShortcuts:true,desktopLyric:true,closeBehavior:true,appUpdater:true,customTitlebar:true,autostart:true,customPlaylistsStorage:true,localTrackCover:true,feedback:true});
+ assert.deepEqual(mac.desktop,{globalShortcuts:false,desktopLyric:true,closeBehavior:false,playbackWatch:false,appUpdater:true,customTitlebar:true,autostart:false,customPlaylistsStorage:true,feedback:false});
+ const windows=capabilitiesForHost({qqMusic:true,globalShortcuts:true,desktopLyric:true,closeBehavior:true,playbackWatch:true,appUpdater:true,customTitlebar:true,autostart:true,customPlaylistsStorage:true,localTrackCover:true,feedback:true});
  assert.equal(windows.qqmusic.available,true);
- assert.deepEqual(windows.desktop,{globalShortcuts:true,desktopLyric:true,closeBehavior:true,appUpdater:true,customTitlebar:true,autostart:true,customPlaylistsStorage:true,feedback:true});
+ assert.deepEqual(windows.desktop,{globalShortcuts:true,desktopLyric:true,closeBehavior:true,playbackWatch:true,appUpdater:true,customTitlebar:true,autostart:true,customPlaylistsStorage:true,feedback:true});
  assert.equal(capabilitiesForHost(undefined),capabilities);
  assert.equal(capabilitiesForHost({qqMusic:true,neteaseListeningReport:true}).netease.reportListening,true);
  assert.equal(capabilitiesForHost({qqMusic:true}).netease.reportListening,false);

@@ -18,6 +18,7 @@ export function capabilitiesForHost(host) {
    globalShortcuts:host.globalShortcuts,
    desktopLyric:host.desktopLyric,
    closeBehavior:host.closeBehavior,
+   playbackWatch:host.playbackWatch===true,
    appUpdater:host.appUpdater===true,
    customTitlebar:host.customTitlebar===true,
    autostart:host.autostart===true,

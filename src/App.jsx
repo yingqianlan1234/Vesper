@@ -2124,10 +2124,9 @@ export function App({
         }}
         onPlaying={e => {
           setBuffering(false);
-          setPlaying(true);
-          recordRecent();
           const a = e.currentTarget;
           noteAudioPlaying(a.currentTime);
+          recordRecent();
           syncLyric(a.currentTime);
           if (!a.seeking) listening.current.resume(a.currentTime, performance.now(), a.playbackRate);
         }}

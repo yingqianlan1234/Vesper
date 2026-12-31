@@ -38,6 +38,8 @@ import {
   resetRecoveryTracker,
   canRecordAutoRecovery,
   recordAutoRecovery,
+  canReseekBufferedAudio,
+  watchPlaybackClock,
   shouldTriggerStallRecovery,
 } from '../playback-recovery.js';
 
@@ -1807,6 +1809,7 @@ export function usePlayback({
     }
 
     a.currentTime = value;
+    progressWatchRef.current.reseeked = false;
     progressWatchRef.current.seekAt = now;
     progressWatchRef.current.targetTime = value;
     syncLyric(value);
@@ -1819,6 +1822,7 @@ export function usePlayback({
     // load() can queue a zero timeupdate that arrives even after pause cancels recovery.
     if (t === 0 && watch.targetTime > 0 && (recoveringRef.current || streamBrokenRef.current)) return;
     if (Math.abs(t - watch.time) >= 0.05) {
+      watch.reseeked = false;
       watch.time = t;
       watch.at = Date.now();
       watch.seekAt = 0;
@@ -1834,8 +1838,16 @@ export function usePlayback({
 
   const noteAudioPlaying = time => {
     const t = Number.isFinite(time) ? time : 0;
+    const wasPlaying = playingRef.current;
+    setPlaying(true);
     playWantedRef.current = true;
     const watch = progressWatchRef.current;
+    // Repeated waiting/playing events at the same position are not progress.
+    if (wasPlaying && !watch.seekAt) {
+      noteAudioProgress(t);
+      return;
+    }
+    watch.reseeked = false;
     watch.time = t;
     watch.at = Date.now();
     watch.seekAt = 0;
@@ -1853,6 +1865,10 @@ export function usePlayback({
 
   const noteAudioSeeked = (time, readyAndPlaying) => {
     const t = Number.isFinite(time) ? time : 0;
+    if (progressWatchRef.current.reseeked) {
+      noteAudioProgress(t);
+      return;
+    }
     progressWatchRef.current.time = t;
     progressWatchRef.current.at = Date.now();
     if (readyAndPlaying) {
@@ -2312,35 +2328,47 @@ export function usePlayback({
     };
   }, []);
 
-  // 播放卡死看门狗：检测到长时间进度停滞或拖动缓冲卡住时自动重新解析音频流并从断点续播
+  // Startup already has a timeout. Only monitor an active track, including
+  // rebuffering, so a late waiting/stalled event cannot restart a paused clock.
+  const hostWatch = capabilities.desktop?.playbackWatch;
   useEffect(() => {
-    if (!song || (!playing && !buffering)) return undefined;
+    if (!song || !playing) return undefined;
     const { intervalMs, stallTimeoutMs, seekStallTimeoutMs } = getRecoveryTimings();
-    const timer = setInterval(() => {
+    const check = () => {
       const a = audio.current;
       const curSong = songRef.current;
       if (!a || !curSong || a.paused || a.ended || pendingPlay.current || recoveringRef.current) return;
       const watch = progressWatchRef.current;
       if (!playWantedRef.current) return;
-      if (Math.abs(a.currentTime - watch.time) >= 0.05) {
-        noteAudioProgress(a.currentTime);
+      const currentTime = a.currentTime;
+      if (Math.abs(currentTime - watch.time) >= 0.05) {
+        noteAudioProgress(currentTime);
         return;
       }
+      const now = Date.now();
       const triggered = shouldTriggerStallRecovery({
         paused: a.paused,
         ended: a.ended,
         seeking: a.seeking,
         buffering: bufferingRef.current,
         readyState: a.readyState,
-        currentTime: a.currentTime,
+        currentTime,
         lastTime: watch.time,
         lastProgressAt: watch.at,
         seekAt: watch.seekAt,
-        now: Date.now(),
+        now,
         stallTimeoutMs,
         seekStallTimeoutMs,
       });
-      if (!triggered) return;
+      if (!triggered) {
+        // Once per freeze, without moving the deadline for a full reconnect.
+        if (!watch.reseeked && !watch.seekAt && watch.targetTime == null && watch.at > 0 &&
+            now - watch.at >= stallTimeoutMs / 2 && canReseekBufferedAudio(a)) {
+          watch.reseeked = true;
+          try { a.currentTime = currentTime; } catch { /* Reconnect at the original deadline. */ }
+        }
+        return;
+      }
       streamBrokenRef.current = true;
       const resumeAt = watch.targetTime ?? a.currentTime;
       void recoverCurrentStream({
@@ -2354,10 +2382,9 @@ export function usePlayback({
           setStreamMessage(curSong.provider, '音频流长时间无响应，请点击播放重试或切下一首');
         }
       });
-    }, intervalMs);
-    timer?.unref?.();
-    return () => clearInterval(timer);
-  }, [playing, buffering, song]);
+    };
+    return watchPlaybackClock(check, intervalMs, hostWatch ? () => invoke('playback_watch_tick') : null);
+  }, [playing, song, hostWatch]);
 
   // Wake on the next lyric boundary, rechecking the media clock after stalls and seeks.
   useEffect(() => {

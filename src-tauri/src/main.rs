@@ -998,6 +998,7 @@ fn host_capabilities() -> Value {
         "globalShortcuts": cfg!(windows),
         "desktopLyric": cfg!(any(windows, target_os = "macos")),
         "closeBehavior": cfg!(windows),
+        "playbackWatch": cfg!(windows),
         "appUpdater": cfg!(any(windows, target_os = "macos")),
         "customTitlebar": cfg!(any(windows, target_os = "macos")),
         "localTrackCover": cfg!(any(windows, target_os = "macos")),
@@ -1199,6 +1200,8 @@ fn main() {
             background::close_behavior_finish_exit,
             #[cfg(windows)]
             background::tray_status_sync,
+            #[cfg(windows)]
+            background::playback_watch_tick,
             #[cfg(any(windows, target_os = "macos"))]
             qq_web_auth::qq_web_login_open,
             #[cfg(any(windows, target_os = "macos"))]

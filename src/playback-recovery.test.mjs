@@ -7,8 +7,79 @@ import {
   resetRecoveryTracker,
   canRecordAutoRecovery,
   recordAutoRecovery,
+  canReseekBufferedAudio,
+  watchPlaybackClock,
   shouldTriggerStallRecovery,
 } from './playback-recovery.js';
+
+test('前后台互斥计时，快速切换复用未完成的等待，宿主失败回退，停止后不再唤醒', async t => {
+  const win = new EventTarget();
+  const doc = new EventTarget();
+  let focused = true;
+  doc.hidden = false;
+  doc.hasFocus = () => focused;
+  const timers = new Set();
+  const waits = [];
+  const globals = {
+    window: win, document: doc,
+    setInterval: cb => {
+      const timer = { cb };
+      timers.add(timer);
+      return timer;
+    },
+    clearInterval: timer => timers.delete(timer),
+  };
+  for (const [key, value] of Object.entries(globals)) {
+    const previous = Object.getOwnPropertyDescriptor(globalThis, key);
+    Object.defineProperty(globalThis, key, { value, configurable: true });
+    t.after(() => previous ? Object.defineProperty(globalThis, key, previous) : delete globalThis[key]);
+  }
+  let checks = 0;
+  const stop = watchPlaybackClock(() => checks++, 2000,
+    () => new Promise((resolve, reject) => waits.push({ resolve, reject })));
+  assert.equal(timers.size, 1);
+  assert.equal(waits.length, 0);
+  focused = false;
+  win.dispatchEvent(new Event('blur'));
+  doc.hidden = true;
+  doc.dispatchEvent(new Event('visibilitychange'));
+  assert.equal(timers.size, 0);
+  assert.equal(waits.length, 1);
+  doc.hidden = false;
+  focused = true;
+  win.dispatchEvent(new Event('focus'));
+  doc.dispatchEvent(new Event('visibilitychange'));
+  assert.equal(timers.size, 1);
+  focused = false;
+  win.dispatchEvent(new Event('blur'));
+  assert.equal(timers.size, 0);
+  assert.equal(waits.length, 1);
+  const before = checks;
+  waits.shift().resolve();
+  await Promise.resolve();
+  assert.equal(checks, before + 1);
+  assert.equal(waits.length, 1);
+  focused = true;
+  win.dispatchEvent(new Event('focus'));
+  const resumed = checks;
+  waits.shift().resolve();
+  await Promise.resolve();
+  assert.equal(checks, resumed, '回到前台后忽略迟到的后台计时');
+  assert.equal(waits.length, 0);
+  assert.equal(timers.size, 1);
+  focused = false;
+  win.dispatchEvent(new Event('blur'));
+  waits.shift().reject(Error('host unavailable'));
+  await Promise.resolve();
+  assert.equal(timers.size, 1);
+  assert.equal(waits.length, 0);
+  [...timers][0].cb();
+  assert.equal(checks, resumed + 1);
+  stop();
+  win.dispatchEvent(new Event('blur'));
+  assert.equal(timers.size, 0);
+  assert.equal(waits.length, 0);
+});
 
 test('isAudioStreamBroken 识别错误标记、audio.error 与 NETWORK_NO_SOURCE', () => {
   const makeAudio = (src, extra = {}) => ({
@@ -57,6 +128,26 @@ test('恢复计数器遵守单曲窗口次数上限、最小间隔与切歌重�
   resetRecoveryTracker(tracker, 'netease:1');
   assert.equal(tracker.attempts.length, 0);
   assert.equal(canRecordAutoRecovery(tracker, 'netease:1', 10100, opts), true);
+});
+
+test('只在可定位且当前位置之后有足够缓存时尝试原位续播', () => {
+  const ranges = (...items) => ({
+    length: items.length,
+    start: i => items[i][0],
+    end: i => items[i][1],
+  });
+  const audio = {
+    currentTime: 60, readyState: 3,
+    buffered: ranges([0, 10], [55, 65]), seekable: ranges([0, 90]),
+  };
+  assert.equal(canReseekBufferedAudio(audio), true);
+  for (const change of [
+    { paused: true }, { ended: true }, { seeking: true }, { error: {} },
+    { readyState: 2 }, { currentTime: 0 }, { currentTime: 30 }, { currentTime: 64.8 },
+    { buffered: ranges() }, { seekable: ranges() }, { seekable: ranges([0, 55], [70, 90]) },
+  ]) {
+    assert.equal(canReseekBufferedAudio({ ...audio, ...change }), false, JSON.stringify(change));
+  }
 });
 
 test('shouldTriggerStallRecovery 精准区分正常播放、拖动缓冲超时与长时卡死', () => {

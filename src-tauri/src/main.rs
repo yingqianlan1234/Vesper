@@ -133,7 +133,9 @@ impl NeteaseHttp {
                     };
                     build(client).send()
                 },
-                |e| netease_route::Failure::classify(e.is_timeout(), e.is_connect(), e.is_request()),
+                |e| {
+                    netease_route::Failure::classify(e.is_timeout(), e.is_connect(), e.is_request())
+                },
             )
             .await
     }
@@ -926,7 +928,9 @@ async fn log_supplement_failure(
     if window.label() != "main" {
         return;
     }
-    let Ok(dir) = window.path().app_data_dir() else { return };
+    let Ok(dir) = window.path().app_data_dir() else {
+        return;
+    };
     let time = std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)
         .unwrap_or_default()
@@ -968,7 +972,9 @@ async fn lx_blob(
     if window.label() != "main" {
         return Err("无效插件调用".into());
     }
-    source_plugins::stream::blob(url, key, remaining).await.map(tauri::ipc::Response::new)
+    source_plugins::stream::blob(url, key, remaining)
+        .await
+        .map(tauri::ipc::Response::new)
 }
 
 #[tauri::command]
@@ -980,7 +986,9 @@ async fn source_plugin_download(
     if window.label() != "main" {
         return Err("无效插件调用".into());
     }
-    source_plugins::download(&url, audio).await.map(tauri::ipc::Response::new)
+    source_plugins::download(&url, audio)
+        .await
+        .map(tauri::ipc::Response::new)
 }
 
 #[tauri::command]

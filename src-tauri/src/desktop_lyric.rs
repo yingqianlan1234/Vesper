@@ -1845,7 +1845,9 @@ mod tests {
         ] {
             if let Some(colors) = colors {
                 saved["style"]["colors"] = colors.clone();
-                if let Ok(patch) = serde_json::from_value::<LyricStylePatch>(json!({"colors": colors})) {
+                if let Ok(patch) =
+                    serde_json::from_value::<LyricStylePatch>(json!({"colors": colors}))
+                {
                     assert!(LyricStyle::default().merge(patch).is_err());
                 }
             }

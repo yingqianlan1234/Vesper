@@ -438,7 +438,6 @@ fn config_json(app: &AppHandle, settings: &UpdateSettingsPreference) -> Value {
     json!({
         "currentVersion": app.package_info().version.to_string(),
         "autoCheck": settings.auto_check,
-        "promptForAllUpdates": cfg!(target_os = "macos"),
         "source": settings.source,
         "customMirror": settings.custom_mirror,
         "defaultMirror": DEFAULT_MIRROR_PREFIX,

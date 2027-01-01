@@ -4483,16 +4483,6 @@ html[data-ambient='off'] .nr-ambient-layer *,
   color: var(--nr-danger-ink);
 }
 
-.nr-update-dialog {
-  width: min(496px, 100%);
-  max-height: calc(100dvh - 48px);
-  overflow-y: auto;
-}
-
-.nr-update-dialog > * {
-  flex-shrink: 0;
-}
-
 .nr-update-hero {
   flex-shrink: 0;
   display: flex;
@@ -4696,19 +4686,6 @@ html[data-ambient='off'] .nr-ambient-layer *,
 .nr-update-mirror-input:focus-visible {
   outline: 2px solid var(--nr-accent);
   outline-offset: 1px;
-}
-
-.nr-update-foot {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 10px;
-  padding-top: 2px;
-}
-
-.nr-update-foot-note {
-  font-size: 12px;
-  color: var(--nr-faint);
 }
 
 /* ==================== 跨源本机歌单 & 独立设置页 ==================== */

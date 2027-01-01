@@ -1,0 +1,276 @@
+/* Vesper 音响按键。各主题分别定义主键表面、圆键反射、侧壁和底座。 */
+:root[data-theme='obsidian'] {
+  --key-face:
+    linear-gradient(115deg, #c7f9ff21, transparent 24% 73%, #6cddf317),
+    linear-gradient(177deg, #283841, #111b20 59%, #162d34);
+  --key-disc: conic-gradient(from 26deg, transparent, #a2ebff24 15%, transparent 24% 51%, #93e6f726 62%, transparent 75%);
+  --key-ink: #b7f5ff;
+  --key-edge: #68c3d6c4;
+  --key-foot: #093842;
+  --key-cut: inset 0 1px 1px #c4faff29, inset 0 -3px 5px #47cfed38;
+  --key-side: linear-gradient(154deg, #30363d, #181d22 58%, #151b20);
+  --key-panel: linear-gradient(112deg, #192228, #070a0d 44%, #10191d);
+  --key-line: #52636a;
+  --key-light: #d8faff52;
+  --key-depth: 1px;
+}
+
+:root[data-theme='warm'] {
+  --key-face:
+    repeating-linear-gradient(93deg, #6c372409 0 1px, transparent 1px 3px),
+    linear-gradient(#f5e3d4, #e6c4b9 84%, #c39c8b);
+  --key-disc: radial-gradient(circle closest-side, #91564017, transparent 68%, #fff6df5e 82%, transparent 88%);
+  --key-ink: #391c18;
+  --key-edge: #f9e9d9;
+  --key-foot: #8a6154;
+  --key-cut: inset 0 1px 1px #fff6eb, inset 0 -2px 3px #87543d40;
+  --key-side: linear-gradient(#413732, #302824);
+  --key-panel: repeating-linear-gradient(0deg, #ffffff03 0 1px, transparent 1px 3px), #1f1b18;
+  --key-line: #64554c;
+  --key-light: #fff2dc2e;
+  --key-depth: 2px;
+}
+
+:root[data-theme='night-radio'] {
+  --key-face:
+    radial-gradient(ellipse 45% 28% at 29% 3%, #e1f6ff6e, transparent),
+    radial-gradient(ellipse 66% 39% at 62% 109%, #80d4ff99, transparent),
+    linear-gradient(164deg, #437295c9, #193653e8 52%, #163050c7);
+  --key-disc: radial-gradient(ellipse 44% 14% at 21% 9%, #e2f6ff70, transparent);
+  --key-ink: #f3fbff;
+  --key-edge: #9bceebbf;
+  --key-foot: #143250;
+  --key-cut: inset 1px 1px 4px #b5e2ff61, inset -1px -2px 5px #87d7ff47;
+  --key-side: radial-gradient(ellipse 74% 34% at 50% 0, #b0dfff24, transparent), #253c53db;
+  --key-panel: radial-gradient(ellipse 40% 92% at 18% 0, #4c80a943, transparent), #101f33cd;
+  --key-line: #92bcdd5e;
+  --key-light: #d1f3ff69;
+  --key-depth: 1px;
+}
+
+:root[data-theme='crystal'] {
+  --key-face:
+    linear-gradient(122deg, #fff9 21%, transparent 22% 76%, #fff7 77%),
+    linear-gradient(168deg, #fcffff, #d9eef8 61%, #accee7);
+  --key-disc: conic-gradient(from 38deg, #ffffff08 22%, #fff9 22.5%, transparent 35% 70%, #fff9 70.5%, transparent 82%);
+  --key-ink: #053e68;
+  --key-edge: #6699bb;
+  --key-foot: #709db9;
+  --key-cut: inset 0 1px 1px #fff, inset 0 -4px 4px #648aaa38;
+  --key-side: linear-gradient(153deg, #ffffff, #eaf3f9);
+  --key-panel: linear-gradient(157deg, #e2eff7db, #f5fbffde 68%, #dceaf2e6);
+  --key-line: #a8bfce;
+  --key-light: #fff;
+  --key-depth: 1px;
+}
+
+:root[data-theme='starlight-blue'] {
+  --key-face:
+    radial-gradient(circle at 84% 17%, #fff 0 .55px, #b5cbff75 1px, transparent 2.4px),
+    radial-gradient(ellipse 54% 30% at 22% 0%, #adceff66, transparent),
+    radial-gradient(ellipse 86% 68% at 80% 112%, #986cf5c2, transparent 84%),
+    linear-gradient(130deg, #536ca5, #273862 36%, #242853 72%, #524484);
+  --key-disc: radial-gradient(ellipse 66% 40% at 25% 8%, #afcaff4d, transparent),
+    radial-gradient(ellipse 60% 38% at 75% 96%, #b09bff5c, transparent);
+  --key-ink: #f1f3ff;
+  --key-edge: #afc3ffc9;
+  --key-foot: #343677;
+  --key-cut: inset 0 1px 1px #d9e5ff69, inset 0 -2px 5px #9a98ff47;
+  --key-side: linear-gradient(145deg, #303b5b, #19223b 66%, #212946);
+  --key-panel: radial-gradient(ellipse 50% 110% at 54% 114%, #545a9c48, transparent), #10162acd;
+  --key-line: #475576;
+  --key-light: #cdd6ff3d;
+  --key-depth: 2px;
+}
+
+:root[data-theme='sakura-mist'] {
+  --key-face:
+    radial-gradient(ellipse 78% 59% at 33% 0, #f69db54a, transparent),
+    linear-gradient(#a63258, #932747 79%, #89243e);
+  --key-disc: radial-gradient(circle closest-side, #71162e38, transparent 87%);
+  --key-ink: #fff9f8;
+  --key-edge: #8c2544;
+  --key-foot: #792039;
+  --key-cut: inset 0 2px 4px #ffd6e044, inset 0 -3px 5px #63182d33;
+  --key-side: linear-gradient(168deg, #fffcfd, #fae7ed);
+  --key-panel: radial-gradient(ellipse at 24% -30%, #fff, transparent), #f4dfe6e6;
+  --key-line: #dcb5c1;
+  --key-light: #fff9;
+  --key-depth: 1px;
+}
+
+:root[data-theme='plum-velvet'] {
+  --key-face:
+    repeating-linear-gradient(0deg, #65361110 0 1px, transparent 1px 2px),
+    linear-gradient(113deg, #bc864d, #ffe3ad 27%, #d9a465 56%, #f4cb86 86%, #bc844d);
+  --key-disc: conic-gradient(from 18deg, #fff2ce00, #fff4ce85 18%, #91572032 35%, #ffefba91 65%, transparent 84%);
+  --key-ink: #36151e;
+  --key-edge: #f3cd8b;
+  --key-foot: #81522a;
+  --key-cut: inset 0 1px 0 #fff4bdbf, inset 0 -2px 3px #69381566;
+  --key-side: linear-gradient(115deg, #582638, #42172b 55%, #502033);
+  --key-panel: linear-gradient(100deg, #401723, #2c0c19 48%, #41182a);
+  --key-line: #9a714c;
+  --key-light: #ffe49e42;
+  --key-depth: 2px;
+}
+
+:root[data-theme='celadon'] {
+  --key-face:
+    radial-gradient(ellipse 38% 23% at 31% 10%, #fffc, transparent),
+    radial-gradient(ellipse 75% 72% at 48% 30%, #e8faf1, #b1dfcf 74%, #7bb6aa);
+  --key-disc: radial-gradient(circle closest-side, transparent 69%, #45877830 83%, #e9fff89c 93%, transparent 98%);
+  --key-ink: #063e40;
+  --key-edge: #51897f;
+  --key-foot: #56877f;
+  --key-cut: inset 0 1px 1px #f8fffd, inset 0 -2px 3px #42776d55, inset 1px 0 4px #effff996;
+  --key-side: linear-gradient(172deg, #fcfffc, #deede6 78%, #cde4db);
+  --key-panel: linear-gradient(164deg, #ddede6, #edf8f1 56%, #d1e8de);
+  --key-line: #91b8ac;
+  --key-light: #f4fffa;
+  --key-depth: 2px;
+}
+
+:root {
+  --key-shadow: rgb(0 3 12 / 42%);
+  --key-well: rgb(0 3 12 / 66%);
+}
+
+:root[data-tone='light'] {
+  --key-shadow: color-mix(in srgb, var(--nr-accent-text) 22%, transparent);
+  --key-well: color-mix(in srgb, var(--nr-ink) 18%, transparent);
+}
+
+@media (forced-colors: none) {
+  /* 复用按钮原有的边框和点击区域。无边框的圆键用内阴影描边。 */
+  :root[data-theme] :is(
+    .nr-primary-btn, .home-resume-cta, .heading .primary, .empty-search button[type='submit'],
+    .nr-play-pebble, .lw-icon-btn.transport, .nr-soft-btn, .nr-top-search button[type='submit'],
+    .topbar .nr-brand-tuner, .topbar .nr-top-back, .topbar .account, .topbar .account-name,
+    .topbar .nr-top-settings-btn
+  ) {
+    --rim: color-mix(in srgb, var(--key-line) 74%, transparent);
+    --bevel: inset 0 1px 1px var(--key-light), inset 0 -1px 2px #0001;
+    --travel: 1px;
+    --base: color-mix(in srgb, var(--key-line) 52%, var(--key-well));
+    --seat: 0 3px 6px -2px var(--key-shadow);
+    background: var(--key-side);
+    border-color: var(--rim);
+    color: var(--nr-ink);
+    box-shadow: var(--bevel), 0 var(--travel) var(--base), var(--seat);
+    transition: transform calc(var(--dur-ui) + 65ms) cubic-bezier(.2, 1.3, .36, 1),
+      filter var(--dur-ui), border-color var(--dur-ui);
+
+    &:is(.nr-primary-btn, .home-resume-cta, .primary, .empty-search button, .nr-play-pebble, .nr-top-settings-btn.is-active) {
+      --rim: var(--key-edge);
+      --bevel: var(--key-cut);
+      --travel: var(--key-depth);
+      --base: var(--key-foot);
+      --seat: 0 4px 8px -2px var(--key-shadow);
+      background: var(--key-face), var(--nr-surface-dialog);
+      color: var(--key-ink);
+    }
+
+    &:is(.nr-play-pebble, .transport) {
+      --seat: 0 1px 3px 1px var(--key-well), 0 4px 6px -2px var(--key-shadow);
+    }
+
+    &.nr-play-pebble {
+      background: var(--key-disc), var(--key-face), var(--nr-surface-dialog);
+    }
+
+    &:is(.nr-play-pebble, .transport, .primary, .home-resume-cta, button[type='submit']:not(.nr-primary-btn, .nr-soft-btn)) {
+      box-shadow: inset 0 0 0 1px var(--rim), var(--bevel), 0 var(--travel) var(--base), var(--seat);
+    }
+
+    &:is(.is-login, [data-expanded='true'], [aria-expanded='true']) {
+      --rim: var(--nr-accent);
+      color: var(--nr-accent-text);
+    }
+
+    &:focus-visible {
+      outline: 2px solid var(--nr-accent-text);
+      outline-offset: 3px;
+    }
+
+    &:disabled:not(.is-active) {
+      box-shadow: none;
+      filter: grayscale(.5);
+    }
+
+    /* 续播键是整张续播卡片中的 span，跟随父按钮交互。 */
+    &:enabled:is(:hover, :focus-visible),
+    .nr-resume:enabled:is(:hover, :focus-visible) &.home-resume-cta {
+      filter: brightness(1.06);
+      transform: var(--key-hover, translateY(-1px));
+    }
+
+    &:enabled:active,
+    .nr-resume:enabled:active &.home-resume-cta {
+      transform: var(--key-press, translateY(var(--travel)) scale(.985));
+      filter: none;
+      box-shadow: inset 0 2px 4px var(--key-shadow), inset 0 -1px var(--key-light);
+      transition-duration: var(--dur-press);
+    }
+  }
+
+  .nr-personal .nr-soft-btn .nr-icon { color: var(--nr-accent-text); }
+  .topbar .nr-top-settings-btn.is-active .lw-dot { background: var(--key-ink); }
+
+  .nr-play-pebble[data-buffering='true']::after {
+    border-color: var(--nr-accent-text) var(--nr-accent-border) var(--nr-accent-border);
+    animation: nr-vinyl-spin .95s linear infinite;
+  }
+}
+
+@media (prefers-reduced-motion: no-preference) and (forced-colors: none) {
+  :is(.nr-primary-btn, .nr-soft-btn, .home-resume-cta, .heading .primary, .topbar .account-name) {
+    position: relative;
+
+    &::before {
+      content: '';
+      position: absolute;
+      pointer-events: none;
+      inset: 0 30% auto;
+      height: 4px;
+      background: radial-gradient(ellipse 50% 100% at 50% 0, var(--key-light), transparent);
+      opacity: 0;
+      transform: translateX(-48%);
+      transition: transform calc(2 * var(--dur-ui)) var(--ease-out), opacity var(--dur-ui);
+    }
+
+    &:enabled:is(:hover, :focus-visible)::before,
+    .nr-resume:enabled:is(:hover, :focus-visible) &.home-resume-cta::before {
+      transform: translateX(48%);
+      opacity: 1;
+    }
+  }
+
+  /* 播放光沿键沿行进，缓冲时让位给外侧的进度环。 */
+  .app[data-playing='true']:not([data-ambient='off']) .nr-play-pebble:enabled:not([data-buffering='true'])::before {
+    content: '';
+    position: absolute;
+    inset: -1px;
+    border-radius: inherit;
+    pointer-events: none;
+    background: conic-gradient(transparent 56%, var(--nr-accent) 82%, var(--nr-ink) 86%, transparent 89%);
+    mask-image: radial-gradient(closest-side, transparent calc(100% - 2.5px), #000 calc(100% - 1px));
+    opacity: min(1, var(--nr-ambient-mul, 1));
+    animation: nr-vinyl-spin var(--nr-tide-duration) linear infinite;
+  }
+}
+
+:root[data-inactive='true'] .nr-play-pebble::before,
+:root[data-inactive='true'] .nr-play-pebble::after {
+  animation-play-state: paused !important;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  :root {
+    --key-hover: none;
+    --key-press: none;
+  }
+  :root :is(.nr-play-pebble, .lw-icon-btn.transport, .nr-top-settings-btn):is(:hover, :active) > svg {
+    transform: none;
+  }
+}

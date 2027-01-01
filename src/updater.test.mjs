@@ -80,45 +80,19 @@ test('validateMirrorPrefix 严格校验自定义镜像前缀', () => {
   }
 });
 
-test('shouldAutoPromptUpdate 与 hasUpdateBadge 遵守 Patch 静默与 Feature 单次提醒', () => {
+test('补丁和功能版都通报，跳过、关闭检查或无更新时不通报', () => {
   const patchResult = { status: 'available', currentVersion: '1.1.0', version: '1.1.1', updateKind: 'patch' };
   const featureResult = { status: 'available', currentVersion: '1.1.0', version: '1.2.0', updateKind: 'feature' };
 
-  assert.equal(
-    shouldAutoPromptUpdate({ checkResult: patchResult, config: DEFAULT_UPDATER_CONFIG, dismissedVersions: new Set() }),
-    false
-  );
-  assert.equal(
-    shouldAutoPromptUpdate({ checkResult: featureResult, config: DEFAULT_UPDATER_CONFIG, dismissedVersions: new Set() }),
-    true
-  );
-  const macConfig = { ...DEFAULT_UPDATER_CONFIG, promptForAllUpdates: true };
-  assert.equal(shouldAutoPromptUpdate({ checkResult: patchResult, config: macConfig }), true);
-  assert.equal(shouldAutoPromptUpdate({
-    checkResult: patchResult,
-    config: { ...macConfig, skippedVersion: patchResult.version },
-  }), false);
-  assert.equal(shouldAutoPromptUpdate({
-    checkResult: patchResult,
-    config: macConfig,
-    dismissedVersions: new Set([patchResult.version]),
-  }), false);
-  assert.equal(
-    shouldAutoPromptUpdate({
-      checkResult: featureResult,
-      config: { ...DEFAULT_UPDATER_CONFIG, skippedVersion: '1.2.0' },
-      dismissedVersions: new Set(),
-    }),
-    false
-  );
-  assert.equal(
-    shouldAutoPromptUpdate({
-      checkResult: featureResult,
-      config: DEFAULT_UPDATER_CONFIG,
-      dismissedVersions: new Set(['1.2.0']),
-    }),
-    false
-  );
+  const prompt = (checkResult, config) =>
+    shouldAutoPromptUpdate({ checkResult, config: { ...DEFAULT_UPDATER_CONFIG, ...config } });
+  assert.equal(prompt(patchResult, { promptForAllUpdates: false }), true);
+  assert.equal(prompt(featureResult), true);
+  assert.equal(prompt(patchResult, { autoCheck: false }), false);
+  assert.equal(prompt(featureResult, { skippedVersion: featureResult.version }), false);
+  assert.equal(prompt({ ...patchResult, skipped: true }), false);
+  assert.equal(prompt({ ...patchResult, status: 'up-to-date' }), false);
+  assert.equal(prompt({ ...patchResult, version: '' }), false);
 
   assert.equal(
     hasUpdateBadge({ updateState: { phase: 'available', info: patchResult }, config: DEFAULT_UPDATER_CONFIG }),
@@ -201,15 +175,13 @@ test('双更新通道辅助函数与通道隔离跳过/提醒逻辑正确', () =
     shouldAutoPromptUpdate({
       checkResult: betaFeature,
       config: betaConfig,
-      dismissedVersions: new Set(['stable:1.7.0-pre.1']),
     }),
     true
   );
   assert.equal(
     shouldAutoPromptUpdate({
-      checkResult: betaFeature,
+      checkResult: { ...betaFeature, version: '1.6.3-pre.1' },
       config: betaConfig,
-      dismissedVersions: new Set(['beta:1.7.0-pre.1']),
     }),
     false
   );
@@ -217,7 +189,6 @@ test('双更新通道辅助函数与通道隔离跳过/提醒逻辑正确', () =
     shouldAutoPromptUpdate({
       checkResult: { ...betaFeature, channel: 'stable' },
       config: betaConfig,
-      dismissedVersions: new Set(),
     }),
     false
   );

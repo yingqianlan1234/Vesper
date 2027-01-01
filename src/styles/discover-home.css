@@ -52,8 +52,8 @@
 .home-record { order: 1; width: 100%; aspect-ratio: 1; object-fit: cover; border-radius: var(--r-pill); border: 12px solid var(--nr-night-2); }
 .home-features .nr-resume b { font-size: 20px; }
 .home-features progress { display: block; width: 100%; height: 8px; accent-color: var(--nr-accent); margin: 14px 0; }
-/* 续播条呈现与退场：封面作缓慢自转的唱片（transform only），「继续播放」是 accent 实心胶囊
-   作视觉锚点；入场淡入上浮。退场分两段——内容先快速淡出下沉，外层再收拢（单列时纵向
+/* 续播条呈现与退场：封面作缓慢自转的唱片（transform only），「继续播放」沿用主题主键。
+   入场淡入上浮。退场分两段——内容先快速淡出下沉，外层再收拢（单列时纵向
    grid 行高 1fr→0fr、双列时列宽 minmax(318px,1fr)→minmax(0,0fr)），卸载时布局不再跳变。
    引擎不支持网格轨道插值时会在内容已淡出后离散切换，不劣于基线。 */
 .home-features .nr-resume { animation: home-resume-in var(--dur-stage) ease-out; }
@@ -91,6 +91,11 @@
 }
 .home-art { display: block; width: 100%; aspect-ratio: 1; object-fit: cover; border-radius: var(--r-row); margin-bottom: 8px; }
 .home-covers button:hover { color: var(--nr-accent-text); }
+@media (prefers-reduced-motion: no-preference) {
+  .home-art { transition: transform var(--dur-stage) var(--ease-out); }
+  .home-covers button:is(:hover, :focus-visible) .home-art { transform: translateY(-4px); }
+  .home-covers button:active .home-art { transform: scale(.98); transition-duration: var(--dur-press); }
+}
 .home-songs button { display: flex; align-items: center; gap: 12px; padding: 8px; }
 .home-songs button:hover { background: var(--nr-surface-hover); }
 .home-songs button > span:nth-child(2) { margin-right: auto; min-width: 0; }

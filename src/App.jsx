@@ -512,7 +512,6 @@ export function App({
     handleSaveCustomMirror,
     handleToggleAutoCheck,
     handleSkipUpdateVersion,
-    handleRemindLater,
     handleSwitchSourceAndRetry,
     startUpdateDownload,
     installDownloadedUpdate,
@@ -2351,7 +2350,6 @@ export function App({
 
       <AppUpdateDialog
         open={Boolean(showUpdaterDialog)}
-        mode={showUpdaterDialog || 'manual'}
         config={updateConfig}
         state={updateState}
         busy={updaterBusy}
@@ -2367,7 +2365,6 @@ export function App({
         onSkipVersion={version => {
           void handleSkipUpdateVersion(version);
         }}
-        onRemindLater={handleRemindLater}
         onOpenSettings={() => {
           setShowUpdaterDialog(false);
           setSettingsSection('updater');

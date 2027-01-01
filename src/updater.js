@@ -1,10 +1,9 @@
 export const FALLBACK_APP_VERSION =
-  typeof __APP_VERSION__ === 'string' && __APP_VERSION__ ? __APP_VERSION__ : '1.8.2';
+  typeof __APP_VERSION__ === 'string' && __APP_VERSION__ ? __APP_VERSION__ : '1.8.3';
 
 export const DEFAULT_UPDATER_CONFIG = Object.freeze({
   currentVersion: FALLBACK_APP_VERSION,
   autoCheck: true,
-  promptForAllUpdates: false,
   source: 'github',
   channel: 'stable',
   customMirror: '',
@@ -163,24 +162,14 @@ export function formatBytes(bytes) {
   return `${(value / (1024 * 1024 * 1024)).toFixed(2)} GB`;
 }
 
-export function shouldAutoPromptUpdate({ checkResult, config, dismissedVersions }) {
-  if (!checkResult || checkResult.status !== 'available' || !checkResult.version) return false;
+export function shouldAutoPromptUpdate({ checkResult, config }) {
+  // The native updater compares the installed version, including prerelease precedence.
+  if (!config?.autoCheck || checkResult?.status !== 'available' || checkResult.skipped) return false;
+  if (!parseSemver(checkResult.version)) return false;
   const activeChannel = normalizeUpdateChannel(config?.channel);
   const resultChannel = checkResult.channel ? normalizeUpdateChannel(checkResult.channel) : activeChannel;
   if (resultChannel !== activeChannel) return false;
-  const skipped = getSkippedVersionForChannel(config, resultChannel);
-  if (skipped && skipped === checkResult.version) return false;
-  if (
-    dismissedVersions?.has?.(`${resultChannel}:${checkResult.version}`) ||
-    dismissedVersions?.has?.(checkResult.version)
-  ) {
-    return false;
-  }
-  if (config?.promptForAllUpdates) return true;
-  const kind =
-    checkResult.updateKind ||
-    classifyUpdateKind(checkResult.currentVersion || config?.currentVersion, checkResult.version, checkResult.notes);
-  return kind === 'feature';
+  return getSkippedVersionForChannel(config, resultChannel) !== checkResult.version;
 }
 
 export function hasUpdateBadge({ updateState, config }) {

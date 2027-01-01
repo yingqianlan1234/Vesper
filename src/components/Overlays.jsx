@@ -1112,9 +1112,33 @@ export const GlobalShortcutsDialog = memo(function GlobalShortcutsDialog({
   );
 });
 
+function UpdateRecord({ ready, downloading }) {
+  const [spinning, setSpinning] = useState(false);
+  const reflect = event => {
+    const key = event.currentTarget;
+    const rect = key.getBoundingClientRect();
+    key.style.setProperty('--spot-x', `${event.clientX - rect.left}px`);
+    key.style.setProperty('--spot-y', `${event.clientY - rect.top}px`);
+  };
+  return (
+    <div className="notice-record" data-spinning={spinning}>
+      <button
+        type="button"
+        aria-label="唱片动画"
+        title="切换唱片动画"
+        aria-pressed={spinning}
+        onClick={() => setSpinning(value => !value)}
+        onPointerMove={reflect}
+      >
+        <Icon name={ready ? 'checkCircle' : downloading ? 'download' : 'play'} />
+      </button>
+      <span aria-hidden="true">✦</span>
+    </div>
+  );
+}
+
 export const AppUpdateDialog = memo(function AppUpdateDialog({
   open,
-  mode,
   config,
   state,
   busy,
@@ -1122,17 +1146,24 @@ export const AppUpdateDialog = memo(function AppUpdateDialog({
   onDownload,
   onInstall,
   onSkipVersion,
-  onRemindLater,
   onOpenSettings,
   onSwitchSourceAndRetry,
   onClose,
 }) {
+  const closeButton = useRef(null);
+  // When a phase change removes the focused action, keep Tab inside the dialog.
+  useLayoutEffect(() => {
+    if (open && document.activeElement === document.body) {
+      closeButton.current?.focus({ preventScroll: true });
+    }
+  }, [open, state?.phase]);
+
   if (!open) return null;
 
   const phase = state?.phase || 'idle';
   const info = state?.info || null;
   const progress = state?.progress || null;
-  const currentVersion = config?.currentVersion || FALLBACK_APP_VERSION;
+  const currentVersion = (info?.currentVersion || config?.currentVersion || FALLBACK_APP_VERSION).replace(/^[vV]/, '');
   const channel = normalizeUpdateChannel(config?.channel);
   const channelLabel = formatUpdateChannelLabel(channel);
   const source = config?.source === 'mirror' ? 'mirror' : 'github';
@@ -1143,40 +1174,28 @@ export const AppUpdateDialog = memo(function AppUpdateDialog({
   const isChecking = phase === 'checking';
   const isReady = phase === 'ready';
   const isAvailable = phase === 'available' && Boolean(info?.version);
-  const isFeaturePrompt = mode === 'auto' && isAvailable;
-  const noteLines = isAvailable || isDownloading || isReady ? parseReleaseNotes(info?.notes || '') : [];
-  const percent = Number.isFinite(progress?.percent)
-    ? Math.max(0, Math.min(100, Math.round(progress.percent)))
-    : 0;
-  const downloadedText = progress?.downloadedBytes ? formatBytes(progress.downloadedBytes) : '0 B';
-  const totalText = progress?.totalBytes ? formatBytes(progress.totalBytes) : '';
-  const updateKindLabel =
-    info?.updateKind === 'feature' ? '功能更新' : info?.updateKind === 'patch' ? '常规修复' : '';
-
-  let statusPillText = '待检查';
-  let statusPillTone = 'muted';
-  if (!pubkeyConfigured) {
-    statusPillText = '未配公钥';
-    statusPillTone = 'muted';
-  } else if (isChecking) {
-    statusPillText = '检查中…';
-    statusPillTone = 'muted';
-  } else if (isDownloading) {
-    statusPillText = `下载中 ${percent}%`;
-    statusPillTone = 'accent';
-  } else if (isReady) {
-    statusPillText = '验签通过 · 待重启';
-    statusPillTone = 'ok';
-  } else if (isAvailable) {
-    statusPillText = '有新版本';
-    statusPillTone = 'accent';
-  } else if (phase === 'up-to-date') {
-    statusPillText = '已是最新';
-    statusPillTone = 'ok';
-  } else if (phase === 'error') {
-    statusPillText = '检查失败';
-    statusPillTone = 'danger';
+  const hasRelease = isAvailable || isDownloading || isReady;
+  const version = (info?.version || currentVersion).replace(/^[vV]/, '');
+  const published = info?.pubDate?.match(/^\d{4}-\d{2}-\d{2}/)?.[0];
+  const noteLines = hasRelease ? parseReleaseNotes(info?.notes) : [];
+  // RELEASE_NOTES.md normally starts with the same version as the dialog title.
+  const first = noteLines[0];
+  if (first?.type === 'heading' && first.text.replace(/^Vesper\s+v?/i, '') === version) {
+    noteLines.shift();
   }
+  const percent = isReady ? 100 : Number.isFinite(progress?.percent)
+    ? Math.max(0, Math.min(100, Math.round(progress.percent)))
+    : null;
+  const downloadedText = formatBytes(progress?.downloadedBytes);
+  const totalText = progress?.totalBytes ? formatBytes(progress.totalBytes) : '';
+  const status = {
+    checking: '正在检查更新',
+    available: '发现新版本',
+    downloading: '正在下载',
+    ready: '下载完成',
+    'up-to-date': '已是最新版本',
+    error: '更新失败',
+  }[phase] || '应用更新';
 
   return (
     <div className="overlay" onClick={onClose}>
@@ -1187,81 +1206,54 @@ export const AppUpdateDialog = memo(function AppUpdateDialog({
         aria-labelledby="app-update-heading"
         onClick={e => e.stopPropagation()}
       >
-        <div className="queue-header">
-          <h2 id="app-update-heading" className="nr-shortcuts-title">
-            <Icon name={isReady || phase === 'up-to-date' ? 'checkCircle' : 'update'} className="nr-icon" />
-            {isFeaturePrompt ? '发现新版本' : '应用更新'}
-          </h2>
-          <button
-            type="button"
-            className="nr-close-btn"
-            aria-label="关闭应用更新弹窗"
-            onClick={onClose}
-          >
+        <header className="notice-head">
+          <button ref={closeButton} type="button" className="nr-close-btn" aria-label="关闭应用更新弹窗" onClick={onClose}>
             <Icon name="close" />
           </button>
-        </div>
-
-        <div className="nr-update-hero">
-          <div className="nr-update-ver-block">
-            <span className="nr-update-ver">
-              {info?.version && (isAvailable || isDownloading || isReady)
-                ? `v${currentVersion} → v${info.version}`
-                : `v${currentVersion}`}
-            </span>
-            <div className="nr-update-subline">
-              {updateKindLabel && (isAvailable || isDownloading || isReady) && (
-                <span className="nr-update-kind">{updateKindLabel}</span>
-              )}
-              <span className="nr-update-source-tag">
-                更新通道：{channelLabel} · {source === 'mirror' ? '国内加速镜像' : 'GitHub 官方直连'}
-              </span>
-            </div>
+          <div className="notice-status" role="status">
+            <Icon name={isReady || phase === 'up-to-date' ? 'checkCircle' : 'update'} />
+            {status}
           </div>
-          <span className={`nr-update-pill is-${statusPillTone}`}>{statusPillText}</span>
-        </div>
-
-        {!pubkeyConfigured && (
-          <p className="nr-shortcut-hint" role="status">
-            当前开发构建尚未填入正式更新签名公钥（pubkey）。配置后即可在线拉取并校验 GitHub Release 更新包。
+          <h2 id="app-update-heading">Vesper v{version}</h2>
+          <p className="notice-meta">
+            {hasRelease && <span>当前 v{currentVersion}</span>}
+            <span>{channelLabel}</span>
           </p>
-        )}
+          <UpdateRecord ready={isReady} downloading={isDownloading} />
+        </header>
 
-        {noteLines.length > 0 && (
-          <div className="nr-update-notes" aria-label="更新说明">
+        {hasRelease && (
+          <section className="notice-body" aria-label="更新说明" tabIndex={0}>
+            <div className="notice-summary">
+              <h3>本次更新</h3>
+              {published && <time dateTime={published}>{published}</time>}
+            </div>
+            {noteLines.length === 0 && <p>此版本未附更新说明。</p>}
             {noteLines.map((row, idx) =>
               row.type === 'heading' ? (
-                <h3 key={idx}>{row.text}</h3>
+                <h4 key={idx}>{row.text}</h4>
               ) : row.type === 'item' ? (
-                <p key={idx} className="is-item">
-                  <span aria-hidden="true">·</span>
-                  <span>{row.text}</span>
-                </p>
+                <p className="notice-item" key={idx}><Icon name="vesper" />{row.text}</p>
               ) : (
                 <p key={idx}>{row.text}</p>
               )
             )}
-          </div>
+          </section>
         )}
 
         {(isDownloading || isReady) && (
-          <div className="nr-update-progress" aria-live="polite">
+          <div className="nr-update-progress">
             <div className="nr-update-progress-head">
-              <span>{isReady ? '安装包已校验签名，可随时重启安装' : '正在后台下载安装包…'}</span>
+              <span>{isReady ? '安装包已通过签名验证' : '正在下载安装包'}</span>
               <span className="nr-update-progress-num">
-                {totalText ? `${downloadedText} / ${totalText}` : downloadedText} · {isReady ? 100 : percent}%
+                {totalText ? `${downloadedText} / ${totalText}` : downloadedText}
+                {percent != null && ` · ${percent}%`}
               </span>
             </div>
-            <div
-              className="nr-update-bar"
-              role="progressbar"
-              aria-valuemin={0}
-              aria-valuemax={100}
-              aria-valuenow={isReady ? 100 : percent}
-            >
+            <div className="nr-update-bar" role="progressbar" aria-label="下载进度" aria-valuenow={percent ?? undefined}>
               <span
                 className={'nr-update-bar-fill' + (isReady ? ' is-ready' : '')}
-                style={{ width: `${isReady ? 100 : percent}%` }}
+                style={{ width: `${percent ?? 0}%` }}
               />
             </div>
           </div>
@@ -1283,67 +1275,46 @@ export const AppUpdateDialog = memo(function AppUpdateDialog({
           </div>
         )}
 
-        <button type="button" className="nr-soft-btn" onClick={onOpenSettings}>
-          在设置中管理下载线路与自动检查
-        </button>
-
-        <div className="nr-update-foot">
-          {isReady ? (
-            <>
-              <button type="button" className="nr-soft-btn" disabled={busy} onClick={onClose}>
-                稍后重启
-              </button>
-              <button type="button" className="nr-primary-btn" disabled={busy} onClick={onInstall}>
-                {busy ? '正在安装…' : '重启并安装'}
-              </button>
-            </>
-          ) : isDownloading ? (
-            <>
-              <span className="nr-update-foot-note">关闭窗口不影响下载，可继续听歌</span>
-              <button type="button" className="nr-soft-btn" onClick={onClose}>
-                后台继续
-              </button>
-            </>
-          ) : isAvailable ? (
-            <>
-              <button
-                type="button"
-                className="nr-ghost-btn"
-                disabled={busy}
-                onClick={() => onSkipVersion?.(info.version)}
-              >
-                跳过此版本
-              </button>
-              <div className="nr-dialog-actions">
-                <button
-                  type="button"
-                  className="nr-soft-btn"
-                  disabled={busy}
-                  onClick={() => onRemindLater?.(info.version)}
-                >
-                  稍后提醒
+        <footer className="notice-foot">
+          <div className="notice-hint">
+            <button type="button" onClick={onOpenSettings} title="在设置中管理下载线路与自动检查">
+              <Icon name="settings" />{source === 'mirror' ? '国内加速镜像' : 'GitHub 直连'}
+            </button>
+            {isAvailable && '下载完成后再确认重启'}
+            {isReady && '重启会中断播放，可稍后安装'}
+            {isDownloading && '关闭窗口不影响下载'}
+            {!pubkeyConfigured && '此构建未配置更新签名公钥'}
+          </div>
+          <div className="notice-actions">
+            {isReady ? (
+              <>
+                <button type="button" className="nr-soft-btn" disabled={busy} onClick={onClose}>稍后重启</button>
+                <button type="button" className="nr-primary-btn" disabled={busy} onClick={onInstall}>
+                  {busy ? '正在安装…' : '重启并安装'}
                 </button>
+              </>
+            ) : isDownloading ? (
+              <button type="button" className="nr-soft-btn" onClick={onClose}>后台继续</button>
+            ) : isAvailable ? (
+              <>
+                <button type="button" className="nr-ghost-btn" disabled={busy} onClick={() => onSkipVersion(info.version)}>
+                  跳过此版本
+                </button>
+                <button type="button" className="nr-soft-btn" disabled={busy} onClick={onClose}>稍后再说</button>
                 <button type="button" className="nr-primary-btn" disabled={busy} onClick={onDownload}>
-                  立即更新
+                  <Icon name="download" />下载更新
                 </button>
-              </div>
-            </>
-          ) : (
-            <>
-              <button type="button" className="nr-soft-btn" onClick={onClose}>
-                关闭
-              </button>
-              <button
-                type="button"
-                className="nr-primary-btn"
-                disabled={busy || isChecking || !pubkeyConfigured}
-                onClick={() => onCheck?.()}
-              >
-                {isChecking ? '检查中…' : '检查更新'}
-              </button>
-            </>
-          )}
-        </div>
+              </>
+            ) : (
+              <>
+                <button type="button" className="nr-soft-btn" onClick={onClose}>关闭</button>
+                <button type="button" className="nr-primary-btn" disabled={busy || isChecking || !pubkeyConfigured} onClick={onCheck}>
+                  {isChecking ? '检查中…' : '检查更新'}
+                </button>
+              </>
+            )}
+          </div>
+        </footer>
       </div>
     </div>
   );

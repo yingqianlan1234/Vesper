@@ -2,11 +2,8 @@
 :root {
   --glass-glint: rgb(255 255 255 / 28%);
   --glass-sheen: rgb(255 255 255 / 8%);
-  --glass-edge: color-mix(in srgb, var(--nr-accent) 24%, var(--nr-border-hi));
   --glass-shadow: color-mix(in srgb, var(--nr-night-0) 38%, transparent);
   --glass-tint: color-mix(in srgb, var(--nr-surface-dialog) 84%, transparent);
-  --glass-rim: inset 0 1px 0 var(--glass-glint), inset 0 -1px 0 var(--glass-edge),
-    inset 1px 0 2px var(--glass-sheen), inset -1px 0 2px var(--glass-sheen);
   --glass-lens:
     radial-gradient(ellipse 48% 92% at 16% -22%, var(--glass-sheen), transparent),
     radial-gradient(ellipse 34% 78% at 89% 128%, var(--nr-accent-soft), transparent),
@@ -16,7 +13,6 @@
 :root[data-tone='light'] {
   --glass-glint: rgb(255 255 255 / 94%);
   --glass-sheen: rgb(255 255 255 / 36%);
-  --glass-edge: color-mix(in srgb, var(--nr-accent) 18%, var(--nr-border-hi));
   --glass-shadow: color-mix(in srgb, var(--nr-accent) 13%, transparent);
 }
 
@@ -41,31 +37,14 @@
 .nr-dock-island {
   position: relative;
   isolation: isolate;
-  border-color: var(--glass-edge);
-  background-image: var(--glass-lens);
-  box-shadow: var(--glass-rim);
+  border-color: var(--key-line);
+  background: var(--key-panel);
+  box-shadow: inset 0 1px var(--key-light), inset 0 -2px 4px #0001;
 }
 
 .nr-dock-shell.is-stage {
   bottom: calc(var(--nr-dock-bottom) + 10px);
   padding-inline: calc(var(--nr-dock-margin) + 10px);
-}
-
-.is-stage .nr-dock-island {
-  background-color: var(--nr-surface);
-  box-shadow: var(--glass-rim), 0 6px 18px -8px var(--glass-shadow);
-}
-
-.topbar :is(.nr-brand-tuner, .nr-top-back, .account, .account-name, .nr-top-settings-btn) {
-  background-image: var(--glass-lens);
-  box-shadow: var(--glass-rim);
-}
-
-.nr-dock-island .nr-play-pebble {
-  background-image: radial-gradient(ellipse 76% 48% at 42% 0%, #ffffff62, transparent),
-    radial-gradient(ellipse 68% 32% at 55% 104%, #ffffff42, transparent);
-  box-shadow: inset 0 1px 1px #ffffff9c, inset 0 -2px 4px #0002,
-    0 6px 18px -4px color-mix(in srgb, var(--nr-accent) 48%, transparent);
 }
 
 /* Clip only the reflection so popovers, focus rings and tooltips remain visible. */
@@ -102,21 +81,6 @@
       radial-gradient(ellipse 50% 80% at 50% 0, var(--nr-accent-soft), transparent);
     transition: transform 140ms var(--ease-out);
   }
-}
-
-.nr-dock-island .nr-play-pebble::before {
-  content: '';
-  position: absolute;
-  inset: 3px;
-  pointer-events: none;
-  border-radius: inherit;
-  background: radial-gradient(ellipse 27% 9% at 50% 6%, #fff9, transparent);
-  transform: rotate(-26deg);
-  transition: transform var(--dur-stage) var(--ease-out);
-}
-
-.nr-dock-island .nr-play-pebble:is(:hover, :focus-visible)::before {
-  transform: rotate(32deg);
 }
 
 /* Never sample the full-size morph surface or stack two blurs on the dock. */

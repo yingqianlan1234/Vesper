@@ -1,0 +1,159 @@
+.dialog.nr-update-dialog {
+  --pad: clamp(16px, 5vw, 28px);
+  --line: color-mix(in srgb, var(--nr-muted) 18%, transparent);
+  width: min(480px, 100%);
+  max-height: min(560px, 100dvh - 48px);
+  border-radius: 24px;
+  padding: 0;
+  gap: 0;
+  overflow: hidden auto;
+  overflow-wrap: anywhere;
+  font-variant-numeric: tabular-nums;
+}
+
+.nr-update-dialog > * { flex: none; }
+.notice-head {
+  position: relative;
+  padding: 28px 39% 24px var(--pad);
+  background:
+    radial-gradient(ellipse 75% 138% at 77% 0, var(--nr-accent-soft), transparent 84%),
+    linear-gradient(var(--nr-accent-soft), transparent);
+}
+.notice-head .nr-close-btn { position: absolute; top: 9px; right: 9px; }
+.notice-head .nr-close-btn:not(:hover) { background: transparent; }
+.notice-head .nr-close-btn:focus-visible { outline-offset: -2px; }
+.notice-meta { display: flex; flex-wrap: wrap; gap: 2px 12px; }
+.notice-meta span + span { color: var(--nr-accent-text); white-space: nowrap; }
+.notice-head h2 {
+  font: 700 clamp(22px, 5.7vw, 31px)/1.2 var(--font-sans);
+  margin: 9px 0;
+  letter-spacing: -.035em;
+  text-wrap: balance;
+}
+.notice-status, .notice-hint button {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  color: var(--nr-accent-text);
+}
+.notice-status { font-size: 14px; font-weight: 600; }
+.notice-status .nr-icon, .notice-actions .nr-icon { width: 17px; height: 17px; }
+
+/* The grooves rotate independently of the raised centre key. */
+.notice-record {
+  --groove: color-mix(in srgb, var(--nr-ink) 13%, transparent);
+  --disc: color-mix(in srgb, var(--nr-surface-dialog) 85%, var(--nr-night-0));
+  --sheen: color-mix(in srgb, var(--nr-accent-text) 55%, var(--disc));
+  position: absolute;
+  right: 10%;
+  top: 52%;
+  transform: translateY(-50%);
+  width: 25%;
+  aspect-ratio: 1;
+  display: grid;
+  place-items: center;
+  border-radius: 50%;
+  outline: 1px solid var(--line);
+  outline-offset: 6px;
+  box-shadow: 0 2px 1px var(--key-line), 0 6px 12px var(--key-shadow);
+}
+.notice-record::before {
+  content: '';
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  background:
+    repeating-radial-gradient(circle closest-side, transparent 0 2px, var(--groove) 2.3px 3px),
+    conic-gradient(from 18deg, var(--disc), var(--sheen) 12%, var(--disc) 20% 32%,
+      var(--sheen) 42%, var(--disc) 47% 52%, var(--sheen) 63%, var(--disc) 75%, var(--sheen) 89%, var(--disc));
+  box-shadow: inset 0 0 0 1px var(--groove), inset 0 0 0 4px var(--disc), inset 0 0 0 5px var(--groove);
+}
+.notice-record span, .notice-record::after {
+  position: absolute;
+  color: var(--nr-ink);
+  font-size: 17px;
+  top: 4%;
+  left: 4%;
+}
+.notice-record::after { content: '✦'; top: 78%; left: 92%; font-size: 12px; }
+.notice-record button {
+  position: relative;
+  padding: 0;
+  display: grid;
+  place-items: center;
+  width: 49%;
+  aspect-ratio: 1;
+  border-radius: 50%;
+  color: var(--key-ink);
+  border: 1px solid var(--key-edge);
+  background: var(--key-disc), var(--key-face), var(--nr-surface-dialog);
+  box-shadow: var(--key-cut), 0 var(--key-depth) var(--key-foot),
+    0 0 0 4px var(--disc), 0 0 0 5px var(--groove), 0 4px 9px var(--key-shadow);
+  transition: transform var(--dur-ui) var(--ease-out);
+}
+.notice-record button .nr-icon { width: 48%; height: 48%; }
+.notice-record button::before {
+  content: '';
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  border-radius: inherit;
+  background: radial-gradient(circle at var(--spot-x, 50%) var(--spot-y, 15%), #fff5, transparent 54%);
+  opacity: 0;
+  transition: opacity var(--dur-ui);
+}
+.notice-record button:is(:hover, :focus-visible)::before { opacity: 1; }
+.notice-record button[aria-pressed='true'] { outline: 2px solid var(--nr-accent-text); outline-offset: 3px; }
+.notice-record button:active { box-shadow: inset 0 2px 5px var(--key-shadow), 0 0 0 4px var(--disc); }
+@media (prefers-reduced-motion: no-preference) {
+  .notice-record button:active { transform: translateY(var(--key-depth)) scale(.97); }
+  .notice-record[data-spinning='true']::before { animation: nr-vinyl-spin 6s linear infinite; }
+  :root[data-inactive='true'] .notice-record::before { animation-play-state: paused; }
+}
+
+.nr-update-dialog .notice-body {
+  flex: 0 1 auto;
+  min-height: 90px;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  scrollbar-width: thin;
+  padding: 0 var(--pad) 22px;
+}
+.notice-body:focus-visible { outline-offset: -3px; }
+.notice-summary {
+  border-top: 1px solid var(--line);
+  padding-top: 18px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+}
+.notice-summary h3 { margin: 0; font-size: 15px; }
+.notice-summary time { color: var(--nr-faint); font: 13px var(--font-mono); }
+.notice-body h4 { margin: 16px 0 0; font-size: 14px; }
+.notice-body p { margin-top: 11px; font-size: 14px; }
+.notice-item { display: flex; align-items: flex-start; gap: 10px; }
+.notice-item .nr-icon { flex: none; margin-top: 2px; color: var(--nr-accent-text); }
+.nr-update-dialog :is(.nr-update-progress, .nr-update-error-box) { margin: 0 var(--pad) 12px; }
+.nr-update-dialog .nr-update-progress-head { flex-wrap: wrap; }
+.nr-update-dialog .nr-update-error-box { max-height: 140px; overflow-y: auto; }
+.notice-foot {
+  padding: 15px var(--pad) 21px;
+  border-top: 1px solid var(--line);
+  background: color-mix(in srgb, var(--nr-night-0) 25%, var(--nr-surface-dialog));
+}
+.notice-hint, .notice-actions { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+.notice-hint { font-size: 13px; color: var(--nr-faint); margin-bottom: 14px; }
+.notice-hint button { font-size: inherit; padding: 0; background: none; border: none; }
+.notice-hint button:hover { text-decoration: underline; }
+.notice-hint .nr-icon { width: 15px; height: 15px; }
+.notice-actions { justify-content: flex-end; }
+.notice-actions button { min-height: 39px; font-size: 14px; }
+.notice-actions .nr-ghost-btn { margin: 0 auto 0 -8px; padding-inline: 8px; font-size: 13px; }
+@media (max-width: 465px) {
+  .notice-head .nr-close-btn { top: 3px; right: 3px; }
+  .notice-head { padding-right: 36%; }
+  .notice-record { right: 8%; top: 59%; width: 24%; }
+  .notice-actions, .notice-hint { gap: 6px; }
+  .notice-actions button { padding-inline: 10px; font-size: 13px; }
+  .notice-hint, .notice-actions .nr-ghost-btn { font-size: 12px; }
+}

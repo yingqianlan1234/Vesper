@@ -5,6 +5,7 @@ import {
   buildUpdateSummary,
   hasUpdateBadge,
   normalizeUpdateChannel,
+  parseSemver,
   shouldAutoPromptUpdate,
 } from '../updater.js';
 
@@ -28,7 +29,7 @@ export function useUpdater({ canAppUpdater, desktop, errorText, beforeInstall })
   const channelVersionsSeqRef = useRef(0);
   const [showUpdaterDialog, setShowUpdaterDialog] = useState(false);
   const [updaterBusy, setUpdaterBusy] = useState(false);
-  const dismissedUpdateVersionsRef = useRef(new Set());
+  const announcedVersions = useRef(new Set());
   const activeCheckRef = useRef(null);
   const busyActionRef = useRef(null);
   const updateMountedRef = useRef(true);
@@ -177,14 +178,8 @@ export function useUpdater({ canAppUpdater, desktop, errorText, beforeInstall })
         ...IDLE_UPDATE,
         phase: available ? 'available' : 'up-to-date',
         info: infoWithChannel,
+        autoPrompt: silent && shouldAutoPromptUpdate({ checkResult: infoWithChannel, config: updateConfigRef.current }),
       });
-      if (silent && available && shouldAutoPromptUpdate({
-        checkResult: infoWithChannel,
-        config: updateConfigRef.current,
-        dismissedVersions: dismissedUpdateVersionsRef.current,
-      })) {
-        setShowUpdaterDialog(cur => cur || 'auto');
-      }
       return res;
     } catch (e) {
       if (!updateMountedRef.current || busyActionRef.current === 'route') return null;
@@ -268,13 +263,29 @@ export function useUpdater({ canAppUpdater, desktop, errorText, beforeInstall })
     }
   };
 
-  const handleRemindLater = version => {
-    if (version) {
-      const activeChannel = normalizeUpdateChannel(updateConfigRef.current.channel);
-      dismissedUpdateVersionsRef.current.add(`${activeChannel}:${version}`);
-    }
-    setShowUpdaterDialog(false);
-  };
+  // The beta feed can also offer the stable release. Only the target version
+  // identifies a notice, even after a restart or a change of download source.
+  useEffect(() => {
+    if (!updateState.autoPrompt || updateState.phase !== 'available' || !updateConfig.autoCheck) return;
+    const version = parseSemver(updateState.info.version).normalized;
+    if (announcedVersions.current.has(version)) return;
+    const announce = () => {
+      if (document.visibilityState === 'hidden') return;
+      document.removeEventListener('visibilitychange', announce);
+      announcedVersions.current.add(version);
+      try {
+        const key = `vesper.updateNotice.v1:${version}`;
+        if (window.localStorage.getItem(key) === '1') return;
+        window.localStorage.setItem(key, '1');
+      } catch {
+        // Storage may be unavailable. Keep deduplication for this session.
+      }
+      setShowUpdaterDialog('auto');
+    };
+    if (document.visibilityState !== 'hidden') return announce();
+    document.addEventListener('visibilitychange', announce);
+    return () => document.removeEventListener('visibilitychange', announce);
+  }, [updateConfig.autoCheck, updateState]);
 
   const startUpdateDownload = async () => {
     if (!canAppUpdater || busyActionRef.current || activeCheckRef.current ||
@@ -414,7 +425,6 @@ export function useUpdater({ canAppUpdater, desktop, errorText, beforeInstall })
     handleSaveCustomMirror,
     handleToggleAutoCheck,
     handleSkipUpdateVersion,
-    handleRemindLater,
     handleSwitchSourceAndRetry,
     startUpdateDownload,
     installDownloadedUpdate,

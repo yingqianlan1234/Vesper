@@ -37,7 +37,7 @@ let nextCheckHandler = ({ source }) => ({
   currentVersion: '1.1.0',
   version: '1.1.1',
   pubDate: '2026-11-26T08:00:00Z',
-  notes: '[patch]\n- 修复桌面歌词拖动边缘闪烁',
+  notes: '[patch]\n# Vesper 1.1.1\n- 修复桌面歌词拖动边缘闪烁',
   updateKind: 'patch',
   source,
   skipped: updaterConfig.skippedVersion === '1.1.1',
@@ -168,17 +168,19 @@ try {
     '启动静默检查完成'
   );
   await new Promise(r => setTimeout(r, 40));
-  if (macos) {
-    await wait(() => document.querySelector('.nr-update-dialog')?.textContent.includes('v1.1.1'), 'macOS 启动时提示新版');
-    assert.equal(countCmd('app_update_download'), 0, '提示不会开始下载');
-    assert.equal(countCmd('app_update_install'), 0, '提示不会开始安装');
-    assert(buttonByText('在设置中管理下载线路与自动检查'));
-    assert(!document.querySelector('.nr-update-dialog .nr-update-pref-row, .nr-update-dialog .nr-update-mirror-input'));
-    buttonByText('稍后提醒').click();
-    await wait(() => !document.querySelector('.nr-update-dialog'), '稍后提醒不阻塞使用');
-  } else {
-    assert.equal(document.querySelector('.nr-update-dialog'), null, 'Windows Patch 更新仅点亮设置图标');
-  }
+  const notice = await wait(() => document.querySelector('.nr-update-dialog'), '启动时通报补丁版');
+  assert.equal(notice.querySelector('h2').textContent, 'Vesper v1.1.1');
+  assert.equal(notice.querySelector('time').textContent, '2026-11-26');
+  assert(!notice.querySelector('.notice-body').textContent.includes('1.1.1'));
+  assert(notice.textContent.includes('当前 v1.1.0'));
+  assert(buttonByText('下载更新'));
+  assert(notice.textContent.includes('修复桌面歌词拖动边缘闪烁'));
+  assert(!notice.textContent.includes('[patch]'));
+  assert.equal(countCmd('app_update_download'), 0, '提示不会开始下载');
+  assert.equal(countCmd('app_update_install'), 0, '提示不会开始安装');
+  assert(!notice.querySelector('.nr-update-pref-row, .nr-update-mirror-input'));
+  buttonByText('稍后再说').click();
+  await wait(() => !document.querySelector('.nr-update-dialog'), '关闭通报不阻塞使用');
 
   const settingsDot = await wait(
     () => document.querySelector('.nr-top-settings-btn .lw-dot[data-on="true"]'),
@@ -292,7 +294,7 @@ try {
   installBtn.click();
   await wait(() => countCmd('app_update_install') === 1, '调用 app_update_install 完成安装触发');
 
-  console.log(`通过：${macos ? 'macOS 启动提示' : 'Windows Patch 静默提醒'}、切源与镜像校验、下载和安装分别确认`);
+  console.log(`通过：${macos ? 'macOS' : 'Windows'} 补丁更新通报、切源与镜像校验、下载和安装分别确认`);
 } finally {
   delete globalThis.window.__VESPER_UPDATER_DELAY_MS__;
   dom.window.close();

@@ -193,6 +193,85 @@ test('已下载后改源清除失效的就绪状态并重检，非路由设置�
   assert.equal(attempts, 2);
 }));
 
+test('通报按目标版本跨重启、线路和通道去重，角标与手动下载不受影响', async () => {
+  const check = h => act(async () => { await h.api.runUpdateCheck({ silent: true }); });
+  let saved;
+  await scenario(async h => {
+    await check(h);
+    assert.equal(h.api.showUpdaterDialog, 'auto');
+    saved = Object.entries(window.localStorage);
+    assert.equal(saved.length, 1);
+    await act(async () => { h.api.setShowUpdaterDialog(false); });
+    await check(h);
+    assert.equal(h.api.showUpdaterDialog, false);
+    assert.equal(h.api.updateAttention, true);
+    await act(async () => { await h.api.startUpdateDownload(); });
+    assert.equal(h.api.updateState.phase, 'ready');
+  }, { autoCheck: true });
+
+  await scenario(async h => {
+    for (const [key, value] of saved) window.localStorage.setItem(key, value);
+    await check(h);
+    assert.equal(h.api.showUpdaterDialog, false);
+    await act(async () => { await h.api.handleChangeUpdateChannel('beta'); });
+    let version = 'v1.6.2';
+    h.desktop.updaterCheck = async () => ({ status: 'available', version, channel: 'beta', source: 'mirror' });
+    await check(h);
+    assert.equal(h.api.showUpdaterDialog, false);
+    version = '1.6.3-beta.1';
+    await check(h);
+    assert.equal(h.api.showUpdaterDialog, 'auto');
+    await act(async () => { h.api.setShowUpdaterDialog(false); });
+    await act(async () => { await h.api.runUpdateCheck(); });
+    assert.equal(h.api.showUpdaterDialog, false);
+    assert.equal(h.api.updateState.info.version, version);
+  }, { autoCheck: true });
+});
+
+test('隐藏期间变为最新或检查失败，不消耗版本提醒也不弹过期通报', () => scenario(async h => {
+  let visibility = 'hidden';
+  Object.defineProperty(document, 'visibilityState', { get: () => visibility });
+  const check = () => act(async () => { await h.api.runUpdateCheck({ silent: true }); });
+  const fetchUpdate = h.desktop.updaterCheck;
+  await check();
+  h.desktop.updaterCheck = async () => ({ status: 'up-to-date' });
+  await check();
+  visibility = 'visible';
+  await act(async () => { document.dispatchEvent(new window.Event('visibilitychange')); });
+  assert.equal(h.api.showUpdaterDialog, false);
+  h.desktop.updaterCheck = async () => { throw new Error('离线'); };
+  await check();
+  assert.equal(h.api.showUpdaterDialog, false);
+  assert.equal(window.localStorage.length, 0);
+  h.desktop.updaterCheck = fetchUpdate;
+  await check();
+  assert.equal(h.api.showUpdaterDialog, 'auto');
+}, { autoCheck: true }));
+
+test('窗口隐藏时不消耗通报，禁用存储时本次运行只提示一次', () => scenario(async h => {
+  let visibility = 'hidden';
+  Object.defineProperty(document, 'visibilityState', { get: () => visibility });
+  Object.defineProperty(window, 'localStorage', { get() { throw new Error('不可用'); } });
+  await act(async () => { await h.api.runUpdateCheck({ silent: true }); });
+  assert.equal(h.api.showUpdaterDialog, false);
+  visibility = 'visible';
+  await act(async () => { document.dispatchEvent(new window.Event('visibilitychange')); });
+  assert.equal(h.api.showUpdaterDialog, 'auto');
+  await act(async () => { h.api.setShowUpdaterDialog(false); });
+  await act(async () => { await h.api.runUpdateCheck({ silent: true }); });
+  assert.equal(h.api.showUpdaterDialog, false);
+}, { autoCheck: true }));
+
+test('自动检查在途时关闭开关，待返回的新版不弹窗', () => scenario(async h => {
+  const finish = h.deferCheck();
+  let checking;
+  await act(async () => { checking = h.api.runUpdateCheck({ silent: true }); });
+  await act(async () => { await h.api.handleToggleAutoCheck(false); });
+  await act(async () => { finish(); await checking; });
+  assert.equal(h.api.showUpdaterDialog, false);
+  assert.equal(window.localStorage.length, 0);
+}, { autoCheck: true }));
+
 test('启动延时内已手动检查或关闭自动检查，定时器不会覆盖结果', async t => {
   let fire;
   const schedule = globalThis.setTimeout;

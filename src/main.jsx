@@ -6,6 +6,7 @@ import './styles/night-radio.css';
 import './styles/discover-home.css';
 import './styles/glass.css';
 import './styles/keys.css';
+import './styles/maximized-stage.css';
 import './components/UpdateChannelCard.css';
 import './components/UpdateNotice.css';
 import './components/WeeklyReport.css';

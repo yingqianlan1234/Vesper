@@ -44,13 +44,18 @@ dom.window.HTMLMediaElement.prototype.pause = function () {
 };
 dom.window.HTMLMediaElement.prototype.load = function () {};
 
+const nativeCallbacks = [];
+let maximized = false;
+let resizeWindow;
 window.__TAURI_EVENT_PLUGIN_INTERNALS__ = { unregisterListener() {} };
 window.__TAURI_INTERNALS__ = {
   metadata: { currentWindow: { label: 'main' } },
-  transformCallback: () => 1,
+  transformCallback: callback => nativeCallbacks.push(callback),
   invoke: async (cmd, args) => {
     calls.push({ cmd, args });
     switch (cmd) {
+      case 'plugin:window|is_maximized':
+        return maximized;
       case 'plugin:window|minimize':
       case 'plugin:window|toggle_maximize':
       case 'plugin:window|close':
@@ -82,6 +87,7 @@ window.__TAURI_INTERNALS__ = {
         autostartEnabled = Boolean(args.enabled);
         return { enabled: autostartEnabled };
       case 'plugin:event|listen':
+        if (args.event === 'tauri://resize') resizeWindow = nativeCallbacks[args.handler - 1];
         return 1;
       case 'plugin:event|unlisten':
         return null;
@@ -343,6 +349,19 @@ try {
   document.querySelector('[aria-label="播放本机歌单第一首"]').click();
   await wait(() => audio.src === `${localMediaOrigin}/loc-1.flac`, '第1首本地曲目起播');
   await wait(() => document.querySelector('.app').dataset.view === 'stage', '点播本机歌单自动进入歌词舞台');
+
+  const stage = document.querySelector('.nr-radio-stage');
+  const dock = document.querySelector('.nr-dock-island');
+  for (const next of [true, false]) {
+    maximized = next;
+    resizeWindow({ payload: next ? { width: 2000, height: 1092 } : { width: 1350, height: 800 } });
+    await wait(() => document.querySelector('.topbar').dataset.maximized === String(next), '同步最大化与还原状态');
+    assert(document.querySelector(next ? '[aria-label="还原窗口"]' : '[aria-label="最大化窗口"]'));
+    assert.equal(document.querySelector('.nr-radio-stage'), stage);
+    assert.equal(document.querySelector('.nr-dock-island'), dock);
+    assert.equal(document.querySelector('audio'), audio);
+    assert.equal(audio.src, `${localMediaOrigin}/loc-1.flac`);
+  }
 
   document.querySelector('[aria-label="打开播放队列"]').click();
   await wait(() => document.querySelectorAll('.queue-song').length === 3, '混合队列只显示一份');

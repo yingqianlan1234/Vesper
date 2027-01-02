@@ -108,14 +108,16 @@ export const AppHeader = memo(function AppHeader({
   useEffect(() => {
     if (!hasCustomTitlebar) return undefined;
     let disposed = false;
+    let resizeVersion = 0;
     let unlisten = null;
     try {
       const win = getCurrentWindow();
       const syncMaximized = () => {
+        const version = ++resizeVersion;
         win
           ?.isMaximized?.()
           .then(max => {
-            if (!disposed) setIsMaximized(Boolean(max));
+            if (!disposed && version === resizeVersion) setIsMaximized(Boolean(max));
           })
           .catch(() => {});
       };
@@ -168,6 +170,7 @@ export const AppHeader = memo(function AppHeader({
   return (
     <header
       className="topbar"
+      data-maximized={hasCustomTitlebar && isMaximized}
       onMouseDown={handleDragStart}
       onDoubleClick={handleHeaderDoubleClick}
     >

@@ -7,6 +7,13 @@ import { Icon } from './Icons.jsx';
 
 const rowShift = row => parseFloat(window.getComputedStyle(row).translate?.split(' ')[1]) || 0;
 
+function centeredScrollTop(container, current) {
+  return Math.max(0, Math.min(
+    container.scrollHeight - container.clientHeight,
+    current.offsetTop - (container.clientHeight - current.offsetHeight) / 2
+  ));
+}
+
 function lyricButton(line, i, actions, canMark, { activeIndex = -1, audio, showTrans, showRomaji } = {}) {
   const distance = Math.abs(i - activeIndex);
   const current = i === activeIndex;
@@ -140,6 +147,26 @@ export const LyricPanel = memo(function LyricPanel({
   const prevLyricsRef = useRef(lyrics);
   const hasPositioned = useRef(false);
 
+  // Maximizing can reflow every line, even when playback is paused.
+  useLayoutEffect(() => {
+    const container = box.current;
+    if (!stage || !following || transitioning || !container || typeof ResizeObserver === 'undefined') return;
+    let width = container.clientWidth;
+    let height = container.clientHeight;
+    const observer = new ResizeObserver(() => {
+      if (width === container.clientWidth && height === container.clientHeight) return;
+      width = container.clientWidth;
+      height = container.clientHeight;
+      const current = container.querySelector('[aria-current="true"]');
+      if (!current) return;
+      stopRowMotion();
+      rowMetrics.current.clear();
+      container.scrollTop = centeredScrollTop(container, current);
+    });
+    observer.observe(container);
+    return () => observer.disconnect();
+  }, [stage, following, transitioning]);
+
   useLayoutEffect(() => {
     const container = box.current;
     if (transitioning && hasPositioned.current && container?.scrollTo) {
@@ -167,13 +194,7 @@ export const LyricPanel = memo(function LyricPanel({
     const current = container.querySelector('[aria-current="true"]');
     if (!current) return;
     // Use scroll-container coordinates, independent of the stage's animated clipping.
-    const target = Math.max(
-      0,
-      Math.min(
-        container.scrollHeight - container.clientHeight,
-        current.offsetTop - (container.clientHeight - current.offsetHeight) / 2
-      )
-    );
+    const target = centeredScrollTop(container, current);
     const initial = !hasPositioned.current;
     hasPositioned.current = true;
     const delta = target - container.scrollTop;

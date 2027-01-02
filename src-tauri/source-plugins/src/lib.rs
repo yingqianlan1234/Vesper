@@ -119,9 +119,19 @@ pub async fn run(
                 })?;
                 dispatch.call::<_, ()>((method.clone(), input.to_string()))?;
                 while Instant::now() < deadline {
+                    // Settle promises before deciding whether the bridge has work left.
+                    let jobs = ctx.drain_jobs();
+                    if Instant::now() >= deadline {
+                        break;
+                    }
+                    jobs.map_err(|e| {
+                        rquickjs::Error::new_from_js_message("job", "JS", e.to_string())
+                    })?;
                     let state: String = dispatch.call(("poll", ""))?;
-                    if !state.is_empty() && state != "timer" {
-                        return Ok(state);
+                    match state.as_str() {
+                        "" => break,
+                        "again" | "timer" => {}
+                        _ => return Ok(state),
                     }
                     let ready = pending
                         .borrow()
@@ -137,10 +147,7 @@ pub async fn run(
                         dispatch.call::<_, ()>(("reply", json!([id, result]).to_string()))?;
                         continue;
                     }
-                    if !ctx.execute_pending_job() {
-                        if state != "timer" {
-                            break;
-                        }
+                    if state == "timer" {
                         std::thread::sleep(Duration::from_millis(5));
                     }
                 }

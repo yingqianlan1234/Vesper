@@ -90,7 +90,7 @@ MusicFree 沙箱的 env.getUserVariables() 返回空对象，不读取宿主环�
 
 ## 隔离与网络
 
-采用方案 C，在 Rust 独立包中嵌入 rquickjs 0.12.2。QuickJS 不需要额外 WebView、跨窗口消息和页面导航权限，能在无图形环境验证真实 JS、Promise 和宿主桥。代价是增加原生编译依赖、每次冷启动、需要自行实现计时器和兼容工具。VM 与宿主在同一进程，不能提供进程级崩溃隔离。
+采用方案 C，在 Rust 独立包中嵌入 rquickjs 0.15.0。主程序和插件独立测试使用各自的 Cargo.lock，均需将 rquickjs-sys 保持在 0.15.0 或更高版本，详见 [RUSTSEC-2026-0709](https://rustsec.org/advisories/RUSTSEC-2026-0709.html)。QuickJS 不需要额外 WebView、跨窗口消息和页面导航权限，能在无图形环境验证真实 JS、Promise 和宿主桥。代价是增加原生编译依赖、每次冷启动、需要自行实现计时器和兼容工具。VM 与宿主在同一进程，不能提供进程级崩溃隔离。
 
 - Tauri 命令只接受 main 窗口。脚本只在 QuickJS 求值，无浏览器 DOM、fetch、XHR、Tauri、文件系统、模块加载器和存储绑定。脚本不能指定 IPC 命令。宿主用 JSON 传参，禁止把任意返回地址交给 WebView 直接联网。
 - 最多四个并行 VM，每个限制 32 MiB JS 堆、512 KiB 栈、12 秒执行时间、512 次桥调用、8 个并发网络任务。停止 VM 会取消未完成的网络任务。工具二进制结果上限 256 KiB。

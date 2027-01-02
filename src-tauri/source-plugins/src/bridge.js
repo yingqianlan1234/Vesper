@@ -79,10 +79,11 @@
         const resume = waiting
         waiting = null
         resume()
+        return result || 'again'
       }
       if (result) return result
       for (const [id, entry] of timers) {
-        if (entry.at <= Date.now()) { timers.delete(id); entry.run(); break }
+        if (entry.at <= Date.now()) { timers.delete(id); entry.run(); return 'again' }
       }
       return timers.size || requests.size ? 'timer' : ''
     }

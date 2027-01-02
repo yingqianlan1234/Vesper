@@ -109,3 +109,21 @@ fn async_handshake_and_cancel() {
  "#;
     assert_eq!(call(script, "lx", Value::Null).unwrap()["wy"]["name"], "wy");
 }
+
+#[test]
+fn last_timer_can_complete_lx_handshake_and_async_request() {
+    let script = r#"
+        setTimeout(() => {
+            lx.on('request', async () => {
+                await new Promise(resolve => setTimeout(resolve, 0))
+                return 'https://example.org/ready'
+            })
+            lx.send('inited', {sources: {wy: {name: 'wy'}}})
+        }, 0)
+    "#;
+    assert_eq!(call(script, "lx", Value::Null).unwrap()["wy"]["name"], "wy");
+    assert_eq!(
+        call(script, "musicUrl", Value::Null).unwrap(),
+        "https://example.org/ready"
+    );
+}

@@ -439,21 +439,29 @@ mod tests {
         };
         let existing = window();
         let candidate = window();
-        let settings = Shortcuts {
-            enabled: true,
-            ..Shortcuts::default()
-        };
-        let mut free = hotkeys(&settings).unwrap().into_iter().filter(|(id, key)| {
-            if unsafe { RegisterHotKey(Some(existing.0), *id, key.modifiers, key.vk) }.is_err() {
-                return false;
+        // A running Vesper can own every default binding. Probe supported alternatives
+        // in the same ID order that register_new uses, keeping the second key occupied.
+        let mut keys = BTreeMap::new();
+        for prefix in ["Ctrl+Alt", "Ctrl+Shift"] {
+            for n in 1..=11 {
+                let settings = Shortcuts {
+                    enabled: true,
+                    bindings: BTreeMap::from([(Action::TogglePlayback, format!("{prefix}+F{n}"))]),
+                };
+                keys.extend(hotkeys(&settings).unwrap());
             }
-            unregister(existing.0, [*id]);
-            true
+        }
+        let mut reserved = keys.into_iter().filter(|(id, key)| {
+            unsafe { RegisterHotKey(Some(existing.0), *id, key.modifiers | MOD_NOREPEAT, key.vk) }
+                .is_ok()
         });
-        let first = free.next().expect("one test shortcut must be available");
-        let second = free.next().expect("two test shortcuts must be available");
-        unsafe { RegisterHotKey(Some(existing.0), second.0, second.1.modifiers, second.1.vk) }
-            .unwrap();
+        let first = reserved
+            .next()
+            .expect("no free test shortcut among 22 bindings");
+        let second = reserved
+            .next()
+            .expect("need two free test shortcuts among 22 bindings");
+        unsafe { UnregisterHotKey(Some(existing.0), first.0) }.unwrap();
         let result = register_new(
             candidate.0,
             &BTreeMap::new(),

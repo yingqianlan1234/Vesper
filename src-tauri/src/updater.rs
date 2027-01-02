@@ -1,3 +1,5 @@
+mod policy;
+
 use std::{
     collections::HashMap,
     fs::File,
@@ -313,6 +315,7 @@ struct PendingUpdate {
 }
 
 pub(crate) struct UpdaterState {
+    policies: policy::Policies,
     versions: Mutex<VersionCache>,
     clients: Mutex<HashMap<UpdateSource, VersionClient>>,
     path: Option<PathBuf>,
@@ -415,6 +418,7 @@ pub(crate) fn install(app: &mut App) {
             .is_ok()
     });
     app.manage(UpdaterState {
+        policies: policy::Policies::load(path.as_deref(), configured_pubkey(app.handle())),
         versions: Mutex::default(),
         clients: Mutex::default(),
         path,
@@ -434,8 +438,28 @@ fn require_main(window: &WebviewWindow) -> Result<()> {
     }
 }
 
+pub(crate) fn required_version(app: &AppHandle) -> Option<String> {
+    app.state::<UpdaterState>()
+        .policies
+        .required(&app.package_info().version)
+}
+
+#[tauri::command]
+pub(crate) fn app_update_exit(window: WebviewWindow, app: AppHandle) -> Result<()> {
+    require_main(&window)?;
+    if required_version(&app).is_none() {
+        return Err(stale_update());
+    }
+    #[cfg(windows)]
+    crate::background::allow_exit_for_update(&app);
+    app.exit(0);
+    Ok(())
+}
+
 fn config_json(app: &AppHandle, settings: &UpdateSettingsPreference) -> Value {
     json!({
+        "policyCheck": true,
+        "requiredVersion": required_version(app),
         "currentVersion": app.package_info().version.to_string(),
         "autoCheck": settings.auto_check,
         "source": settings.source,
@@ -489,6 +513,9 @@ pub(crate) fn app_update_config_set(
         next.channel = UpdateChannel::parse(&channel)?;
     }
     if let Some(skipped_version) = skipped_version {
+        if required_version(&app).is_some() && !skipped_version.is_empty() {
+            return Err(err("validation", "本次更新不可跳过"));
+        }
         next.set_skipped(&skipped_version)?;
     }
     state.save_settings(&mut settings, next)?;
@@ -985,6 +1012,7 @@ pub(crate) async fn app_update_check(
     state: State<'_, UpdaterState>,
     source_override: Option<String>,
     channel_override: Option<String>,
+    policy_only: Option<bool>,
 ) -> Result<Value> {
     require_main(&window)?;
     if !is_pubkey_configured(&app) {
@@ -1018,37 +1046,58 @@ pub(crate) async fn app_update_check(
             }
         }
     };
-    let update = match channel {
-        UpdateChannel::Stable => {
-            let result = stable.await;
-            refresh(UpdateChannel::Stable, &result);
-            result?
+    let (stable, beta) = if channel == UpdateChannel::Beta && !policy_only.unwrap_or(false) {
+        let beta = check_endpoint(
+            app.clone(),
+            GITHUB_BETA_JSON_URL,
+            source,
+            settings.custom_mirror,
+        );
+        let (stable, beta) = both_channels(stable, beta).await;
+        refresh(UpdateChannel::Beta, &beta);
+        (stable, Some(beta))
+    } else {
+        (stable.await, None)
+    };
+    refresh(UpdateChannel::Stable, &stable);
+    // Only the stable feed can set or revoke a minimum. Never force a prerelease.
+    if let (Ok(Some(update)), Some(public)) = (&stable, configured_pubkey(&app)) {
+        state
+            .policies
+            .observe(&update.raw_json, &update.version, public);
+    }
+    let required = required_version(&app);
+    let update = if let Some(minimum) = &required {
+        let usable = stable
+            .ok()
+            .flatten()
+            .filter(|u| policy::meets_minimum(&u.version, minimum));
+        if usable.is_none() {
+            return Ok(json!({"status":"required", "requiredVersion":minimum, "channel":channel}));
         }
-        UpdateChannel::Beta => {
-            let beta = check_endpoint(
-                app.clone(),
-                GITHUB_BETA_JSON_URL,
-                source,
-                settings.custom_mirror,
-            );
-            let (stable, beta) = both_channels(stable, beta).await;
-            refresh(UpdateChannel::Stable, &stable);
-            refresh(UpdateChannel::Beta, &beta);
-            beta_check_result(stable, beta, |update| &update.version)?
-        }
+        usable
+    } else if policy_only.unwrap_or(false) {
+        return Ok(json!({"status":"optional", "requiredVersion":null, "channel":channel}));
+    } else if let Some(beta) = beta {
+        beta_check_result(stable, beta, |update| &update.version)?
+    } else {
+        stable?
     };
     let Some(update) = update else {
         return Ok(json!({
             "status": "up-to-date",
+            "requiredVersion": required,
             "currentVersion": app.package_info().version.to_string(),
             "source": source,
             "channel": channel,
         }));
     };
 
-    let skipped = state.lock_settings()?.skipped(channel) == Some(update.version.as_str());
+    let skipped = required.is_none()
+        && state.lock_settings()?.skipped(channel) == Some(update.version.as_str());
     let data = json!({
         "status": "available",
+        "requiredVersion": required,
         "currentVersion": update.current_version,
         "version": update.version,
         "pubDate": update.date.and_then(|date| date.format(&Rfc3339).ok()),
@@ -1577,6 +1626,7 @@ mod tests {
         let dir = std::env::temp_dir().join(format!("vesper-route-{:016x}", rand::random::<u64>()));
         let path = dir.join("update-settings.json");
         let state = UpdaterState {
+            policies: policy::Policies::default(),
             versions: Mutex::default(),
             clients: Mutex::default(),
             path: Some(path.clone()),

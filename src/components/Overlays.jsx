@@ -1148,13 +1148,14 @@ export const AppUpdateDialog = memo(function AppUpdateDialog({
   onSkipVersion,
   onOpenSettings,
   onSwitchSourceAndRetry,
+  onExit,
   onClose,
 }) {
-  const closeButton = useRef(null);
+  const focusButton = useRef(null);
   // When a phase change removes the focused action, keep Tab inside the dialog.
   useLayoutEffect(() => {
     if (open && document.activeElement === document.body) {
-      closeButton.current?.focus({ preventScroll: true });
+      focusButton.current?.focus({ preventScroll: true });
     }
   }, [open, state?.phase]);
 
@@ -1164,7 +1165,8 @@ export const AppUpdateDialog = memo(function AppUpdateDialog({
   const info = state?.info || null;
   const progress = state?.progress || null;
   const currentVersion = (info?.currentVersion || config?.currentVersion || FALLBACK_APP_VERSION).replace(/^[vV]/, '');
-  const channel = normalizeUpdateChannel(config?.channel);
+  const required = config?.requiredVersion;
+  const channel = required ? 'stable' : normalizeUpdateChannel(config?.channel);
   const channelLabel = formatUpdateChannelLabel(channel);
   const source = config?.source === 'mirror' ? 'mirror' : 'github';
   const altSource = source === 'github' ? 'mirror' : 'github';
@@ -1198,7 +1200,7 @@ export const AppUpdateDialog = memo(function AppUpdateDialog({
   }[phase] || '应用更新';
 
   return (
-    <div className="overlay" onClick={onClose}>
+    <div className="overlay" onClick={required ? undefined : onClose}>
       <div
         className="dialog nr-update-dialog"
         role="dialog"
@@ -1207,12 +1209,14 @@ export const AppUpdateDialog = memo(function AppUpdateDialog({
         onClick={e => e.stopPropagation()}
       >
         <header className="notice-head">
-          <button ref={closeButton} type="button" className="nr-close-btn" aria-label="关闭应用更新弹窗" onClick={onClose}>
-            <Icon name="close" />
-          </button>
+          {!required && (
+            <button ref={focusButton} type="button" className="nr-close-btn" aria-label="关闭应用更新弹窗" onClick={onClose}>
+              <Icon name="close" />
+            </button>
+          )}
           <div className="notice-status" role="status">
             <Icon name={isReady || phase === 'up-to-date' ? 'checkCircle' : 'update'} />
-            {status}
+            {required && isAvailable ? '必须更新' : status}
           </div>
           <h2 id="app-update-heading">Vesper v{version}</h2>
           <p className="notice-meta">
@@ -1262,7 +1266,7 @@ export const AppUpdateDialog = memo(function AppUpdateDialog({
         {state?.error && (
           <div className="nr-update-error-box" role="alert">
             <p className="nr-dialog-error">{state.error}</p>
-            {isSwitchableSourceError(state.errorCode) && (
+            {(required || isSwitchableSourceError(state.errorCode)) && !isReady && (
               <button
                 type="button"
                 className="nr-soft-btn nr-update-retry-alt"
@@ -1277,38 +1281,43 @@ export const AppUpdateDialog = memo(function AppUpdateDialog({
 
         <footer className="notice-foot">
           <div className="notice-hint">
-            <button type="button" onClick={onOpenSettings} title="在设置中管理下载线路与自动检查">
-              <Icon name="settings" />{source === 'mirror' ? '国内加速镜像' : 'GitHub 直连'}
-            </button>
-            {isAvailable && '下载完成后再确认重启'}
-            {isReady && '重启会中断播放，可稍后安装'}
-            {isDownloading && '关闭窗口不影响下载'}
+            {required ? `必须更新到 v${required} 或更高版本才能继续使用。` : (
+              <>
+                <button type="button" onClick={onOpenSettings} title="在设置中管理下载线路与自动检查">
+                  <Icon name="settings" />{source === 'mirror' ? '国内加速镜像' : 'GitHub 直连'}
+                </button>
+                {isAvailable && '下载完成后再确认重启'}
+                {isReady && '重启会中断播放，可稍后安装'}
+                {isDownloading && '关闭窗口不影响下载'}
+              </>
+            )}
             {!pubkeyConfigured && '此构建未配置更新签名公钥'}
           </div>
           <div className="notice-actions">
+            {required && <button type="button" className="nr-soft-btn" disabled={busy} onClick={onExit}>退出 Vesper</button>}
             {isReady ? (
               <>
-                <button type="button" className="nr-soft-btn" disabled={busy} onClick={onClose}>稍后重启</button>
-                <button type="button" className="nr-primary-btn" disabled={busy} onClick={onInstall}>
+                {!required && <button type="button" className="nr-soft-btn" disabled={busy} onClick={onClose}>稍后重启</button>}
+                <button ref={required ? focusButton : null} type="button" className="nr-primary-btn" disabled={busy} onClick={onInstall}>
                   {busy ? '正在安装…' : '重启并安装'}
                 </button>
               </>
             ) : isDownloading ? (
-              <button type="button" className="nr-soft-btn" onClick={onClose}>后台继续</button>
+              !required && <button type="button" className="nr-soft-btn" onClick={onClose}>后台继续</button>
             ) : isAvailable ? (
               <>
-                <button type="button" className="nr-ghost-btn" disabled={busy} onClick={() => onSkipVersion(info.version)}>
+                {!required && <button type="button" className="nr-ghost-btn" disabled={busy} onClick={() => onSkipVersion(info.version)}>
                   跳过此版本
-                </button>
-                <button type="button" className="nr-soft-btn" disabled={busy} onClick={onClose}>稍后再说</button>
-                <button type="button" className="nr-primary-btn" disabled={busy} onClick={onDownload}>
+                </button>}
+                {!required && <button type="button" className="nr-soft-btn" disabled={busy} onClick={onClose}>稍后再说</button>}
+                <button ref={required ? focusButton : null} type="button" className="nr-primary-btn" disabled={busy} onClick={onDownload}>
                   <Icon name="download" />下载更新
                 </button>
               </>
             ) : (
               <>
-                <button type="button" className="nr-soft-btn" onClick={onClose}>关闭</button>
-                <button type="button" className="nr-primary-btn" disabled={busy || isChecking || !pubkeyConfigured} onClick={onCheck}>
+                {!required && <button type="button" className="nr-soft-btn" onClick={onClose}>关闭</button>}
+                <button ref={required ? focusButton : null} type="button" className="nr-primary-btn" disabled={busy || isChecking || !pubkeyConfigured} onClick={onCheck}>
                   {isChecking ? '检查中…' : '检查更新'}
                 </button>
               </>

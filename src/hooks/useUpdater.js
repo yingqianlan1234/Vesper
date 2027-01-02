@@ -20,8 +20,10 @@ const INITIAL_CHANNEL_VERSIONS = {
   source: 'github',
 };
 
-export function useUpdater({ canAppUpdater, desktop, errorText, beforeInstall }) {
-  const [updateConfig, setUpdateConfig] = useState(() => ({ ...DEFAULT_UPDATER_CONFIG }));
+export function useUpdater({ canAppUpdater, desktop, errorText, beforeInstall, onRequired, initialRequiredVersion }) {
+  const [updateConfig, setUpdateConfig] = useState(() => ({
+    ...DEFAULT_UPDATER_CONFIG, requiredVersion: initialRequiredVersion,
+  }));
   const updateConfigRef = useRef(updateConfig);
   const [updateState, setUpdateState] = useState(IDLE_UPDATE);
   const updateStateRef = useRef(updateState);
@@ -35,8 +37,10 @@ export function useUpdater({ canAppUpdater, desktop, errorText, beforeInstall })
   const updateMountedRef = useRef(true);
   const beforeInstallRef = useRef(beforeInstall);
   beforeInstallRef.current = beforeInstall;
+  const onRequiredRef = useRef(onRequired);
+  onRequiredRef.current = onRequired;
 
-  const commitUpdateConfig = next => {
+  const commitUpdateConfig = (next, { fromCheck = false } = {}) => {
     const prev = updateConfigRef.current;
     const channel = next?.channel ? normalizeUpdateChannel(next.channel) : normalizeUpdateChannel(prev.channel);
     const prevSkipped = prev.skippedVersions && typeof prev.skippedVersions === 'object'
@@ -65,6 +69,8 @@ export function useUpdater({ canAppUpdater, desktop, errorText, beforeInstall })
       ...DEFAULT_UPDATER_CONFIG,
       ...prev,
       ...(next && typeof next === 'object' ? next : {}),
+      // A settings response can predate an in-flight check. Only a new check can lift a lock.
+      requiredVersion: fromCheck ? next.requiredVersion : prev.requiredVersion || next?.requiredVersion,
       channel,
       source:
         next?.source === 'mirror'
@@ -87,6 +93,7 @@ export function useUpdater({ canAppUpdater, desktop, errorText, beforeInstall })
           ? Boolean(next.pubkeyConfigured)
           : prev.pubkeyConfigured,
     };
+    if (normalized.requiredVersion && !prev.requiredVersion) onRequiredRef.current?.();
     updateConfigRef.current = normalized;
     setUpdateConfig(normalized);
     return normalized;
@@ -152,7 +159,7 @@ export function useUpdater({ canAppUpdater, desktop, errorText, beforeInstall })
     }
   };
 
-  const runUpdateCheck = async ({ silent = false, sourceOverride, channelOverride } = {}) => {
+  const runUpdateCheck = async ({ silent = false, sourceOverride, channelOverride, policyOnly = false } = {}) => {
     const phase = updateStateRef.current.phase;
     if (!canAppUpdater || busyActionRef.current || activeCheckRef.current ||
         phase === 'downloading' || phase === 'ready') return null;
@@ -161,6 +168,7 @@ export function useUpdater({ canAppUpdater, desktop, errorText, beforeInstall })
       ? normalizeUpdateChannel(channelOverride)
       : normalizeUpdateChannel(updateConfigRef.current.channel);
     const checkOptions = {
+      ...(policyOnly ? { policyOnly: true } : {}),
       ...(sourceOverride ? { sourceOverride } : {}),
       ...(channelOverride ? { channelOverride: requestedChannel } : {}),
     };
@@ -170,20 +178,34 @@ export function useUpdater({ canAppUpdater, desktop, errorText, beforeInstall })
     try {
       activeCheckRef.current = desktop.updaterCheck(checkOptions);
       const res = await activeCheckRef.current;
-      if (!updateMountedRef.current || busyActionRef.current === 'route') return null;
+      if (!updateMountedRef.current) return null;
+      // Only the native verifier may change the floor. Keep it across retries and errors.
+      if (res && Object.hasOwn(res, 'requiredVersion')) {
+        commitUpdateConfig({ requiredVersion: res.requiredVersion }, { fromCheck: true });
+      }
+      if (busyActionRef.current === 'route') return null;
       if (normalizeUpdateChannel(updateConfigRef.current.channel) !== requestedChannel) return null;
+      if (res?.status === 'optional') {
+        commitUpdateState(IDLE_UPDATE);
+        return res;
+      }
+      if (res?.status === 'required') {
+        commitUpdateState({ ...IDLE_UPDATE, phase: 'error', errorCode: 'network',
+          error: '当前线路未提供符合要求的正式版，请重试或切换线路。' });
+        return res;
+      }
       const available = res?.status === 'available' && res.version;
       const infoWithChannel = res ? { ...res, channel: res.channel || requestedChannel } : null;
       commitUpdateState({
         ...IDLE_UPDATE,
         phase: available ? 'available' : 'up-to-date',
         info: infoWithChannel,
-        autoPrompt: silent && shouldAutoPromptUpdate({ checkResult: infoWithChannel, config: updateConfigRef.current }),
+        autoPrompt: !res?.requiredVersion && silent && shouldAutoPromptUpdate({ checkResult: infoWithChannel, config: updateConfigRef.current }),
       });
       return res;
     } catch (e) {
       if (!updateMountedRef.current || busyActionRef.current === 'route') return null;
-      if (silent && phase === 'idle') commitUpdateState(IDLE_UPDATE);
+      if (silent && phase === 'idle' && !updateConfigRef.current.requiredVersion) commitUpdateState(IDLE_UPDATE);
       else reportFailure(e);
       return null;
     } finally {
@@ -194,6 +216,7 @@ export function useUpdater({ canAppUpdater, desktop, errorText, beforeInstall })
   const saveUpdateConfig = async (patch, { forceCheck = false } = {}) => {
     const phase = updateStateRef.current.phase;
     const channelChanged = 'channel' in patch;
+    if (updateConfigRef.current.requiredVersion && (channelChanged || 'skippedVersion' in patch)) return null;
     const sourceChanged = 'source' in patch ||
       ('customMirror' in patch && updateConfigRef.current.source === 'mirror');
     const route = channelChanged || sourceChanged;
@@ -332,8 +355,9 @@ export function useUpdater({ canAppUpdater, desktop, errorText, beforeInstall })
   };
 
   const checkOnStartup = useEffectEvent(() => {
-    if (updateConfig.autoCheck && updateStateRef.current.phase === 'idle') {
-      void runUpdateCheck({ silent: true });
+    const cfg = updateConfigRef.current;
+    if ((cfg.autoCheck || cfg.policyCheck || cfg.requiredVersion) && updateStateRef.current.phase === 'idle') {
+      void runUpdateCheck({ silent: true, policyOnly: !cfg.autoCheck });
     }
   });
 
@@ -357,14 +381,14 @@ export function useUpdater({ canAppUpdater, desktop, errorText, beforeInstall })
         if (normalized.autoCheck) {
           refreshVersionsOnStartup(normalized.source);
         }
-        if (normalized.autoCheck && normalized.pubkeyConfigured) {
+        if ((normalized.autoCheck || normalized.policyCheck || normalized.requiredVersion) && normalized.pubkeyConfigured) {
           const delayMs =
             typeof window !== 'undefined' && Number.isFinite(window.__VESPER_UPDATER_DELAY_MS__)
               ? Math.max(0, Number(window.__VESPER_UPDATER_DELAY_MS__))
               : 4000;
           checkTimer = setTimeout(() => {
             if (active) checkOnStartup();
-          }, delayMs);
+          }, normalized.requiredVersion || !normalized.autoCheck ? 0 : delayMs);
         }
       })
       .catch(() => {});

@@ -28,7 +28,7 @@ async function start() {
     : providers.capabilities;
   createRoot(document.getElementById('root')).render(
     <ErrorBoundary>
-      <App providers={{ ...providers, capabilities }} ListeningTracker={ListeningTracker} />
+      <App providers={{ ...providers, capabilities }} ListeningTracker={ListeningTracker} initialRequiredVersion={host?.requiredVersion} />
     </ErrorBoundary>
   );
 }

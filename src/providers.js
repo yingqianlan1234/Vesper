@@ -57,6 +57,7 @@ export const desktop = Object.freeze({
  updaterCheck:options=>invoke('app_update_check',options||{}),
  updaterDownload:()=>invoke('app_update_download'),
  updaterInstall:()=>invoke('app_update_install'),
+ updaterExit:()=>invoke('app_update_exit'),
  customPlaylistsLoad:()=>invoke('custom_playlists_load'),
  customPlaylistsSave:data=>invoke('custom_playlists_save',{data}),
  autostartGet:()=>invoke('autostart_get'),

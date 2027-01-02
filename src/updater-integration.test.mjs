@@ -4,6 +4,8 @@ import { pathToFileURL } from 'node:url';
 import assert from 'node:assert/strict';
 
 const macos = process.argv.includes('--macos');
+const required = process.argv.includes('--required');
+const cached = process.argv.includes('--cached');
 const dom = new JSDOM('<div id="root"></div>', { url: 'http://localhost' });
 globalThis.window = dom.window;
 globalThis.document = dom.window.document;
@@ -43,6 +45,18 @@ let nextCheckHandler = ({ source }) => ({
   skipped: updaterConfig.skippedVersion === '1.1.1',
 });
 
+if (required || cached) {
+  globalThis.isTauri = true;
+  Object.assign(updaterConfig, {
+    policyCheck: true, autoCheck: false, channel: 'beta', skippedVersion: '1.2.0',
+    requiredVersion: cached ? '1.2.0' : null,
+  });
+  window.localStorage.setItem('vesper.updateNotice.v1:1.2.0', '1');
+  nextCheckHandler = () => cached
+    ? { status: 'required', requiredVersion: '1.2.0' }
+    : { status: 'available', requiredVersion: '1.2.0', version: '1.2.0', skipped: true };
+}
+
 let downloadHandler = async () => {
   const emitProgress = listeners.get('vesper:app-update-progress');
   emitProgress?.({
@@ -77,6 +91,7 @@ window.__TAURI_INTERNALS__ = {
     switch (cmd) {
       case 'host_capabilities':
         return {
+          requiredVersion: updaterConfig.requiredVersion,
           appUpdater: true,
           globalShortcuts: !macos,
           desktopLyric: true,
@@ -131,11 +146,13 @@ window.__TAURI_INTERNALS__ = {
         const effectiveSource = args?.sourceOverride || updaterConfig.source;
         const effectiveChannel = args?.channelOverride || updaterConfig.channel;
         const res = await nextCheckHandler({ source: effectiveSource, channel: effectiveChannel });
+        if (res && Object.hasOwn(res, 'requiredVersion')) updaterConfig.requiredVersion = res.requiredVersion;
         return res && typeof res === 'object' ? { channel: effectiveChannel, ...res } : res;
       }
       case 'app_update_download':
         return downloadHandler();
       case 'app_update_install':
+      case 'app_update_exit':
         return null;
       default:
         throw Error('unexpected IPC ' + cmd);
@@ -158,7 +175,52 @@ const wait = async (fn, label) => {
 const buttonByText = text => [...document.querySelectorAll('button')].find(x => x.textContent.trim() === text);
 const countCmd = name => calls.filter(c => c.cmd === name).length;
 
-try {
+async function checkRequirement() {
+  await wait(() => countCmd('app_update_check'), '关闭普通检查时仍检查最低版本');
+  assert.equal(calls.find(c => c.cmd === 'app_update_check').args.policyOnly, true);
+  await wait(() => buttonByText('退出 Vesper'), '不可跳过的更新');
+  const assertLocked = () => {
+    assert(!document.querySelector('audio, .provider-switch, .nr-update-dialog .nr-close-btn'));
+    for (const text of ['跳过此版本', '稍后再说', '后台继续', '稍后重启', '关闭']) assert(!buttonByText(text));
+    assert(document.body.textContent.includes('必须更新到 v1.2.0'));
+  };
+  document.querySelector('.overlay').click();
+  document.dispatchEvent(new KeyboardEvent('keydown', {key:'Escape', bubbles:true}));
+  assertLocked();
+  if (cached) {
+    assert.equal(countCmd('host_capabilities'), 1);
+    assert.equal(countCmd('netease_account'), 0);
+    await wait(() => buttonByText('检查更新'), '离线重试');
+    nextCheckHandler = () => ({ status: 'up-to-date', requiredVersion: null });
+    buttonByText('检查更新').click();
+    await wait(() => document.querySelector('audio'), '新版签名策略撤销限制');
+    await wait(() => countCmd('netease_account'), '恢复账号初始化');
+    await wait(() => document.querySelector('.provider-switch'), '恢复播放器');
+    return;
+  }
+  assert.equal(countCmd('app_update_download'), 0);
+  downloadHandler = async () => { throw Object.assign(Error('下载失败'), {code:'network'}); };
+  buttonByText('下载更新').click();
+  const retry = await wait(() => buttonByText('切换至国内加速镜像并重试'), '下载失败可换源');
+  assertLocked();
+  retry.click();
+  await wait(() => buttonByText('下载更新'), '换源后可重新下载');
+  let finish;
+  downloadHandler = () => new Promise(resolve => { finish = resolve; });
+  buttonByText('下载更新').click();
+  await wait(() => document.querySelector('.nr-update-progress'), '下载中');
+  assertLocked();
+  finish({status:'ready', version:'1.2.0', totalBytes:120});
+  const install = await wait(() => buttonByText('重启并安装'), '签名验证通过');
+  assertLocked();
+  assert.equal(countCmd('app_update_install'), 0);
+  install.click();
+  await wait(() => countCmd('app_update_install'), '安装确认');
+  buttonByText('退出 Vesper').click();
+  await wait(() => countCmd('app_update_exit'), '允许退出');
+}
+
+async function checkOrdinaryUpdate() {
   // 1. 启动检查只提示，用户操作前既不下载也不安装
   await wait(
     () =>
@@ -295,6 +357,15 @@ try {
   await wait(() => countCmd('app_update_install') === 1, '调用 app_update_install 完成安装触发');
 
   console.log(`通过：${macos ? 'macOS' : 'Windows'} 补丁更新通报、切源与镜像校验、下载和安装分别确认`);
+}
+
+try {
+  if (required || cached) {
+    await checkRequirement();
+    console.log(cached ? '通过：离线强制更新、撤销后恢复启动' : '通过：关闭普通更新仍强制升级、下载失败换源和重启确认');
+  } else {
+    await checkOrdinaryUpdate();
+  }
 } finally {
   delete globalThis.window.__VESPER_UPDATER_DELAY_MS__;
   dom.window.close();

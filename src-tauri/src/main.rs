@@ -913,6 +913,10 @@ async fn source_plugin_run(
     if window.label() != "main" || !metadata.is_object() {
         return Err("无效插件调用".into());
     }
+    #[cfg(any(windows, target_os = "macos"))]
+    if updater::required_version(window.app_handle()).is_some() {
+        return Err("请先更新 Vesper 再运行插件".into());
+    }
     source_plugins::run(script, metadata, method, input).await
 }
 
@@ -992,8 +996,13 @@ async fn source_plugin_download(
 }
 
 #[tauri::command]
-fn host_capabilities() -> Value {
+fn host_capabilities(app: tauri::AppHandle) -> Value {
+    #[cfg(any(windows, target_os = "macos"))]
+    let required = updater::required_version(&app);
+    #[cfg(not(any(windows, target_os = "macos")))]
+    let required = None::<String>;
     json!({
+        "requiredVersion": required,
         "qqMusic": cfg!(any(windows, target_os = "macos")),
         "globalShortcuts": cfg!(windows),
         "desktopLyric": cfg!(any(windows, target_os = "macos")),
@@ -1157,6 +1166,8 @@ fn main() {
             updater::app_update_download,
             #[cfg(any(windows, target_os = "macos"))]
             updater::app_update_install,
+            #[cfg(any(windows, target_os = "macos"))]
+            updater::app_update_exit,
             reveal_main_window,
             window_theme_sync,
             host_capabilities,

@@ -32,6 +32,7 @@ jobs:
       updater: ${{ steps.release.outputs.updater }}
       notes: ${{ steps.release.outputs.notes }}
       source_sha: ${{ steps.release.outputs.source_sha }}
+      minimum: ${{ steps.release.outputs.minimum }}
     steps:
       - name: Checkout release source
         uses: actions/checkout@v7
@@ -84,6 +85,7 @@ jobs:
           if [[ -n "$MACOS_TAG" ]]; then
             gh release view "$tag" --json tagName --jq .tagName
           else
+            python3 scripts/update-policy.py "$version" >> "$GITHUB_OUTPUT"
             python3 - <<'PY'
           import os
           import re
@@ -165,6 +167,22 @@ jobs:
           $hash = (Get-FileHash -LiteralPath $installer.FullName -Algorithm SHA256).Hash.ToLowerInvariant()
           [IO.File]::WriteAllText("$($installer.FullName).sha256", "$hash  $($installer.Name)`n", [Text.UTF8Encoding]::new($false))
 
+      - name: Sign and verify the stable update policy
+        if: needs.verify-release.outputs.prerelease == 'false'
+        shell: pwsh
+        env:
+          VERSION: ${{ needs.verify-release.outputs.version }}
+          MINIMUM: ${{ needs.verify-release.outputs.minimum }}
+          TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
+          TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
+        run: |
+          $file = 'src-tauri/target/release/bundle/nsis/vesper-policy'
+          [IO.File]::WriteAllText((Join-Path $PWD $file), "vesper-update-v1|$env:VERSION|$env:MINIMUM", [Text.UTF8Encoding]::new($false))
+          node node_modules/@tauri-apps/cli/tauri.js signer sign $file
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          cargo run --locked --example verify_updater_sig --manifest-path src-tauri/Cargo.toml -- src-tauri/tauri.conf.json $file "$file.sig"
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+
       - name: Upload verified Windows artifacts
         uses: actions/upload-artifact@v4
         with:
@@ -174,6 +192,7 @@ jobs:
             src-tauri/target/release/bundle/nsis/*_x64-setup.exe
             src-tauri/target/release/bundle/nsis/*_x64-setup.exe.sig
             src-tauri/target/release/bundle/nsis/*_x64-setup.exe.sha256
+            src-tauri/target/release/bundle/nsis/vesper-policy.sig
 
   build-macos:
     runs-on: macos-latest
@@ -311,6 +330,7 @@ jobs:
       RELEASE_TAG: ${{ needs.verify-release.outputs.tag }}
       PRERELEASE_FLAG: ${{ needs.verify-release.outputs.prerelease == 'true' && '--prerelease' || '--prerelease=false' }}
       BUILD_UPDATER: ${{ needs.verify-release.outputs.updater }}
+      MINIMUM: ${{ needs.verify-release.outputs.minimum }}
       RELEASE_URL: ${{ github.server_url }}/${{ github.repository }}/releases/download/${{ needs.verify-release.outputs.tag }}
     steps:
       - name: Download verified Windows artifacts
@@ -390,6 +410,14 @@ jobs:
                   + (if $updater then {"darwin-aarch64": $mac, "darwin-x86_64": $mac} else {} end)
                 )}
             ' > latest.json
+            if [[ "$PRERELEASE_FLAG" == '--prerelease=false' ]]; then
+              require_files windows-release/vesper-policy.sig
+              jq --arg version "$VERSION" --arg minimum "$MINIMUM" --rawfile sig windows-release/vesper-policy.sig '
+                .updatePolicy = {version: $version, minimumVersion: (if $minimum == "-" then null else $minimum end),
+                                 signature: ($sig | sub("[[:space:]]+$"; ""))}
+              ' latest.json > signed.json
+              mv signed.json latest.json
+            fi
             jq -e --arg version "v$VERSION" --argjson updater "$BUILD_UPDATER" '
               def nonblank: type == "string" and test("\\S");
               (["windows-x86_64", "windows-x86_64-nsis"]

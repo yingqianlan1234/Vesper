@@ -99,10 +99,50 @@ function useProviderRequests(latestRequest) {
   return requests;
 }
 
+const errorText = e => (typeof e?.message === 'string' && e.message.trim()) || '操作失败，请稍后重试';
+
 export function App({
   providers = defaultProviders,
   ListeningTracker = DefaultListeningTracker,
+  initialRequiredVersion,
 } = {}) {
+  const { desktop } = providers;
+  const canAppUpdater = Boolean(providers.capabilities?.desktop?.appUpdater && desktop?.updaterConfigGet);
+  const flushPlayer = useRef(null);
+  const pendingSave = useRef(null);
+  const updater = useUpdater({
+    canAppUpdater,
+    desktop,
+    errorText,
+    initialRequiredVersion,
+    beforeInstall: () => flushPlayer.current?.() ?? pendingSave.current,
+    onRequired: () => { pendingSave.current = flushPlayer.current?.(true); },
+  });
+  // The host returns the verified local floor before any player hooks mount.
+  if (updater.updateConfig.requiredVersion) {
+    return (
+      <div className="app">
+        <AppUpdateDialog
+          open
+          config={updater.updateConfig}
+          state={updater.updateState}
+          busy={updater.updaterBusy}
+          onCheck={() => updater.runUpdateCheck()}
+          onDownload={updater.startUpdateDownload}
+          onInstall={updater.installDownloadedUpdate}
+          onSwitchSourceAndRetry={updater.handleSwitchSourceAndRetry}
+          onExit={async () => {
+            await pendingSave.current;
+            await desktop.updaterExit().catch(() => updater.runUpdateCheck());
+          }}
+        />
+      </div>
+    );
+  }
+  return <PlayerApp providers={providers} ListeningTracker={ListeningTracker} updater={updater} flushPlayer={flushPlayer} />;
+}
+
+function PlayerApp({ providers, ListeningTracker, updater, flushPlayer }) {
   const { recommendationCapabilities, platformFlavor, latestRequest, desktop, local } = providers;
   const [plugins, setPlugins] = useState(installed);
   const sources = useMemo(() => enabledSources(plugins), [plugins]);
@@ -205,7 +245,6 @@ export function App({
     getProvider,
   });
 
-  const errorText = e => (typeof e?.message === 'string' && e.message.trim()) || '操作失败，请稍后重试';
   const tagged = (items, id, accountId) => items.map(item => ({ ...item, provider: id, accountId }));
   const sampleListening = a => {
     if (a && !a.seeking) listening.current.progress(a.currentTime, performance.now(), a.playbackRate);
@@ -515,14 +554,14 @@ export function App({
     handleSwitchSourceAndRetry,
     startUpdateDownload,
     installDownloadedUpdate,
-  } = useUpdater({
-    canAppUpdater,
-    desktop,
-    errorText,
-    beforeInstall: async () => {
+  } = updater;
+  React.useLayoutEffect(() => {
+    flushPlayer.current = async stop => {
+      if (stop && audio.current && !audio.current.paused) audio.current.pause();
       scheduleSave(true);
       await saved.current.chain.catch(() => {});
-    },
+    };
+    return () => { flushPlayer.current = null; };
   });
 
   const {

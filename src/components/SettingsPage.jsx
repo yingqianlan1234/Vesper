@@ -1281,8 +1281,8 @@ export const SettingsPage = memo(function SettingsPage({
 
                 <div className="nr-shortcut-master">
                   <div className="nr-shortcut-master-copy">
-                    <strong>启动时自动检查更新</strong>
-                    <small>每个新版本只自动提醒一次。下载和重启安装都需要你确认。</small>
+                    <strong>启动时检查普通更新</strong>
+                    <small>普通更新每版提醒一次。关闭后仍会检查必须安装的更新，下载和重启前会请你确认。</small>
                   </div>
                   <button
                     type="button"
